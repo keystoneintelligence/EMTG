@@ -1,3 +1,5 @@
+# Match the production emtg library even when the separate mission testbed uses AD.
+remove_definitions(-DAD_INSTRUMENTATION)
 add_executable(ipopt_interface_tests ipopt_interface_tests.cpp)
 emtg_configure_executable(ipopt_interface_tests)
 set_property(TARGET ipopt_interface_tests PROPERTY CXX_STANDARD 17)
@@ -16,4 +18,12 @@ endif()
 if(BUILD_TESTING)
     add_test(NAME EMTG.ipopt_interface_tests COMMAND $<TARGET_FILE:ipopt_interface_tests>)
     set_tests_properties(EMTG.ipopt_interface_tests PROPERTIES LABELS "ipopt;solver;testbed")
+
+    # IPOPT reads ipopt.opt from the process working directory.
+    set(invalid_options_dir "${CMAKE_CURRENT_BINARY_DIR}/invalid_options")
+    file(MAKE_DIRECTORY "${invalid_options_dir}")
+    file(WRITE "${invalid_options_dir}/ipopt.opt" "unrecognized_option yes\n")
+    add_test(NAME EMTG.ipopt_invalid_options COMMAND ipopt_interface_tests --invalid-options)
+    set_tests_properties(EMTG.ipopt_invalid_options PROPERTIES
+        WORKING_DIRECTORY "${invalid_options_dir}" LABELS "ipopt;solver;testbed")
 endif()

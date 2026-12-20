@@ -338,6 +338,11 @@ namespace EMTG { namespace Solvers {
                 this->X_after_slide[Xindex] = this->X_after_slide_unscaled[Xindex] / this->myProblem->X_scale_factors[Xindex];
             }
         }
+        catch (const FatalNLPError&)
+        {
+            // There is no solver point to recover or score for this hop.
+            throw;
+        }
         catch (std::exception &error)
         {
             std::cout << error.what() << std::endl;

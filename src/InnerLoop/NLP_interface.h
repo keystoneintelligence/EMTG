@@ -22,6 +22,7 @@
 #include "problem.h"
 #include "EMTG_enums.h"
 #include "NLPoptions.h"
+#include <stdexcept>
 
 namespace EMTG
 {
@@ -39,6 +40,13 @@ namespace EMTG
             Failed
         };
 
+        // A different starting point cannot recover from this solver error.
+        class FatalNLPError : public std::runtime_error
+        {
+        public:
+            using std::runtime_error::runtime_error;
+        };
+
         class NLP_interface
         {
 
@@ -47,6 +55,7 @@ namespace EMTG
             NLP_interface();
             NLP_interface(problem* myProblem, 
                 const NLPoptions& myOptions);
+            virtual ~NLP_interface() = default;
 
             //get/set
             inline void setX0_scaled(const std::vector<doubleType>& X0_scaled_in) {this->X0_scaled = X0_scaled_in; }
