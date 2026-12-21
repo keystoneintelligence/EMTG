@@ -175,6 +175,7 @@ endif()
 
 if(BUILD_TESTING AND TARGET emtg)
     add_subdirectory(dry_mass_objective_tests)
+    add_subdirectory(initial_impulse_objective_tests)
 endif()
 
 if (RUN_IPOPT_INTERFACE_TESTBED)

@@ -122,7 +122,9 @@ jobs:
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
 
       - name: Build full executable and native solver and objective tests
-        run: cmake --build --preset ipopt-only --target EMTGv9 ipopt_interface_tests dry_mass_objective_tests --parallel "$(nproc)"
+        run: >-
+          cmake --build --preset ipopt-only --target EMTGv9 ipopt_interface_tests
+          dry_mass_objective_tests initial_impulse_objective_tests --parallel "$(nproc)"
 
       - name: Save compiler cache
         if: always() && steps.ccache-restore.outputs.cache-hit != 'true'
@@ -131,8 +133,8 @@ jobs:
           path: ${{ env.CCACHE_DIR }}
           key: ${{ steps.ccache-restore.outputs.cache-primary-key }}
 
-      - name: Run IPOPT and dry-mass objective regressions
-        run: ctest --preset ipopt-only -R 'ipopt|dry_mass'
+      - name: Run IPOPT and objective regressions
+        run: ctest --preset ipopt-only -L 'ipopt|objective'
 
       - name: Install AEPS Atlas qualification dependencies
         if: github.event_name == 'workflow_dispatch' && inputs.run_aeps_atlas_qualification

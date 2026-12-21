@@ -30,3 +30,13 @@ because their `J` values use different scales.
 Community Edition 9.2.0 applied the opposite sign to objectives 18 and 19.
 Re-optimize studies that used either objective with that release. Negating
 the saved value of `J` cannot recover the trajectory a corrected run would find.
+
+## Interpreting initial impulse
+
+With `objective_type 25`, EMTG minimizes the first departure's impulse
+magnitude in km/s. For ephemeris-pegged launch/direct insertion and free-point
+direct insertion, `J` is the magnitude of the outgoing velocity asymptote.
+For periapse launch, `J` is the outgoing hyperbolic excess speed (`VINFout`).
+Other first departures lack the required decision variable. EMTG reports
+the unsupported departure and exits with solver error code `4` before
+optimization starts.

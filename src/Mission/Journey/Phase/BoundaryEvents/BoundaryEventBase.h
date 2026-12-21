@@ -22,6 +22,7 @@
 
 #include "doubleType.h"
 
+#include <cstdint>
 #include <map>
 #include <unordered_set>
 #include <string>
@@ -127,7 +128,8 @@ namespace EMTG
             inline Astrodynamics::body* getBody() { return this->myBody; }
 
             //virtual dummy get methods, to be overriden in derived classes that actually use them
-            inline size_t getXindex_of_initial_impulse() const { return -1; }
+            // Only departures that encode an independent impulse magnitude override this.
+            virtual size_t getXindex_of_initial_impulse() const { return SIZE_MAX; }
             virtual std::vector<size_t> getdIndex_VbeforeEvent_dVinfinity_in() const { return std::vector<size_t>(); }
             virtual math::Matrix<doubleType> getVinfinityIn() const { return math::Matrix<doubleType>(); }
 
