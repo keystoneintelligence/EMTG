@@ -173,6 +173,10 @@ if (RUN_MISSIONOPTIONS_TESTBED)
     add_subdirectory(missionoptions_tests)
 endif()
 
+if(BUILD_TESTING AND TARGET emtg)
+    add_subdirectory(dry_mass_objective_tests)
+endif()
+
 if (RUN_IPOPT_INTERFACE_TESTBED)
     if(NOT ENABLE_IPOPT OR NOT TARGET emtg)
         message(FATAL_ERROR "RUN_IPOPT_INTERFACE_TESTBED requires a full build with ENABLE_IPOPT=ON")

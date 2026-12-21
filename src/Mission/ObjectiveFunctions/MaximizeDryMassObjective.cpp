@@ -21,7 +21,7 @@
 namespace EMTG
 {
     namespace ObjectiveFunctions
-{
+    {
 
         MaximizeDryMassObjective::MaximizeDryMassObjective(Astrodynamics::universe* Universe,
             HardwareModels::Spacecraft* mySpacecraft,
@@ -44,79 +44,29 @@ namespace EMTG
 
         void MaximizeDryMassObjective::calcbounds()
         {
-            //this objective function has derivatives with respect to ALL variables that affect final arrival event mass
-            std::vector< std::tuple<size_t, size_t, double> > Derivatives_of_StateAfterArrival = this->myArrivalEvent->get_Derivatives_of_StateAfterEvent();
-            std::vector< std::tuple<size_t, size_t, double> > Derivatives_of_StateAfterArrival_wrt_Time = this->myArrivalEvent->get_Derivatives_of_StateAfterEvent_wrt_Time();
-
-            //non-time variables
-            for (size_t dIndex = 0; dIndex < Derivatives_of_StateAfterArrival.size(); ++dIndex)
+            // State component 6 is the mass after the final arrival maneuver.
+            auto registerMass = [&](const auto& derivatives, std::vector<size_t>& indices)
             {
-                if (std::get<1>(Derivatives_of_StateAfterArrival[dIndex]) == 6)
+                for (size_t i = 0; i < derivatives.size(); ++i)
                 {
-                    this->dIndex_final_mass.push_back(dIndex);
-                    this->Derivatives_of_ObjectiveFunction.push_back({ std::get<0>(Derivatives_of_StateAfterArrival[dIndex]), std::get<2>(Derivatives_of_StateAfterArrival[dIndex]) });
-                    this->create_sparsity_entry(0,
-                                                std::get<0>(Derivatives_of_StateAfterArrival[dIndex]),
-                                                this->Gindex_derivatives_of_objective_function);
+                    if (std::get<1>(derivatives[i]) == 6)
+                    {
+                        indices.push_back(i);
+                        this->create_sparsity_entry(0, std::get<0>(derivatives[i]),
+                            this->Gindex_derivatives_of_objective_function);
+                    }
                 }
-            }
-            this->number_of_non_time_derivatives = this->Derivatives_of_ObjectiveFunction.size();
+            };
+            registerMass(this->myArrivalEvent->get_Derivatives_of_StateAfterEvent(), this->dIndex_final_mass);
+            registerMass(this->myArrivalEvent->get_Derivatives_of_StateAfterEvent_wrt_Time(), this->dIndex_final_mass_wrt_Time);
 
-            //time variables
-            this->number_of_derivatives_wrt_time_variables = 0;
-            for (size_t dIndex = 0; dIndex < Derivatives_of_StateAfterArrival_wrt_Time.size(); ++dIndex)
-            {
-                if (std::get<1>(Derivatives_of_StateAfterArrival_wrt_Time[dIndex]) == 6)
-                {
-                    this->dIndex_final_mass_wrt_Time.push_back(dIndex);
-                    this->Derivatives_of_ObjectiveFunction.push_back({ std::get<0>(Derivatives_of_StateAfterArrival_wrt_Time[dIndex]), std::get<2>(Derivatives_of_StateAfterArrival_wrt_Time[dIndex]) });
-                    this->create_sparsity_entry(0,
-                                                std::get<0>(Derivatives_of_StateAfterArrival_wrt_Time[dIndex]),
-                                                this->Gindex_derivatives_of_objective_function);
-                    ++this->number_of_derivatives_wrt_time_variables;
-                }
-            }
-
-            //this objective function ALSO has derivatives with respect to the virtual tank variables
-            //electric tank
-            std::vector<size_t> Xindices_tank = this->mySpacecraft->getGlobalElectricPropellantTank_Xindices();
-            this->nElectricPropellantTanks = Xindices_tank.size();
-
-            for (size_t virtualTankIndex = 0; virtualTankIndex < this->nElectricPropellantTanks; ++virtualTankIndex)
-            {
-                size_t Xindex = Xindices_tank[virtualTankIndex];
-
-                this->create_sparsity_entry(0,
-                    Xindex,
-                    this->Gindex_dVirtualElectricPropellant);
-            }
-
-            //chemical fuel
-            Xindices_tank = this->mySpacecraft->getGlobalChemicalFuelTank_Xindices();
-            this->nChemicalFuelTanks = Xindices_tank.size();
-
-            for (size_t virtualTankIndex = 0; virtualTankIndex < this->nChemicalFuelTanks; ++virtualTankIndex)
-            {
-                size_t Xindex = Xindices_tank[virtualTankIndex];
-
-                this->create_sparsity_entry(0,
-                    Xindex,
-                    this->Gindex_dVirtualChemicalFuel);
-            }
-
-            //chemical oxidizer
-            Xindices_tank = this->mySpacecraft->getGlobalChemicalOxidizerTank_Xindices();
-            this->nChemicalOxidizerTanks = Xindices_tank.size();
-
-            for (size_t virtualTankIndex = 0; virtualTankIndex < this->nChemicalOxidizerTanks; ++virtualTankIndex)
-            {
-                size_t Xindex = Xindices_tank[virtualTankIndex];
-
-                this->create_sparsity_entry(0,
-                    Xindex,
-                    this->Gindex_dVirtualChemicalOxidizer);
-            }
-        }//end calcbounds()
+            for (size_t index : this->mySpacecraft->getGlobalElectricPropellantTank_Xindices())
+                this->create_sparsity_entry(0, index, this->Gindex_dVirtualElectricPropellant);
+            for (size_t index : this->mySpacecraft->getGlobalChemicalFuelTank_Xindices())
+                this->create_sparsity_entry(0, index, this->Gindex_dVirtualChemicalFuel);
+            for (size_t index : this->mySpacecraft->getGlobalChemicalOxidizerTank_Xindices())
+                this->create_sparsity_entry(0, index, this->Gindex_dVirtualChemicalOxidizer);
+        }
 
         void MaximizeDryMassObjective::process(const std::vector<doubleType>& X,
             size_t& Xindex,
@@ -125,86 +75,50 @@ namespace EMTG
             std::vector<double>& G,
             const bool& needG)
         {
-            math::Matrix<doubleType> FinalState = this->myArrivalEvent->get_state_after_event();
+            const double electricMargin = this->myOptions->electric_propellant_margin;
+            const double chemicalMargin = this->myOptions->chemical_propellant_margin;
+            this->mySpacecraft->computePropellantState(X, electricMargin, chemicalMargin);
+            const doubleType dryMass = this->myArrivalEvent->get_state_after_event()(6)
+                - this->mySpacecraft->getElectricPropellantMargin()
+                - this->mySpacecraft->getChemicalFuelMargin()
+                - this->mySpacecraft->getChemicalOxidizerMargin();
 
-            this->mySpacecraft->computePropellantState(X, this->myOptions->electric_propellant_margin, this->myOptions->chemical_propellant_margin);
-
-
-            this->ObjectiveValue = -this->ObjectiveScale * (FinalState(6)
-                                                            - this->mySpacecraft->getElectricPropellantMargin()
-                                                            - this->mySpacecraft->getChemicalFuelMargin()
-                                                            - this->mySpacecraft->getChemicalOxidizerMargin())
-                                    * this->myUniverse->continuity_constraint_scale_factors(6);
-
+            const double scale = -this->ObjectiveScale * this->myUniverse->continuity_constraint_scale_factors(6);
+            this->ObjectiveValue = scale * this->mass_metric(dryMass);
             F[0] = this->ObjectiveValue;
 
-            if (needG)
+            if (!needG)
+                return;
+
+            // Multiple paths from the same decision variable share one sparse entry.
+            for (const auto* entries : { &this->Gindex_derivatives_of_objective_function,
+                    &this->Gindex_dVirtualElectricPropellant, &this->Gindex_dVirtualChemicalFuel,
+                    &this->Gindex_dVirtualChemicalOxidizer })
+                for (size_t entry : *entries)
+                    G[entry] = 0.0;
+
+            const double dJ_dDryMass = scale * this->mass_metric_derivative(dryMass _GETVALUE);
+            auto addDerivative = [&](size_t entry, double dDryMass_dX)
             {
-                std::vector< std::tuple<size_t, size_t, double> > Derivatives_of_StateAfterArrival = this->myArrivalEvent->get_Derivatives_of_StateAfterEvent();
-                std::vector< std::tuple<size_t, size_t, double> > Derivatives_of_StateAfterArrival_wrt_Time = this->myArrivalEvent->get_Derivatives_of_StateAfterEvent_wrt_Time();
+                const size_t column = (*this->jGvar)[entry];
+                G[entry] += dJ_dDryMass * dDryMass_dX * (*this->X_scale_factors)[column];
+            };
 
-                //non-time variables
-                for (size_t dIndex = 0; dIndex < this->number_of_non_time_derivatives; ++dIndex)
-                {
-                    std::get<1>(this->Derivatives_of_ObjectiveFunction[dIndex]) = std::get<2>(Derivatives_of_StateAfterArrival[this->dIndex_final_mass[dIndex]]);
+            const auto& state = this->myArrivalEvent->get_Derivatives_of_StateAfterEvent();
+            const auto& time = this->myArrivalEvent->get_Derivatives_of_StateAfterEvent_wrt_Time();
+            size_t i = 0;
+            for (size_t index : this->dIndex_final_mass)
+                addDerivative(this->Gindex_derivatives_of_objective_function[i++], std::get<2>(state[index]));
+            for (size_t index : this->dIndex_final_mass_wrt_Time)
+                addDerivative(this->Gindex_derivatives_of_objective_function[i++], std::get<2>(time[index]));
 
-                    size_t Gindex = this->Gindex_derivatives_of_objective_function[dIndex];
-                    size_t Xindex = this->jGvar->operator[](Gindex);
-
-                    G[Gindex] = this->ObjectiveScale * this->X_scale_factors->operator[](Xindex)
-                        * -std::get<1>(this->Derivatives_of_ObjectiveFunction[dIndex])
-                        * this->myUniverse->continuity_constraint_scale_factors(6);
-                }
-
-                //time variables
-                for (size_t dtIndex = 0; dtIndex < this->number_of_derivatives_wrt_time_variables; ++dtIndex)
-                {
-                    size_t dIndex = dtIndex + this->number_of_non_time_derivatives;
-
-                    std::get<1>(this->Derivatives_of_ObjectiveFunction[dIndex]) = std::get<2>(Derivatives_of_StateAfterArrival_wrt_Time[this->dIndex_final_mass_wrt_Time[dtIndex]]);
-
-                    size_t Gindex = this->Gindex_derivatives_of_objective_function[dIndex];
-                    size_t Xindex = this->jGvar->operator[](Gindex);
-
-                    G[Gindex] = this->ObjectiveScale * this->X_scale_factors->operator[](Xindex)
-                        * -std::get<1>(this->Derivatives_of_ObjectiveFunction[dIndex])
-                        * this->myUniverse->continuity_constraint_scale_factors(6);
-                }
-
-                //electric propellant - opposite sign from mass derivatives
-                for (size_t dTankIndex = 0; dTankIndex < this->nElectricPropellantTanks; ++dTankIndex)
-                {
-                    size_t Gindex = this->Gindex_dVirtualElectricPropellant[dTankIndex];
-                    size_t Xindex = this->jGvar->operator[](Gindex);
-
-                    G[Gindex] = this->ObjectiveScale * this->X_scale_factors->operator[](Xindex)
-                        * this->myOptions->electric_propellant_margin
-                        * this->myUniverse->continuity_constraint_scale_factors(6);
-                }
-
-                //chemical fuel - opposite sign from mass derivatives
-                for (size_t dTankIndex = 0; dTankIndex < this->nChemicalFuelTanks; ++dTankIndex)
-                {
-                    size_t Gindex = this->Gindex_dVirtualChemicalFuel[dTankIndex];
-                    size_t Xindex = this->jGvar->operator[](Gindex);
-
-                    G[Gindex] = this->ObjectiveScale * this->X_scale_factors->operator[](Xindex)
-                        * this->myOptions->chemical_propellant_margin
-                        * this->myUniverse->continuity_constraint_scale_factors(6);
-                }
-
-                //chemical oxidizer - opposite sign from mass derivatives
-                for (size_t dTankIndex = 0; dTankIndex < this->nChemicalOxidizerTanks; ++dTankIndex)
-                {
-                    size_t Gindex = this->Gindex_dVirtualChemicalOxidizer[dTankIndex];
-                    size_t Xindex = this->jGvar->operator[](Gindex);
-
-                    G[Gindex] = this->ObjectiveScale * this->X_scale_factors->operator[](Xindex)
-                        * this->myOptions->chemical_propellant_margin
-                        * this->myUniverse->continuity_constraint_scale_factors(6);
-                }
-            }
-        }//end process()
+            for (size_t entry : this->Gindex_dVirtualElectricPropellant)
+                addDerivative(entry, -electricMargin);
+            for (size_t entry : this->Gindex_dVirtualChemicalFuel)
+                addDerivative(entry, -chemicalMargin);
+            for (size_t entry : this->Gindex_dVirtualChemicalOxidizer)
+                addDerivative(entry, -chemicalMargin);
+        }
 
         void MaximizeDryMassObjective::output(std::ofstream& outputfile)
         {

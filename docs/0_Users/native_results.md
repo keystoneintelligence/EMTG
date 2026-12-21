@@ -18,3 +18,15 @@ OuterLoop continues to own optional search, continuation, checkpoints, and
 computational caches. Evaluations return their native artifacts. Callers own
 publication, application metadata, and translation into service formats, and
 perform these operations after evaluation. No service is required by EMTG.
+
+## Comparing dry-mass studies
+
+EMTG minimizes the reported objective `J`. For dry mass `m` in kilograms after
+propellant margins, objectives 17, 18 and 19 use `-m`, `-log10(1 + m)` and
+`-ln(1 + m)`, respectively, with the same positive mass scale. All three
+prefer higher dry mass. Compare the mass in kilograms across objective types
+because their `J` values use different scales.
+
+Community Edition 9.2.0 applied the opposite sign to objectives 18 and 19.
+Re-optimize studies that used either objective with that release. Negating
+the saved value of `J` cannot recover the trajectory a corrected run would find.

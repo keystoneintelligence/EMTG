@@ -18,13 +18,13 @@
 
 #pragma once
 
-#include "ObjectiveFunctionBase.h"
+#include "MaximizeDryMassObjective.h"
 
 namespace EMTG
 {
     namespace ObjectiveFunctions
     {
-        class MaximizeLogeDryMassObjective : public ObjectiveFunctionBase
+        class MaximizeLogeDryMassObjective : public MaximizeDryMassObjective
         {
         public:
             //constructors
@@ -35,36 +35,11 @@ namespace EMTG
                 missionoptions* myOptions,
                 Mission* myMission);
 
-            //destructor
-            virtual ~MaximizeLogeDryMassObjective() {};
-
-
-            //public methods
-            void calcbounds();
-
-            void process(const std::vector<doubleType>& X,
-                size_t& Xindex,
-                std::vector<doubleType>& F,
-                size_t& Findex,
-                std::vector<double>& G,
-                const bool& needG);
-
-            void output(std::ofstream& outputfile);
+            void output(std::ofstream& outputfile) override;
 
         protected:
-            //fields
-            std::vector<size_t> dIndex_final_mass;
-            std::vector<size_t> dIndex_final_mass_wrt_Time;
-            size_t number_of_non_time_derivatives;
-            size_t number_of_derivatives_wrt_time_variables;
-
-
-            std::vector<size_t> Gindex_dVirtualElectricPropellant;            
-            std::vector<size_t> Gindex_dVirtualChemicalFuel;
-            std::vector<size_t> Gindex_dVirtualChemicalOxidizer;
-            size_t nElectricPropellantTanks, nChemicalFuelTanks, nChemicalOxidizerTanks;
-
-            BoundaryEvents::ArrivalEvent* myArrivalEvent;
+            doubleType mass_metric(const doubleType& dryMass) const override;
+            double mass_metric_derivative(double dryMass) const override;
         };
     }//end namespace ObjectiveFunctions
 }//end namespace EMTG

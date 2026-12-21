@@ -40,30 +40,28 @@ namespace EMTG
 
 
             //public methods
-            void calcbounds();
+            void calcbounds() override;
 
             void process(const std::vector<doubleType>& X,
                 size_t& Xindex,
                 std::vector<doubleType>& F,
                 size_t& Findex,
                 std::vector<double>& G,
-                const bool& needG);
+                const bool& needG) override;
 
-            void output(std::ofstream& outputfile);
+            void output(std::ofstream& outputfile) override;
 
         protected:
-            //fields
+            // All three metrics increase with dry mass. The minimization sign,
+            // scaling, and chain rule are shared in process().
+            virtual doubleType mass_metric(const doubleType& dryMass) const { return dryMass; }
+            virtual double mass_metric_derivative(double) const { return 1.0; }
+
             std::vector<size_t> dIndex_final_mass;
             std::vector<size_t> dIndex_final_mass_wrt_Time;
-            size_t number_of_non_time_derivatives;
-            size_t number_of_derivatives_wrt_time_variables;
-
-
-            std::vector<size_t> Gindex_dVirtualElectricPropellant;            
+            std::vector<size_t> Gindex_dVirtualElectricPropellant;
             std::vector<size_t> Gindex_dVirtualChemicalFuel;
             std::vector<size_t> Gindex_dVirtualChemicalOxidizer;
-            size_t nElectricPropellantTanks, nChemicalFuelTanks, nChemicalOxidizerTanks;
-
             BoundaryEvents::ArrivalEvent* myArrivalEvent;
         };
     }//end namespace ObjectiveFunctions
