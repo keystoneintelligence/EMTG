@@ -98,7 +98,7 @@ The optimization problems in \ac{EMTG} are formulated as Nonlinear Programming (
             \end{tabular}
         \end{table}
 
-    \item \textbf{Stop \ac{NLP} upon attaining goal?:} Option to force \ac{NLP} solver to stop once a desired objective goal is satisfied, even if the optimizer may be able to minimize further.
+    \item \textbf{Stop \ac{NLP} upon attaining goal?:} In Optimize mode (\verb|NLP_solver_mode 1|), stop early when a feasible iterate beats the objective goal. This works with the chaperone enabled or disabled. Both constraint and variable-bound violations must be below the feasibility tolerance.
         \begin{table}[H]
             \hspace{2cm}
             \begin{tabular}{lp{5cm}}
@@ -109,14 +109,14 @@ The optimization problems in \ac{EMTG} are formulated as Nonlinear Programming (
             \end{tabular}
         \end{table}
 
-    \item \textbf{\ac{NLP} objective goal:} User specified numeric objective value used to define the ``Stop \ac{NLP} upon attaining goal'' option criteria. This is set as an unscaled value. In PyEMTG, this option only appears after selecting the ``Stop \ac{NLP} upon attaining goal'' option.
+    \item \textbf{\ac{NLP} objective goal:} Enter a finite threshold for the signed objective $J$ printed in the \verb|.emtg| result. This value includes the mission objective's scaling and sign. The solver meets the goal only when $J$ is strictly less than the threshold. For example, a mass-maximization objective with $J=-0.135$ beats a goal of $-0.1$. Recheck existing goals entered in physical units under earlier guidance, such as a flight time in days.
         \begin{table}[H]
             \hspace{2cm}
             \begin{tabular}{lp{5cm}}
             \ac{EMTG} Variable Name & \verb|NLP_objective_goal| \\
             Data Type & \verb|double| \\
             Default Value & 0 \\
-            Units & various
+            Units & Same as reported $J$
             \end{tabular}
         \end{table}
 

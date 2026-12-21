@@ -110,7 +110,7 @@ namespace EMTG
         bool seed_MBH;//Seed MBH?
         bool skip_first_nlp_run;//Skip first NLP run in an MBH process?
         bool NLP_stop_on_goal_attain;//Stop NLP on goal attain?
-        double NLP_objective_goal;//Objective value at which NLP stops
+        double NLP_objective_goal;//Stop at a feasible iterate with signed J (F[0]) strictly below this goal in Optimize mode
         int NLP_write_output_check_time;//Within an NLP run, how frequently do we check to see if we have found a feasible solution with a better objective function value than we have written out before, and, if true, write it to file? (seconds) ONLY WORKS IF NLP CHAPERONE IS ACTIVE.
         int MBH_RNG_seed;//MBH RNG seed (negative number means system clock)
         bool print_NLP_movie_frames;//Print NLP movie frames?

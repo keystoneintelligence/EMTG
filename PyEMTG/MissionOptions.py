@@ -139,7 +139,7 @@ class MissionOptions(object):
         self.NLP_stop_on_goal_attain = 0
         """Stop NLP on goal attain?"""
         self.NLP_objective_goal = 0
-        """Objective value at which NLP stops"""
+        """Stop at a feasible iterate with signed J (F[0]) strictly below this goal in Optimize mode"""
         self.NLP_write_output_check_time = 1000000
         """Within an NLP run, how frequently do we check to see if we have found a feasible solution with a better objective function value than we have written out before, and, if true, write it to file? (seconds) ONLY WORKS IF NLP CHAPERONE IS ACTIVE."""
         self.MBH_RNG_seed = -1
@@ -1214,7 +1214,7 @@ class MissionOptions(object):
                 optionsFile.write("NLP_stop_on_goal_attain " + str(int(self.NLP_stop_on_goal_attain)) + "\n")
     
             if (self.NLP_objective_goal != 0 or writeAll):
-                optionsFile.write("#Objective value at which NLP stops\n")
+                optionsFile.write("#Stop at a feasible iterate with signed J (F[0]) strictly below this goal in Optimize mode\n")
                 optionsFile.write("NLP_objective_goal " + str(self.NLP_objective_goal) + "\n")
     
             if (self.NLP_write_output_check_time != 1000000 or writeAll):

@@ -34,7 +34,7 @@ bool,enable_NLP_chaperone,,,1,0,1,Enable NLP chaperone?,Enable NLP chaperone?
 bool,seed_MBH,,,0,0,1,Seed MBH?,Seed MBH?
 bool,skip_first_nlp_run,,,0,0,1,Skip first NLP run in an MBH process?,Skip first NLP run in an MBH process?
 bool,NLP_stop_on_goal_attain,,,0,0,1,Stop NLP on goal attain?,Stop NLP on goal attain?
-double,NLP_objective_goal,,,0,minf,inf,Objective value at which NLP stops,Objective value at which NLP stops
+double,NLP_objective_goal,,,0,minf,inf,Stop at a feasible iterate with signed J (F[0]) strictly below this goal in Optimize mode,Stop at a feasible iterate with signed J (F[0]) strictly below this goal in Optimize mode
 int,NLP_write_output_check_time,,,1000000,1,inf,"Within an NLP run, how frequently do we check to see if we have found a feasible solution with a better objective function value than we have written out before, and, if true, write it to file? (seconds) ONLY WORKS IF NLP CHAPERONE IS ACTIVE.","Within an NLP run, how frequently do we check to see if we have found a feasible solution with a better objective function value than we have written out before, and, if true, write it to file? (seconds) ONLY WORKS IF NLP CHAPERONE IS ACTIVE."
 int,MBH_RNG_seed,,,-1,minf,inf,MBH RNG seed (negative number means system clock),MBH RNG seed (negative number means system clock)
 bool,print_NLP_movie_frames,,,0,0,1,Print NLP movie frames?,Print NLP movie frames?

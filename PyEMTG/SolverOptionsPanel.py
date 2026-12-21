@@ -57,7 +57,7 @@ class SolverOptionsPanel(wx.lib.scrolledpanel.ScrolledPanel):
         self.lblNLP_stop_on_goal_attain = wx.StaticText(self, -1, "Stop NLP upon attaining goal?")
         self.chkNLP_stop_on_goal_attain = wx.CheckBox(self, -1)
 
-        self.lblNLP_objective_goal = wx.StaticText(self, -1, "NLP objective goal")
+        self.lblNLP_objective_goal = wx.StaticText(self, -1, "NLP objective goal (signed J < goal)")
         self.txtNLP_objective_goal = wx.TextCtrl(self, -1, "NLP_objective_goal")
 
         self.lblquiet_MBH = wx.StaticText(self, -1, "Quiet MBH solver?")
@@ -230,6 +230,19 @@ class SolverOptionsPanel(wx.lib.scrolledpanel.ScrolledPanel):
         self.chkskip_first_nlp_run.Bind(wx.EVT_CHECKBOX, self.Changeskip_first_nlp_run)
         
         self.btntrialX.Bind(wx.EVT_BUTTON, self.ClickTrialXButton)
+
+    def _show_nlp_stopping_options(self):
+        chaperone = bool(self.missionoptions.enable_NLP_chaperone)
+        self.lblNLP_write_output_check_time.Show(chaperone)
+        self.txtNLP_write_output_check_time.Show(chaperone)
+
+        enabled = bool(self.missionoptions.NLP_stop_on_goal_attain)
+        # Keep an existing setting visible so it can be cleared after a mode change.
+        show_stop = self.missionoptions.NLP_solver_mode == 1 or enabled
+        self.lblNLP_stop_on_goal_attain.Show(show_stop)
+        self.chkNLP_stop_on_goal_attain.Show(show_stop)
+        self.lblNLP_objective_goal.Show(enabled)
+        self.txtNLP_objective_goal.Show(enabled)
 
     def update(self):
         import wx
@@ -408,24 +421,7 @@ class SolverOptionsPanel(wx.lib.scrolledpanel.ScrolledPanel):
             self.lblskip_first_nlp_run.Show(True)
             self.chkskip_first_nlp_run.Show(True)
         
-            if self.missionoptions.enable_NLP_chaperone:
-                self.lblNLP_stop_on_goal_attain.Show(True)
-                self.chkNLP_stop_on_goal_attain.Show(True)
-                self.lblNLP_write_output_check_time.Show(True)
-                self.txtNLP_write_output_check_time.Show(True)
-                if self.missionoptions.NLP_stop_on_goal_attain:
-                    self.lblNLP_objective_goal.Show(True)
-                    self.txtNLP_objective_goal.Show(True)
-                else:
-                    self.lblNLP_objective_goal.Show(False)
-                    self.txtNLP_objective_goal.Show(False)
-            else:                
-                self.lblNLP_stop_on_goal_attain.Show(False)
-                self.lblNLP_objective_goal.Show(False)
-                self.chkNLP_stop_on_goal_attain.Show(False)
-                self.txtNLP_objective_goal.Show(False)
-                self.lblNLP_write_output_check_time.Show(False)
-                self.txtNLP_write_output_check_time.Show(False)
+            self._show_nlp_stopping_options()
         
             #change the available parameters and labels based on which distribution is selected
             if self.missionoptions.MBH_hop_distribution == 0: #uniform
@@ -577,24 +573,7 @@ class SolverOptionsPanel(wx.lib.scrolledpanel.ScrolledPanel):
             self.lblskip_first_nlp_run.Show(False)
             self.chkskip_first_nlp_run.Show(False)
             
-            if self.missionoptions.enable_NLP_chaperone:
-                self.lblNLP_stop_on_goal_attain.Show(True)
-                self.chkNLP_stop_on_goal_attain.Show(True)
-                self.lblNLP_write_output_check_time.Show(True)
-                self.txtNLP_write_output_check_time.Show(True)
-                if self.missionoptions.NLP_stop_on_goal_attain:
-                    self.lblNLP_objective_goal.Show(True)
-                    self.txtNLP_objective_goal.Show(True)
-                else:
-                    self.lblNLP_objective_goal.Show(False)
-                    self.txtNLP_objective_goal.Show(False)
-            else:                
-                self.lblNLP_stop_on_goal_attain.Show(False)
-                self.lblNLP_objective_goal.Show(False)
-                self.chkNLP_stop_on_goal_attain.Show(False)
-                self.txtNLP_objective_goal.Show(False)
-                self.lblNLP_write_output_check_time.Show(False)
-                self.txtNLP_write_output_check_time.Show(False)
+            self._show_nlp_stopping_options()
                 
             self.lblcheckFeasibilityTolInMBHToSkipNLP.Show(False)
             self.chkcheckFeasibilityTolInMBHToSkipNLP.Show(False)

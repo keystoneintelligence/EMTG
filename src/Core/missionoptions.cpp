@@ -2448,7 +2448,7 @@ namespace EMTG
     
         if (this->NLP_objective_goal != 0 || writeAll)
         {
-            optionsFileStream << "#Objective value at which NLP stops" << std::endl;
+            optionsFileStream << "#Stop at a feasible iterate with signed J (F[0]) strictly below this goal in Optimize mode" << std::endl;
             optionsFileStream << "NLP_objective_goal " << this->NLP_objective_goal << std::endl;
         }
     

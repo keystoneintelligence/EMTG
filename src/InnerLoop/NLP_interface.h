@@ -95,6 +95,7 @@ namespace EMTG
             void reset_solver_state(const std::string& solverName);
             void set_solver_status(const NLPSolveStatus& status, const int& returnCode, const bool& wasAcceptable);
             void evaluate_current_point(const bool& needG);
+            bool objective_goal_met(double constraintViolation, double boundViolation);
             void reset_evaluation_cache();
             bool evaluation_cache_matches_current_point(const bool& needG) const;
             void store_evaluation_cache(const bool& needG);

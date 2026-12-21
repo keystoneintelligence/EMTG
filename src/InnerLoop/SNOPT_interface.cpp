@@ -377,17 +377,18 @@ namespace EMTG
             for (size_t Gindex = 0; Gindex < self->nG; ++Gindex)
                 SNOPT_G[Gindex] = self->G[Gindex];
 
-            //Step 6: NLP chaperone
-			bool wroteToFile = false; // keep track of whether or not we've written output
-            if (*needG && self->myOptions.get_enable_NLP_chaperone())
+            //Step 6: check the goal independently of incumbent tracking.
+            bool wroteToFile = false;
+            double f_current = 0.0;
+            double decision_variable_feasibility_metric = 0.0;
+            if (*Status >= 0 && *needG && (self->myOptions.get_enable_NLP_chaperone()
+                || self->myOptions.get_stop_on_goal_attain()))
             {
                 //first compute the current feasibility
-                double f_current;
                 double f_abs_current;
                 double distance_from_equality_filament;
                 size_t worst_constraint;
                 size_t worst_decision_variable;
-                double decision_variable_feasibility_metric;
 
                 try
                 {
@@ -411,21 +412,10 @@ namespace EMTG
                     }
                     *Status = -1;
                 }
+            }
 
-
-                //stop immediately if goal met
-                if (self->myOptions.get_stop_on_goal_attain())
-                {
-					std::cout << "snoptf0:"<<self->myProblem->getUnscaledObjective() << std::endl;
-					std::cout << "goal:"<<self->myOptions.get_objective_goal() << std::endl;
-                    if (f_current < self->myOptions.get_feasibility_tolerance() && self->myProblem->getUnscaledObjective() < self->myOptions.get_objective_goal())
-                    {						
-                        if (!self->myOptions.get_quiet_NLP())
-                            std::cout << "NLP goal satisfied, exiting NLP" << std::endl;
-                        *Status = -2;
-                    }
-                }
-
+            if (*Status >= 0 && *needG && self->myOptions.get_enable_NLP_chaperone())
+            {
                 //if the current point is feasible and better than the incumbent
                 //raw pointer math for speed
                 if (fmax(f_current, decision_variable_feasibility_metric) < self->myOptions.get_feasibility_tolerance()
@@ -547,6 +537,13 @@ namespace EMTG
 					self->newBestIncumbent = false; // reset bool telling us we have a new best solution to write out
 				}
             }//end NLP chaperone
+
+            if (*Status >= 0 && *needG && self->objective_goal_met(f_current, decision_variable_feasibility_metric))
+            {
+                if (!self->myOptions.get_quiet_NLP())
+                    std::cout << "NLP goal satisfied, exiting NLP" << std::endl;
+                *Status = -2;
+            }
 
             //Step 7: print movie frames
             if (*needG && self->myOptions.get_print_NLP_movie_frames())
