@@ -473,6 +473,11 @@ namespace EMTG
         double& decision_variable_infeasibility,
         bool calledFromNLP)
     {
+        if (X.size() != this->total_number_of_NLP_parameters || F.size() != this->total_number_of_constraints)
+            throw std::runtime_error("Feasibility checks require the full mission vectors. Expected X and F sizes "
+                + std::to_string(this->total_number_of_NLP_parameters) + " and " + std::to_string(this->total_number_of_constraints)
+                + ", got " + std::to_string(X.size()) + " and " + std::to_string(F.size()) + ".");
+
         worst_decision_variable = 0;
         // Report the first constraint when all violations are zero. Only an
         // unconstrained problem has just the objective description at F[0].

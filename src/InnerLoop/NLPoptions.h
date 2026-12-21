@@ -32,6 +32,8 @@ namespace EMTG
 {
     namespace Solvers
     {
+        void ValidateNLPSolverMode(NLPMode mode);
+
         class NLPoptions
         {
 

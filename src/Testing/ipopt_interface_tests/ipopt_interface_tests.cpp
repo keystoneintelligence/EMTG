@@ -295,6 +295,30 @@ namespace
         require(solver->getSolverName() == "IPOPT", "factory did not select IPOPT");
     }
 
+    void test_solver_modes()
+    {
+        using namespace EMTG::Solvers;
+        AnalyticProblem problem;
+        auto options = default_options();
+        options.set_SolverMode(EMTG::NLPMode::FilamentFinder);
+        require_throws([&]() { IPOPT_interface solver(&problem, options); }, "FilamentFinder");
+        require_throws([&]() { CreateNLPInterface(&problem, options); }, "NLP_solver_mode 2");
+        require(problem.evaluationCount == 0, "unsupported mode reached problem evaluation");
+
+        // Solver type 2 is still IPOPT. Both supported modes retain all rows.
+        for (auto mode : { EMTG::NLPMode::FeasiblePoint, EMTG::NLPMode::Optimize })
+        {
+            options.set_SolverMode(mode);
+            auto solver = CreateNLPInterface(&problem, options);
+            require(solver->getnF() == problem.F.size(), "lost mission constraint rows");
+            require(solver->getnG() == problem.G.size(), "lost mission derivatives");
+            solver->setX0_unscaled({ 11.0, 2.0 });
+            solver->run_NLP(false);
+            require(solver->getLastSolveWasAcceptable(), "supported IPOPT mode failed");
+            require_close(solver->getF()[1] _GETVALUE, 14.0, 1.0e-7, "supported mode equality");
+        }
+    }
+
     void test_scaled_constrained_solve_and_cache()
     {
         AnalyticProblem problem;
@@ -325,6 +349,20 @@ namespace
         require_close(solver.getX_unscaled()[0] _GETVALUE, 3.0, 2.0e-5, "unconstrained solution");
         require_close(solver.getF()[0] _GETVALUE, 0.0, 1.0e-8, "unconstrained objective");
         require(solver.getLastSolveWasAcceptable(), "unconstrained solve should be acceptable");
+    }
+
+    void test_feasibility_rejects_reduced_vectors()
+    {
+        AnalyticProblem problem;
+        const auto check = [&](const std::vector<doubleType>& x, const std::vector<doubleType>& f)
+        {
+            size_t worstX, worstF;
+            double violation, normalized, distance, boundViolation;
+            problem.check_feasibility(x, f, worstX, worstF,
+                violation, normalized, distance, boundViolation, true);
+        };
+        require_throws([&]() { check({ 12.0, 2.0 }, { 0.0 }); }, "full mission");
+        require_throws([&]() { check({ 12.0 }, { 1.0, 14.0 }); }, "full mission");
     }
 
     void test_exact_feasibility_reporting()
@@ -592,8 +630,10 @@ int main(int argc, char* argv[])
         test_tolerance_defaults_and_overrides();
         test_status_mapping();
         test_factory_selection_and_errors();
+        test_solver_modes();
         test_scaled_constrained_solve_and_cache();
         test_unconstrained_zero_constraint_solve();
+        test_feasibility_rejects_reduced_vectors();
         test_exact_feasibility_reporting();
         test_chaperone_preserves_converged_point();
         test_chaperone_recovers_seed_on_iteration_limit();

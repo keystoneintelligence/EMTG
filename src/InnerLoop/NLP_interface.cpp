@@ -82,6 +82,7 @@ namespace EMTG
             solverName("NLP")
         {
 
+            ValidateNLPSolverMode(this->myOptions.get_SolverMode());
             if (this->myOptions.get_stop_on_goal_attain())
             {
                 if (this->myOptions.get_SolverMode() != NLPMode::Optimize)

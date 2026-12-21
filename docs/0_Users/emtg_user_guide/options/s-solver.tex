@@ -63,15 +63,14 @@ The optimization problems in \ac{EMTG} are formulated as Nonlinear Programming (
             \end{tabular}
         \end{table}
 
-    \item \textbf{\ac{NLP} solver mode:} Sets the \ac{NLP} solver to solve the problem in various ways, such as finding a solution which only satisfies equality constraints, finding a solution which is feasible, and finding a feasible solution and minimizing or maximizing the chosen objective.
+    \item \textbf{\ac{NLP} solver mode:} Choose Feasible point to satisfy the mission constraints or Optimize to also optimize the mission objective. Older files with \verb|NLP_solver_mode 2| (FilamentFinder) can still be opened and evaluated with trialX. Select a supported mode before running a solver. Keep \verb|NLP_solver_type 2| to use IPOPT.
         \begin{table}[H]
             \hspace{2cm}
             \begin{tabular}{lp{5cm}}
             \ac{EMTG} Variable Name & \verb|NLP_solver_mode| \\
             Data Type & \verb|(NLPMode) enum| \\
-            Allowed Values & \verb|0: Feasible point,| \newline
-                            \verb|1: Optimize,| \newline
-                            \verb|2: Satisfy equality constraints| \\
+            Allowed Values & \verb|0: Feasible point| \newline
+                            \verb|1: Optimize| \\
             Default Value & \verb|1: Optimize| \\
             \end{tabular}
         \end{table}
