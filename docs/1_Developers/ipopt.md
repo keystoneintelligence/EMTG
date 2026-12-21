@@ -104,6 +104,12 @@ limit, and maximum run time are applied to either backend.
 
 ## Solver semantics and limitations
 
+- `NLP_solver_mode` selects Feasible point (0) or Optimize (1, default).
+  The legacy FilamentFinder mode (2) reduces the function vector to a penalty
+  and selected inequalities, while linear Jacobian entries and feasibility
+  checks use full mission rows. EMTG rejects this mode for both solver
+  backends before constructing the reduced problem. Evaluation-only runs
+  can still read these files. `NLP_solver_type 2` continues to select IPOPT.
 - EMTG scales decision variables before calling IPOPT and disables IPOPT's
   additional NLP scaling so objective, constraint, and derivative meanings
   remain consistent with the solver abstraction.
@@ -116,8 +122,7 @@ limit, and maximum run time are applied to either backend.
   including the negative sign for maximization objectives. Both normalized
   constraint and variable-bound violations must be below the feasibility
   tolerance. The check runs independently of the chaperone. Feasible-point
-  and filament-finder modes reject goal stopping because they replace the
-  objective with a constant or a penalty.
+  mode rejects goal stopping because it replaces the objective with a constant.
 - IPOPT uses its limited-memory Hessian approximation. EMTG does not provide
   exact second derivatives.
 - IPOPT reads `ipopt.opt` from the process working directory. If it rejects

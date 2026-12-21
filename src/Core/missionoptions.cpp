@@ -2304,7 +2304,7 @@ namespace EMTG
     
         if (this->NLP_solver_mode != 1 || writeAll)
         {
-            optionsFileStream << "#NLP solver mode\n#0: find feasible point only\n#1: find optimal solution\n#2: satisfy equality constraints" << std::endl;
+            optionsFileStream << "#NLP solver mode\n#0: find feasible point only\n#1: find optimal solution\n#Legacy mode 2 (FilamentFinder) is unsupported." << std::endl;
             optionsFileStream << "NLP_solver_mode " << this->NLP_solver_mode << std::endl;
         }
     

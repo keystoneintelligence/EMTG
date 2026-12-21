@@ -45,7 +45,7 @@ class SolverOptionsPanel(wx.lib.scrolledpanel.ScrolledPanel):
         self.cmbNLP_solver_type = wx.ComboBox(self, -1, choices = [name for _, name in solver_choices], style=wx.CB_READONLY)
 
         self.lblNLP_solver_mode = wx.StaticText(self, -1, "NLP solver mode")
-        NLP_solver_modes = ['Feasible point','Optimize','Satisfy equality constraints']
+        NLP_solver_modes = ['Feasible point', 'Optimize']
         self.cmbNLP_solver_mode = wx.ComboBox(self, -1, choices = NLP_solver_modes, style = wx.CB_READONLY)
 
         self.lblquiet_NLP = wx.StaticText(self, -1, "Quiet NLP solver?")
@@ -267,7 +267,14 @@ class SolverOptionsPanel(wx.lib.scrolledpanel.ScrolledPanel):
                 + str(self.missionoptions.NLP_solver_type)
                 + "). Select a solver compiled into the current EMTG build."
             )
-        self.cmbNLP_solver_mode.SetSelection(self.missionoptions.NLP_solver_mode)
+        # Preserve legacy files until the user explicitly chooses a supported mode.
+        mode = self.missionoptions.NLP_solver_mode
+        if mode in (0, 1):
+            self.cmbNLP_solver_mode.SetSelection(mode)
+            self.lblNLP_solver_mode.SetLabel("NLP solver mode")
+        else:
+            self.cmbNLP_solver_mode.SetSelection(wx.NOT_FOUND)
+            self.lblNLP_solver_mode.SetLabel(f"NLP solver mode ({mode} unsupported)")
         self.chkquiet_NLP.SetValue(self.missionoptions.quiet_NLP)
         self.chkenable_NLP_chaperone.SetValue(self.missionoptions.enable_NLP_chaperone)
         self.chkNLP_stop_on_goal_attain.SetValue(self.missionoptions.NLP_stop_on_goal_attain)
@@ -589,6 +596,10 @@ class SolverOptionsPanel(wx.lib.scrolledpanel.ScrolledPanel):
             self.lbltrialX.Show(False)
             self.btntrialX.Show(False)
 
+        if self.missionoptions.run_inner_loop == 4:  # Filament Walker also constructs an NLP solver.
+            self.lblNLP_solver_mode.Show(True)
+            self.cmbNLP_solver_mode.Show(True)
+
         show_snopt_controls = (
             self.missionoptions.NLP_solver_type == 0
             and self.missionoptions.run_inner_loop in [1, 3]
@@ -618,7 +629,9 @@ class SolverOptionsPanel(wx.lib.scrolledpanel.ScrolledPanel):
 
     def ChangeNLP_solver_mode(self, e):
         e.Skip()
-        self.missionoptions.NLP_solver_mode = self.cmbNLP_solver_mode.GetSelection()
+        selection = self.cmbNLP_solver_mode.GetSelection()
+        if selection != wx.NOT_FOUND:
+            self.missionoptions.NLP_solver_mode = selection
         self.update()
 
     def Changequiet_NLP(self, e):

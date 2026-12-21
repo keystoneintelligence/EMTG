@@ -20,10 +20,21 @@
 
 #include "NLPoptions.h"
 
+#include <stdexcept>
+
 namespace EMTG
 {
     namespace Solvers
     {
+        void ValidateNLPSolverMode(NLPMode mode)
+        {
+            // FilamentFinder reduces the function vector while feasibility
+            // checks and linear Jacobian entries still use full mission rows.
+            if (mode == NLPMode::FilamentFinder)
+                throw std::invalid_argument("NLP_solver_mode 2 (FilamentFinder) is unsupported. "
+                    "Choose NLP_solver_mode 0 (Feasible point) or 1 (Optimize).");
+        }
+
         NLPoptions::NLPoptions() :
             SolverMode(NLPMode::Optimize),
             enable_auto_scale(false),

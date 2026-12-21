@@ -160,6 +160,21 @@ if(BUILD_TESTING)
             -P "${PROJECT_SOURCE_DIR}/cmake/RunAndCheckExit.cmake")
     set_tests_properties(EMTG.cli.mission_missing_kernels PROPERTIES LABELS "cli;data")
 
+    # MBH, direct NLP and FilamentWalker all construct an NLP interface.
+    # Reject the legacy mode before looking for kernels or creating output.
+    foreach(loop IN ITEMS 1 3 4)
+        set(mode_fixture "${CMAKE_BINARY_DIR}/tests/filament-finder-${loop}.emtgopt")
+        file(WRITE "${mode_fixture}" "run_inner_loop ${loop}\nNLP_solver_type 2\nNLP_solver_mode 2\n")
+        add_test(NAME EMTG.cli.unsupported_filament_finder_${loop}
+            COMMAND ${CMAKE_COMMAND}
+                -DEXECUTABLE=$<TARGET_FILE:EMTGv9>
+                -DEXPECTED_EXIT=2
+                "-DARGUMENTS=--data-dir;${EMTG_DOCTOR_MISSING_KERNELS_DATA};${mode_fixture}"
+                "-DEXPECTED_OUTPUT=NLP_solver_mode 2.*FilamentFinder"
+                -P "${PROJECT_SOURCE_DIR}/cmake/RunAndCheckExit.cmake")
+        set_tests_properties(EMTG.cli.unsupported_filament_finder_${loop} PROPERTIES LABELS "cli;ipopt")
+    endforeach()
+
     add_test(NAME EMTG.cli.exact_feasibility
         COMMAND ${CMAKE_COMMAND}
             -DEXECUTABLE=$<TARGET_FILE:EMTGv9>

@@ -91,7 +91,7 @@ class MissionOptions(object):
         self.NLP_solver_type = 2
         """NLP solver type. Choices are 0 - SNOPT and 2 - IPOPT. Legacy value 1 (WORHP) is parsed but unsupported."""
         self.NLP_solver_mode = 1
-        """NLP solver mode. Choices are 0 -  find feasible point only, 1 - find optimal solution, 2 - satisfy equality constraints"""
+        """NLP solver mode. Choices are 0 - find feasible point only and 1 - find optimal solution. Legacy value 2 (FilamentFinder) is parsed but unsupported."""
         self.quiet_NLP = 1
         """Quiet NLP solver?"""
         self.ACE_feasible_point_finder = 0
@@ -1118,7 +1118,7 @@ class MissionOptions(object):
                 optionsFile.write("NLP_solver_type " + str(self.NLP_solver_type) + "\n")
     
             if (self.NLP_solver_mode != 1 or writeAll):
-                optionsFile.write("#NLP solver mode\n#0: find feasible point only\n#1: find optimal solution\n#2: satisfy equality constraints\n")
+                optionsFile.write("#NLP solver mode\n#0: find feasible point only\n#1: find optimal solution\n#Legacy mode 2 (FilamentFinder) is unsupported.\n")
                 optionsFile.write("NLP_solver_mode " + str(self.NLP_solver_mode) + "\n")
     
             if (self.quiet_NLP != 1 or writeAll):
