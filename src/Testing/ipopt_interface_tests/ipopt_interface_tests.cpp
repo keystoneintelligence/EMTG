@@ -349,6 +349,100 @@ namespace
         }
     }
 
+    void test_chaperone_preserves_converged_point()
+    {
+        using namespace EMTG::Solvers;
+        // The seed is cheaper than the optimum (12.5, 1.5) because it violates
+        // x + y = 14 by 5e-5, inside the caller's feasibility tolerance.
+        for (bool chaperone : { false, true })
+        {
+            AnalyticProblem problem;
+            auto options = default_options();
+            options.set_enable_NLP_chaperone(chaperone);
+            options.set_feasibility_tolerance(1.0e-4);
+            IPOPT_interface solver(&problem, options);
+            solver.setX0_unscaled({ 12.50005, 1.5 });
+            solver.run_NLP(false);
+
+            require(solver.getLastSolveReturnCode() == Solve_Succeeded
+                && solver.getLastSolveStatus() == NLPSolveStatus::Converged
+                && solver.getLastSolveWasAcceptable(), "expected native convergence");
+            const auto solution = solver.getX_unscaled();
+            const double x = solution[0] _GETVALUE, y = solution[1] _GETVALUE;
+            // At a stationary point the derivative along (1, -1) vanishes.
+            require_close(2.0 * (x - 13.0) - 2.0 * (y - 2.0), 0.0, 1.0e-7,
+                "returned point is not stationary along the equality");
+            require_close(x + y, 14.0, 1.0e-7, "converged equality");
+            require_close(solver.getF()[0] _GETVALUE, 0.5, 1.0e-7, "converged objective");
+            if (chaperone)
+                require(solver.getF_NLP_incumbent()[0] < solver.getF()[0],
+                    "expected a cheaper chaperone candidate");
+        }
+    }
+
+    void test_chaperone_recovers_seed_on_iteration_limit()
+    {
+        using namespace EMTG::Solvers;
+        // IPOPT moves x away from its bound before iteration zero, breaking x + y = 14.
+        AnalyticProblem problem;
+        auto options = default_options();
+        options.set_iteration_limit(0);
+        options.set_enable_NLP_chaperone(true);
+        IPOPT_interface solver(&problem, options);
+        auto checkSeed = [&](double x, double y, bool scaled)
+        {
+            if (scaled)
+                solver.setX0_scaled({ (x - 10.0) / 2.0, (y + 3.0) / 4.0 });
+            else
+                solver.setX0_unscaled({ x, y });
+            solver.run_NLP(scaled);
+            require_close(solver.getX_unscaled()[0] _GETVALUE, x, 0.0, "recovered seed x");
+            require_close(solver.getX_unscaled()[1] _GETVALUE, y, 0.0, "recovered seed y");
+            require_close(solver.getF()[1] _GETVALUE, 14.0, 0.0, "recovered seed equality");
+            require_close(solver.getfeasibility_metric() _GETVALUE, 0.0, 0.0, "recovered feasibility");
+            require(solver.getLastSolveStatus() == NLPSolveStatus::MaxIterations
+                && solver.getLastSolveReturnCode() == Maximum_Iterations_Exceeded
+                && !solver.getLastSolveWasAcceptable(), "recovery changed iteration-limit status");
+        };
+        checkSeed(10.0, 4.0, true);
+        checkSeed(14.0, 0.0, false);
+        checkSeed(10.0, 4.0, false); // Discard the previous run's cheaper incumbent.
+
+        options.set_enable_NLP_chaperone(false);
+        IPOPT_interface direct(&problem, options);
+        direct.setX0_unscaled({ 10.0, 4.0 });
+        direct.run_NLP(false);
+        require(direct.getX_unscaled()[0] > 10.0, "expected IPOPT's bound push without recovery");
+        require(!direct.getLastSolveWasAcceptable(), "iteration limit was accepted");
+
+        // With no equality constraint, pushing x from 0 towards 3 improves
+        // the objective. The first feasible iterate must still be saved.
+        AnalyticProblem improving(false);
+        options.set_enable_NLP_chaperone(true);
+        IPOPT_interface better(&improving, options);
+        better.setX0_unscaled({ 0.0 });
+        better.run_NLP(false);
+        require(better.getF()[0] < 9.0 && better.getF_NLP_incumbent()[0] == better.getF()[0],
+            "a better feasible iterate did not replace the seed");
+        require(improving.outputCount == 1, "missed the first improved feasible checkpoint");
+    }
+
+    void test_chaperone_preserves_physical_seed_precision()
+    {
+        AnalyticProblem problem;
+        problem.Xlowerbounds[0] = -1.0e10;
+        auto options = default_options();
+        options.set_enable_NLP_chaperone(true);
+        options.set_iteration_limit(0);
+        EMTG::Solvers::IPOPT_interface solver(&problem, options);
+        const double x = 10.0 + 1.0e-11;
+        solver.setX0_unscaled({ x, 14.0 - x });
+        solver.run_NLP(false);
+        require_close(solver.getX_unscaled()[0] _GETVALUE, x, 0.0, "lossy seed scale round trip");
+        require_close(solver.getF()[1] _GETVALUE, 14.0, 0.0, "preserved seed equality");
+        require(!solver.getLastSolveWasAcceptable(), "preserved seed was marked converged");
+    }
+
     void test_iteration_limit_status()
     {
         AnalyticProblem problem;
@@ -501,6 +595,9 @@ int main(int argc, char* argv[])
         test_scaled_constrained_solve_and_cache();
         test_unconstrained_zero_constraint_solve();
         test_exact_feasibility_reporting();
+        test_chaperone_preserves_converged_point();
+        test_chaperone_recovers_seed_on_iteration_limit();
+        test_chaperone_preserves_physical_seed_precision();
         test_iteration_limit_status();
         test_objective_goal();
         test_failed_final_evaluation();
