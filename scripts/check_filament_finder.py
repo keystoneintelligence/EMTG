@@ -93,6 +93,10 @@ def coast(executable, root):
                 check(len(row) == 27 and math.isclose(float(row[10]), 149597870.691)
                       and math.isclose(float(row[18]) / 86400, 91.31422458, abs_tol=1e-4),
                       'walker archived scaled or stale coordinates')
+                # These free-point components have +/- SMALL physical bounds.
+                # A barrier step on that interval used to stall the routine hop.
+                check(all(abs(float(row[10 + j])) <= 1e-13 for j in (1, 2, 3, 5, 9, 11, 13, 14)),
+                      'walker moved a fixed boundary component')
         report, objective = verify_report(directory, 'ExactCoast', 10, 0.0527384)
         check('Journey flight time (days): 91.314' in report, log)
         if mode == 4:

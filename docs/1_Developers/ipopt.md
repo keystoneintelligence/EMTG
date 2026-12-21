@@ -117,7 +117,10 @@ limit, and maximum run time are applied to either backend.
   NLP scaling. In FilamentFinder, IPOPT scales the penalty by the reciprocal
   of the feasibility tolerance so a residual near tolerance still matters
   relative to the barrier. It starts close to supplied bounds and uses the
-  tighter of the two NLP tolerances for optimality.
+  tighter of the two NLP tolerances for optimality. To prevent a zero-length
+  barrier step, FilamentFinder gives IPOPT a fixed midpoint for variables
+  spanning at most twice EMTG's SMALL constant in physical units and at most
+  64 machine epsilons in scaled units. Mission bounds remain unchanged.
 - A FilamentFinder callback can stop at full feasibility. EMTG checks the
   returned point again, including variable bounds. This is a feasible point,
   with no claim of stationarity for the original mission objective. A small

@@ -135,6 +135,18 @@ namespace EMTG
                 this->Xupperbounds[Xindex] = (this->myProblem->Xupperbounds[Xindex] - this->myProblem->Xlowerbounds[Xindex]) / scale;
                 this->ipopt_variable_lower_bounds[Xindex] = this->Xlowerbounds[Xindex];
                 this->ipopt_variable_upper_bounds[Xindex] = this->Xupperbounds[Xindex];
+                // EMTG represents fixed boundary states by +/- SMALL. Tiny
+                // scaled intervals can force an effectively zero barrier step
+                // even when other variables have a useful search direction.
+                // Give IPOPT a fixed midpoint and retain the mission bounds
+                // for the independent feasibility check.
+                if (myOptions.get_SolverMode() == NLPMode::FilamentFinder
+                    && myProblem->Xupperbounds[Xindex] - myProblem->Xlowerbounds[Xindex] <= 2.0 * math::SMALL
+                    && Xupperbounds[Xindex] <= 64.0 * std::numeric_limits<double>::epsilon())
+                {
+                    ipopt_variable_lower_bounds[Xindex] = 0.5 * Xupperbounds[Xindex];
+                    ipopt_variable_upper_bounds[Xindex] = ipopt_variable_lower_bounds[Xindex];
+                }
             }
 
             if (this->nF > 1)
