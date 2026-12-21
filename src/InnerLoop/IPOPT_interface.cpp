@@ -314,6 +314,27 @@ namespace EMTG
             this->J_NLP_incumbent = math::LARGE;
             this->movie_frame_count = 0;
 
+            const auto updateFeasibility = [this]()
+            {
+                this->myProblem->check_feasibility(this->X_unscaled,
+                    this->F,
+                    this->worst_decision_variable,
+                    this->worst_constraint,
+                    this->feasibility_metric,
+                    this->normalized_feasibility_metric,
+                    this->distance_from_equality_filament,
+                    this->decision_vector_feasibility_metric);
+                return fmax(this->normalized_feasibility_metric, this->decision_vector_feasibility_metric);
+            };
+
+            // Save this run's evaluated seed before IPOPT can push it off a bound.
+            // FilamentFinder uses a reduced F, not the full mission constraints.
+            if (this->myOptions.get_enable_NLP_chaperone()
+                && this->myOptions.get_SolverMode() != NLPMode::FilamentFinder)
+            {
+                this->save_incumbent(updateFeasibility());
+            }
+
             ipnumber finalObjective = 0.0;
             const ApplicationReturnStatus status = IpoptSolve(this->myIPOPT,
                 this->ipopt_x.data(),
@@ -344,59 +365,29 @@ namespace EMTG
             this->unscaleX();
             this->evaluate_current_point(false);
 
-            this->myProblem->check_feasibility(this->X_unscaled,
-                this->F,
-                this->worst_decision_variable,
-                this->worst_constraint,
-                this->feasibility_metric,
-                this->normalized_feasibility_metric,
-                this->distance_from_equality_filament,
-                this->decision_vector_feasibility_metric);
+            double returnedPointFeasibility = updateFeasibility();
 
-            const double worst_exit_feasibility = fmax(this->normalized_feasibility_metric, this->decision_vector_feasibility_metric);
-
-            if (this->myOptions.get_enable_NLP_chaperone())
+            // Acceptance belongs to IPOPT's exit point. A cheaper iterate can
+            // satisfy EMTG's feasibility tolerance without being stationary.
+            if (this->myOptions.get_enable_NLP_chaperone() && !statusMapping.solverAcceptedPoint)
             {
-                this->unscaleX_NLP_incumbent();
-                if (worst_exit_feasibility < this->myOptions.get_feasibility_tolerance()
-                    && this->feasibility_metric_NLP_incumbent < this->myOptions.get_feasibility_tolerance())
+                const double tolerance = this->myOptions.get_feasibility_tolerance();
+                const bool bothFeasible = returnedPointFeasibility < tolerance
+                    && this->feasibility_metric_NLP_incumbent < tolerance;
+                const bool recover = bothFeasible
+                    ? this->J_NLP_incumbent < this->F.front()
+                    : this->feasibility_metric_NLP_incumbent < returnedPointFeasibility;
+                if (recover)
                 {
-                    if (this->J_NLP_incumbent < this->F.front())
-                    {
-                        this->X_unscaled = this->X_NLP_incumbent_unscaled;
-                        this->X_scaled = this->X_NLP_incumbent_scaled;
-                        this->F = this->F_NLP_incumbent;
-                    }
-                }
-                else if (this->feasibility_metric_NLP_incumbent < worst_exit_feasibility
-                    && this->feasibility_metric_NLP_incumbent < this->myOptions.get_feasibility_tolerance())
-                {
+                    // Keep the physical vector paired with its evaluated F. Scaling
+                    // back from solver coordinates can lose small offsets.
                     this->X_unscaled = this->X_NLP_incumbent_unscaled;
                     this->X_scaled = this->X_NLP_incumbent_scaled;
                     this->F = this->F_NLP_incumbent;
-                }
-                else if (this->feasibility_metric_NLP_incumbent < worst_exit_feasibility)
-                {
-                    this->X_unscaled = this->X_NLP_incumbent_unscaled;
-                    this->X_scaled = this->X_NLP_incumbent_scaled;
-                    this->F = this->F_NLP_incumbent;
+                    returnedPointFeasibility = updateFeasibility();
                 }
             }
 
-            // The chaperone may replace Ipopt's exit point. Recompute all public
-            // feasibility metrics for the point EMTG will actually return.
-            this->myProblem->check_feasibility(this->X_unscaled,
-                this->F,
-                this->worst_decision_variable,
-                this->worst_constraint,
-                this->feasibility_metric,
-                this->normalized_feasibility_metric,
-                this->distance_from_equality_filament,
-                this->decision_vector_feasibility_metric);
-
-            const double returnedPointFeasibility = fmax(
-                this->normalized_feasibility_metric,
-                this->decision_vector_feasibility_metric);
             const bool returnedPointIsAcceptable = statusMapping.solverAcceptedPoint
                 && returnedPointFeasibility <= this->myOptions.get_feasibility_tolerance()
                 && (!this->stoppedOnGoalAttain || this->objective_goal_met(
@@ -407,6 +398,15 @@ namespace EMTG
                 statusMapping.status,
                 static_cast<int>(status),
                 returnedPointIsAcceptable);
+        }
+
+        void IPOPT_interface::save_incumbent(double worstFeasibility)
+        {
+            this->J_NLP_incumbent = this->F.front();
+            this->feasibility_metric_NLP_incumbent = worstFeasibility;
+            this->X_NLP_incumbent_unscaled = this->X_unscaled;
+            this->X_NLP_incumbent_scaled = this->X_scaled;
+            this->F_NLP_incumbent = this->F;
         }
 
         bool IPOPT_interface::process_current_iteration()
@@ -457,13 +457,11 @@ namespace EMTG
                 {
                     if (this->F.front() < this->J_NLP_incumbent)
                     {
-                        this->J_NLP_incumbent = this->F.front();
-                        this->feasibility_metric_NLP_incumbent = worstFeasibility;
-                        this->X_NLP_incumbent_unscaled = this->X_unscaled;
-                        this->X_NLP_incumbent_scaled = this->X_scaled;
-                        this->F_NLP_incumbent = this->F;
+                        this->save_incumbent(worstFeasibility);
 
-                        if (this->J_NLP_incumbent < this->JGlobalIncumbent)
+                        // The first feasible callback updates the global best
+                        // below and writes its checkpoint immediately.
+                        if (this->first_feasibility && this->J_NLP_incumbent < this->JGlobalIncumbent)
                         {
                             this->newBestIncumbent = true;
                             this->JGlobalIncumbent = this->J_NLP_incumbent;
@@ -494,11 +492,7 @@ namespace EMTG
                 }
                 else if (worstFeasibility < this->feasibility_metric_NLP_incumbent)
                 {
-                    this->J_NLP_incumbent = this->F.front();
-                    this->feasibility_metric_NLP_incumbent = worstFeasibility;
-                    this->X_NLP_incumbent_unscaled = this->X_unscaled;
-                    this->X_NLP_incumbent_scaled = this->X_scaled;
-                    this->F_NLP_incumbent = this->F;
+                    this->save_incumbent(worstFeasibility);
 
                     if (worstFeasibility < this->myOptions.get_feasibility_tolerance()
                         && !this->first_feasibility)

@@ -129,10 +129,15 @@ limit, and maximum run time are applied to either backend.
   to `max_wall_time` and is backed by EMTG's intermediate callback. SNOPT minor
   iterations and `NLP_max_step` have no exact IPOPT equivalent and are not
   applied by the IPOPT adapter.
-- Solver success is not sufficient on its own: EMTG recomputes decision-vector
-  and constraint feasibility for the final or chaperoned point. Acceptable and
-  goal-stop exits are accepted only when that returned point satisfies EMTG's
-  feasibility tolerance.
+- When IPOPT converges or EMTG accepts another solver exit, including a goal
+  stop, EMTG keeps the exit point and checks its constraint and variable-bound
+  violations. An earlier iterate can have a lower objective by using some of
+  the feasibility tolerance while failing stationarity.
+- With `enable_NLP_chaperone 1`, a recoverable unsuccessful solve can return
+  an earlier candidate, including the evaluated seed before IPOPT moves it
+  away from a bound. EMTG keeps the physical vector with its function values
+  and checks feasibility at the returned point. The solver status and raw
+  return code still describe the unsuccessful solve.
 - All exceptions and non-finite values are contained at the C callback boundary
   and reported as failed solves. Zero-constraint problems are supported;
   zero-variable or missing-objective problems are rejected during construction.

@@ -87,7 +87,7 @@ The optimization problems in \ac{EMTG} are formulated as Nonlinear Programming (
             \end{tabular}
         \end{table}
 
-    \item \textbf{Enable \ac{NLP} chaperone?:}{Allows \ac{EMTG} to recover the best solution found in a run of \ac{SNOPT} even if \ac{SNOPT} does not converge. It is recommended to turn this setting on in most cases.}
+    \item \textbf{Enable \ac{NLP} chaperone?:}{Allows \ac{EMTG} to recover an earlier candidate if the solver reaches a limit. For IPOPT, the initial guess is also a candidate. When IPOPT converges, \ac{EMTG} keeps the converged point even if an earlier iterate had a lower objective. A recovered point can be feasible without being optimal.}
         \begin{table}[H]
             \hspace{2cm}
             \begin{tabular}{lp{5cm}}
