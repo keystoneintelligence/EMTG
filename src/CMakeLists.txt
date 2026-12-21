@@ -160,21 +160,6 @@ if(BUILD_TESTING)
             -P "${PROJECT_SOURCE_DIR}/cmake/RunAndCheckExit.cmake")
     set_tests_properties(EMTG.cli.mission_missing_kernels PROPERTIES LABELS "cli;data")
 
-    # MBH, direct NLP and FilamentWalker all construct an NLP interface.
-    # Reject the legacy mode before looking for kernels or creating output.
-    foreach(loop IN ITEMS 1 3 4)
-        set(mode_fixture "${CMAKE_BINARY_DIR}/tests/filament-finder-${loop}.emtgopt")
-        file(WRITE "${mode_fixture}" "run_inner_loop ${loop}\nNLP_solver_type 2\nNLP_solver_mode 2\n")
-        add_test(NAME EMTG.cli.unsupported_filament_finder_${loop}
-            COMMAND ${CMAKE_COMMAND}
-                -DEXECUTABLE=$<TARGET_FILE:EMTGv9>
-                -DEXPECTED_EXIT=2
-                "-DARGUMENTS=--data-dir;${EMTG_DOCTOR_MISSING_KERNELS_DATA};${mode_fixture}"
-                "-DEXPECTED_OUTPUT=NLP_solver_mode 2.*FilamentFinder"
-                -P "${PROJECT_SOURCE_DIR}/cmake/RunAndCheckExit.cmake")
-        set_tests_properties(EMTG.cli.unsupported_filament_finder_${loop} PROPERTIES LABELS "cli;ipopt")
-    endforeach()
-
     add_test(NAME EMTG.cli.exact_feasibility
         COMMAND ${CMAKE_COMMAND}
             -DEXECUTABLE=$<TARGET_FILE:EMTGv9>
@@ -182,6 +167,20 @@ if(BUILD_TESTING)
             "-DOUTPUT_DIR=${CMAKE_BINARY_DIR}/tests/exact-feasibility"
             -P "${PROJECT_SOURCE_DIR}/cmake/CheckExactFeasibility.cmake")
     set_tests_properties(EMTG.cli.exact_feasibility PROPERTIES LABELS "cli;reporting;regression")
+
+    if(ENABLE_IPOPT)
+        find_package(Python3 QUIET COMPONENTS Interpreter)
+        if(Python3_Interpreter_FOUND)
+            foreach(case IN ITEMS coast earth_mars)
+                add_test(NAME EMTG.cli.filament_${case}
+                    COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/scripts/check_filament_finder.py"
+                        $<TARGET_FILE:EMTGv9> "${case}")
+                set_tests_properties(EMTG.cli.filament_${case} PROPERTIES LABELS "cli;ipopt;filament;regression")
+            endforeach()
+        else()
+            message(STATUS "Python 3 unavailable, skipping FilamentFinder trajectory tests")
+        endif()
+    endif()
 
     add_test(NAME EMTG.cli.missing_options
         COMMAND ${CMAKE_COMMAND}

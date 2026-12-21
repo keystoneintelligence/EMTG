@@ -104,16 +104,26 @@ limit, and maximum run time are applied to either backend.
 
 ## Solver semantics and limitations
 
-- `NLP_solver_mode` selects Feasible point (0) or Optimize (1, default).
-  The legacy FilamentFinder mode (2) reduces the function vector to a penalty
-  and selected inequalities, while linear Jacobian entries and feasibility
-  checks use full mission rows. EMTG rejects this mode for both solver
-  backends before constructing the reduced problem. Evaluation-only runs
-  can still read these files. `NLP_solver_type 2` continues to select IPOPT.
-- EMTG scales decision variables before calling IPOPT and disables IPOPT's
-  additional NLP scaling so objective, constraint, and derivative meanings
-  remain consistent with the solver abstraction.
-- The objective is EMTG function row zero and is excluded from IPOPT's
+- `NLP_solver_mode` selects Feasible point (0), Optimize (1, default) or
+  FilamentFinder (2). `NLP_solver_type 2` selects IPOPT independently.
+- FilamentFinder minimizes the sum of squared distances to the allowed equality
+  intervals. EMTG classifies rows with width at most `NLP_feasibility_tolerance`
+  as equalities. The signed residual is the value minus the nearest bound
+  outside the interval and zero inside. All mission inequalities remain hard
+  constraints. The derivative of each squared term is twice the residual
+  times the scaled row derivative. Linear and nonlinear contributions are
+  summed once per solver entry, including duplicates.
+- EMTG scales decision variables before calling IPOPT and turns off automatic
+  NLP scaling. In FilamentFinder, IPOPT scales the penalty by the reciprocal
+  of the feasibility tolerance so a residual near tolerance still matters
+  relative to the barrier. It starts close to supplied bounds and uses the
+  tighter of the two NLP tolerances for optimality.
+- A FilamentFinder callback can stop at full feasibility. EMTG checks the
+  returned point again, including variable bounds. This is a feasible point,
+  with no claim of stationarity for the original mission objective. A small
+  penalty alone cannot establish feasibility. Checkpoints, movie frames,
+  MBH comparisons and reports use the original objective and mission rows.
+- The solver objective is row zero and is excluded from IPOPT's
   constraint vector. Repeated linear/nonlinear Jacobian entries at the same
   row and column are summed before being passed to IPOPT.
 - With `NLP_stop_on_goal_attain 1` in Optimize mode (`NLP_solver_mode 1`),
@@ -121,8 +131,8 @@ limit, and maximum run time are applied to either backend.
   and a finite threshold. Use the signed `J` from the mission result,
   including the negative sign for maximization objectives. Both normalized
   constraint and variable-bound violations must be below the feasibility
-  tolerance. The check runs independently of the chaperone. Feasible-point
-  mode rejects goal stopping because it replaces the objective with a constant.
+  tolerance. The check runs independently of the chaperone. Only Optimize
+  mode supports goal stopping on the original mission objective.
 - IPOPT uses its limited-memory Hessian approximation. EMTG does not provide
   exact second derivatives.
 - IPOPT reads `ipopt.opt` from the process working directory. If it rejects
@@ -199,3 +209,22 @@ a manual/nightly dependency and are not committed as a source fix.
   sparse linear solver. EMTG does not force a provider-specific solver name.
 - **Requested solver unavailable:** inspect `bin/solver_capabilities.json` and
   reconfigure with the corresponding `ENABLE_*` option and dependency.
+
+## FilamentFinder regression checks
+
+Build `EMTGv9` and `ipopt_interface_tests`, then run
+`ctest --preset ipopt-only -L filament --output-on-failure`. With Python 3
+available at configure time, the CLI tests also run from the normal IPOPT CI
+suite. They need only the standard library. The coast starts at 90 days
+and should recover a quarter orbit of about 91.3142 days. It exercises direct
+NLP, seeded MBH, the walker archive and trial exhaustion.
+
+The Earth to Mars test stages the bounded, checksum-verified test ephemeris
+in a temporary directory. It perturbs virtual fuel by 1 kg and checks all
+13 mission rows with the chaperone on and off. A separate derivative probe
+changes flight time and the burn split to exercise the penalty gradient
+away from the minimum. It enables `SPICE_high_fidelity_derivatives` for the
+epoch and flight-time terms. IPOPT uses forward differences, which can
+show curvature error near zero penalty. The regression also checks 48
+entries by centered differences using independent trialX evaluations of
+the full mission. The native test checks both sides of an equality band.

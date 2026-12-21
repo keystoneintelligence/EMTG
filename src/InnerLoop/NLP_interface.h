@@ -65,6 +65,8 @@ namespace EMTG
             inline std::vector<doubleType> getX_scaled() const { return this->X_scaled; }
             inline std::vector<doubleType> getX_unscaled() const { return this->X_unscaled; }
             inline std::vector<doubleType> getF() const { return this->F; }
+            // getF() is the solver view. Feasibility and reporting use the original mission rows.
+            const std::vector<doubleType>& getMissionF() const { return missionF.empty() ? F : missionF; }
             inline std::vector<double> getFlowerbounds() const { return this->Flowerbounds; }
             inline std::vector<double> getFupperbounds() const { return this->Fupperbounds; }
             inline std::vector<size_t> getiGfun() const { return this->iGfun; }
@@ -96,6 +98,7 @@ namespace EMTG
             void set_solver_status(const NLPSolveStatus& status, const int& returnCode, const bool& wasAcceptable);
             void evaluate_current_point(const bool& needG);
             bool objective_goal_met(double constraintViolation, double boundViolation);
+            void evaluate_incumbent_for_output();
             void reset_evaluation_cache();
             bool evaluation_cache_matches_current_point(const bool& needG) const;
             void store_evaluation_cache(const bool& needG);
@@ -166,7 +169,22 @@ namespace EMTG
             std::vector<size_t> iAfun;
             std::vector<size_t> jAvar;
 
-            std::vector<size_t> original_G_indices_of_filament_critical_inequality_constraints;
+            // FilamentFinder owns full-size evaluation buffers independently of solver F/G.
+            void initialize_filament();
+            void evaluate_filament(bool needG);
+            struct FilamentDerivative
+            {
+                size_t missionRow;
+                size_t source;
+                size_t destination;
+                bool linear;
+            };
+            std::vector<FilamentDerivative> filamentDerivatives;
+            std::vector<size_t> retainedRows;
+            std::vector<doubleType> missionF;
+            std::vector<double> missionG;
+            std::vector<double> equalityResiduals;
+
             std::vector<double> evaluationCacheX;
             bool evaluationCacheIsValid = false;
             bool evaluationCacheIncludesDerivatives = false;

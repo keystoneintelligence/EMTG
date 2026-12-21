@@ -2304,7 +2304,7 @@ namespace EMTG
     
         if (this->NLP_solver_mode != 1 || writeAll)
         {
-            optionsFileStream << "#NLP solver mode\n#0: find feasible point only\n#1: find optimal solution\n#Legacy mode 2 (FilamentFinder) is unsupported." << std::endl;
+            optionsFileStream << "#NLP solver mode\n#0: find feasible point only\n#1: find optimal solution\n#2: FilamentFinder (minimize squared equality violations subject to inequalities)" << std::endl;
             optionsFileStream << "NLP_solver_mode " << this->NLP_solver_mode << std::endl;
         }
     
@@ -2340,7 +2340,7 @@ namespace EMTG
     
         if (this->MBH_max_trials != 1000000 || writeAll)
         {
-            optionsFileStream << "#maximum number of trials for MBH" << std::endl;
+            optionsFileStream << "#maximum number of trials for MBH or Filament Walker" << std::endl;
             optionsFileStream << "MBH_max_trials " << this->MBH_max_trials << std::endl;
         }
     
@@ -2430,7 +2430,7 @@ namespace EMTG
     
         if (this->seed_MBH != 0 || writeAll)
         {
-            optionsFileStream << "#Seed MBH?" << std::endl;
+            optionsFileStream << "#Seed MBH or the first Filament Walker trial from trialX?" << std::endl;
             optionsFileStream << "seed_MBH " << this->seed_MBH << std::endl;
         }
     

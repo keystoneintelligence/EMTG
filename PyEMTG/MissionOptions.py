@@ -91,7 +91,7 @@ class MissionOptions(object):
         self.NLP_solver_type = 2
         """NLP solver type. Choices are 0 - SNOPT and 2 - IPOPT. Legacy value 1 (WORHP) is parsed but unsupported."""
         self.NLP_solver_mode = 1
-        """NLP solver mode. Choices are 0 - find feasible point only and 1 - find optimal solution. Legacy value 2 (FilamentFinder) is parsed but unsupported."""
+        """NLP solver mode. Choices are 0 - find feasible point only, 1 - find optimal solution, 2 - minimize squared equality violations subject to inequalities (FilamentFinder)."""
         self.quiet_NLP = 1
         """Quiet NLP solver?"""
         self.ACE_feasible_point_finder = 0
@@ -103,7 +103,7 @@ class MissionOptions(object):
         self.MBH_max_not_improve = 10000
         """quantity Max_not_improve for MBH"""
         self.MBH_max_trials = 1000000
-        """maximum number of trials for MBH"""
+        """maximum number of trials for MBH or Filament Walker"""
         self.MBH_max_run_time = 60
         """maximum run time for MBH, in seconds"""
         self.MBH_max_step_size = 1
@@ -133,7 +133,7 @@ class MissionOptions(object):
         self.enable_NLP_chaperone = 1
         """Enable NLP chaperone?"""
         self.seed_MBH = 0
-        """Seed MBH?"""
+        """Seed MBH or the first Filament Walker trial from trialX?"""
         self.skip_first_nlp_run = 0
         """Skip first NLP run in an MBH process?"""
         self.NLP_stop_on_goal_attain = 0
@@ -1118,7 +1118,7 @@ class MissionOptions(object):
                 optionsFile.write("NLP_solver_type " + str(self.NLP_solver_type) + "\n")
     
             if (self.NLP_solver_mode != 1 or writeAll):
-                optionsFile.write("#NLP solver mode\n#0: find feasible point only\n#1: find optimal solution\n#Legacy mode 2 (FilamentFinder) is unsupported.\n")
+                optionsFile.write("#NLP solver mode\n#0: find feasible point only\n#1: find optimal solution\n#2: FilamentFinder (minimize squared equality violations subject to inequalities)\n")
                 optionsFile.write("NLP_solver_mode " + str(self.NLP_solver_mode) + "\n")
     
             if (self.quiet_NLP != 1 or writeAll):
@@ -1142,7 +1142,7 @@ class MissionOptions(object):
                 optionsFile.write("MBH_max_not_improve " + str(self.MBH_max_not_improve) + "\n")
     
             if (self.MBH_max_trials != 1000000 or writeAll):
-                optionsFile.write("#maximum number of trials for MBH\n")
+                optionsFile.write("#maximum number of trials for MBH or Filament Walker\n")
                 optionsFile.write("MBH_max_trials " + str(self.MBH_max_trials) + "\n")
     
             if (self.MBH_max_run_time != 60 or writeAll):
@@ -1202,7 +1202,7 @@ class MissionOptions(object):
                 optionsFile.write("enable_NLP_chaperone " + str(int(self.enable_NLP_chaperone)) + "\n")
     
             if (self.seed_MBH != 0 or writeAll):
-                optionsFile.write("#Seed MBH?\n")
+                optionsFile.write("#Seed MBH or the first Filament Walker trial from trialX?\n")
                 optionsFile.write("seed_MBH " + str(int(self.seed_MBH)) + "\n")
     
             if (self.skip_first_nlp_run != 0 or writeAll):

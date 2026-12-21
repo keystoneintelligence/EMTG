@@ -86,13 +86,13 @@ namespace EMTG
         std::vector<double> RLA_bounds;//RLA in degrees
         PhaseType mission_type;//mission type. Choices are 0 - MGALTS, 1 - FBLTS, 2 - MGALT, 3 - FBLT, 4 - PSBI, 5 - PSFB, 6 - MGAnDSMs, 7 - CoastPhase, 8 - SundmanCoastPhase, 9 - variable phase type, 10 - ProbeEntryPhase, 11 - ControlLawThrustPhase
         int NLP_solver_type;//NLP solver type. Choices are 0 - SNOPT and 2 - IPOPT. Legacy value 1 (WORHP) is parsed but unsupported.
-        NLPMode NLP_solver_mode;//NLP solver mode. Choices are 0 - find feasible point only and 1 - find optimal solution. Legacy value 2 (FilamentFinder) is parsed but unsupported.
+        NLPMode NLP_solver_mode;//NLP solver mode. Choices are 0 - find feasible point only, 1 - find optimal solution, 2 - minimize squared equality violations subject to inequalities (FilamentFinder).
         bool quiet_NLP;//Quiet NLP solver?
         bool ACE_feasible_point_finder;//Enable ACE feasible point finder?
         bool MBH_always_write_archive;//Write every hop to the MBH archive, even if it is not an improvement?
         bool MBH_archive_state_vector;//include state vector in MBH archive file?
         int MBH_max_not_improve;//quantity Max_not_improve for MBH
-        int MBH_max_trials;//maximum number of trials for MBH
+        int MBH_max_trials;//maximum number of trials for MBH or Filament Walker
         int MBH_max_run_time;//maximum run time for MBH, in seconds
         double MBH_max_step_size;//Maximum step size (uniform) or scale factor (other distributions)
         int MBH_hop_distribution;//MBH hop probabilty distribution. Choices are 0 - uniform, 1 - Cauchy, 2 - Pareto, 3 - Gaussian
@@ -107,7 +107,7 @@ namespace EMTG
         int NLP_max_run_time;//NLP max run time (seconds)
         bool enable_Scalatron;//Enable Scalatron?
         bool enable_NLP_chaperone;//Enable NLP chaperone?
-        bool seed_MBH;//Seed MBH?
+        bool seed_MBH;//Seed MBH or the first Filament Walker trial from trialX?
         bool skip_first_nlp_run;//Skip first NLP run in an MBH process?
         bool NLP_stop_on_goal_attain;//Stop NLP on goal attain?
         double NLP_objective_goal;//Stop at a feasible iterate with signed J (F[0]) strictly below this goal in Optimize mode

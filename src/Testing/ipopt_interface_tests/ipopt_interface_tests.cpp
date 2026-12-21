@@ -300,12 +300,7 @@ namespace
         using namespace EMTG::Solvers;
         AnalyticProblem problem;
         auto options = default_options();
-        options.set_SolverMode(EMTG::NLPMode::FilamentFinder);
-        require_throws([&]() { IPOPT_interface solver(&problem, options); }, "FilamentFinder");
-        require_throws([&]() { CreateNLPInterface(&problem, options); }, "NLP_solver_mode 2");
-        require(problem.evaluationCount == 0, "unsupported mode reached problem evaluation");
-
-        // Solver type 2 is still IPOPT. Both supported modes retain all rows.
+        // Solver type 2 is still IPOPT. The two standard modes retain all rows.
         for (auto mode : { EMTG::NLPMode::FeasiblePoint, EMTG::NLPMode::Optimize })
         {
             options.set_SolverMode(mode);
@@ -317,6 +312,204 @@ namespace
             require(solver->getLastSolveWasAcceptable(), "supported IPOPT mode failed");
             require_close(solver->getF()[1] _GETVALUE, 14.0, 1.0e-7, "supported mode equality");
         }
+    }
+
+    // The first equality and objective have repeated derivatives. Add a
+    // skipped inequality, a retained nonlinear row and a narrow equality band.
+    struct FilamentProblem : AnalyticProblem
+    {
+        FilamentProblem()
+        {
+            total_number_of_constraints = 5;
+            F.resize(5);
+            Flowerbounds.insert(Flowerbounds.end(), { -1., 12.5, 144. - 1.e-10 });
+            Fupperbounds.insert(Fupperbounds.end(), { 4., 30., 144. + 1.e-10 });
+            Fdescriptions.insert(Fdescriptions.end(), { "y", "x+y^2", "x^2" });
+            F_scale_factors.resize(5, 1.);
+            iAfun.insert(iAfun.end(), { 0, 2, 3, 3 });
+            jAvar.insert(jAvar.end(), { 1, 1, 0, 0 });
+            A.insert(A.end(), { 4., 4., 0.5, 1.5 });
+            Adescriptions.resize(A.size());
+            iGfun.insert(iGfun.end(), { 3, 3, 4 });
+            jGvar.insert(jGvar.end(), { 1, 1, 0 });
+            G.resize(iGfun.size());
+            Gdescriptions.resize(iGfun.size());
+            locate_equality_constraints();
+            F_indices_of_filament_critical_inequality_constraints = { 3 };
+        }
+
+        void evaluate(const std::vector<doubleType>& x, std::vector<doubleType>& f,
+            std::vector<double>& g, const bool& needG) override
+        {
+            require(f.size() == 5 && g.size() == 9, "reduced buffers passed to mission");
+            AnalyticProblem::evaluate(x, f, g, needG);
+            f[0] += x[1];
+            f[2] = x[1];
+            f[3] = x[0] + x[1] * x[1];
+            f[4] = x[0] * x[0];
+            if (needG)
+            {
+                g[6] = 2. * x[1];
+                g[7] = 6. * x[1];
+                g[8] = 4. * x[0];
+            }
+        }
+
+        void output(const std::string&) override
+        {
+            require(F.size() == 5 && G.size() == 9, "reduced checkpoint dimensions");
+            require_close(F[1], Xopt[0] + Xopt[1], 1.e-12, "checkpoint equality");
+            require_close(F[0], 3., 1.e-6, "checkpoint mission objective");
+            ++outputCount;
+        }
+    };
+
+    struct FilamentProbe : EMTG::Solvers::NLP_interface
+    {
+        using NLP_interface::NLP_interface;
+        void run_NLP(const bool&) override {}
+        void sample(const std::vector<double>& x, bool derivatives)
+        {
+            X_unscaled = x;
+            evaluate_current_point(derivatives);
+        }
+    };
+
+    EMTG::Solvers::NLPoptions filament_options()
+    {
+        auto options = default_options();
+        options.set_SolverMode(EMTG::NLPMode::FilamentFinder);
+        return options;
+    }
+
+    void test_filament_derivatives()
+    {
+        FilamentProblem problem;
+        auto options = filament_options();
+        FilamentProbe probe(&problem, options);
+        require(probe.getnF() == 2 && probe.getnG() == 4, "incorrect reduced dimensions");
+        require(probe.getFlowerbounds()[1] == 12.5 && probe.getFupperbounds()[1] == 30.,
+            "wrong retained row bounds");
+        probe.sample({ 12., 2. }, false);
+        probe.sample({ 12., 2. }, true);
+        probe.sample({ 12., 2. }, false);
+        require(problem.evaluationCount == 2 && problem.cacheUpgradeCount == 1, "filament cache upgrade");
+        require(probe.getF()[0] == 0. && probe.getF()[1] == 16., "nonzero target or inequality");
+        require(probe.getMissionF()[0] == 3. && probe.getMissionF()[4] == 144., "full mission view");
+
+        for (double offset : { -0.25, 0.25 })
+        {
+            const std::vector<double> x{ 12. + offset, 2. };
+            probe.sample(x, true);
+            const double r = x[0] * x[0] - (offset < 0 ? problem.Flowerbounds[4] : problem.Fupperbounds[4]);
+            require_close(probe.getF()[0], offset * offset + r * r, 1.e-11, "squared band violation");
+            double jacobian[2][2] = {};
+            for (size_t k = 0; k < probe.getnG(); ++k)
+            {
+                require(probe.getiGfun().at(k) < 2 && probe.getjGvar().at(k) < 2, "invalid reduced sparsity");
+                jacobian[probe.getiGfun().at(k)][probe.getjGvar().at(k)] += probe.getG().at(k);
+            }
+
+            for (size_t j = 0; j < x.size(); ++j)
+            {
+                constexpr double h = 1.e-6;
+                auto plus = x, minus = x;
+                plus[j] += h * problem.X_scale_factors[j];
+                minus[j] -= h * problem.X_scale_factors[j];
+                probe.sample(plus, false);
+                const auto fp = probe.getF();
+                probe.sample(minus, false);
+                for (size_t i = 0; i < fp.size(); ++i)
+                    require_close(jacobian[i][j], (fp[i] - probe.getF()[i]) / (2. * h),
+                        1.e-6, "scaled filament central difference");
+            }
+        }
+        for (const std::vector<size_t>& rows : std::vector<std::vector<size_t>>{ {0}, {1}, {3,3}, {5} })
+        {
+            problem.F_indices_of_filament_critical_inequality_constraints = rows;
+            require_throws([&]() { FilamentProbe invalid(&problem, options); }, "inequality row");
+        }
+    }
+
+    void test_filament_validation()
+    {
+        auto options = filament_options();
+        FilamentProblem problem;
+        FilamentProbe probe(&problem, options);
+        probe.sample({ 12., 2. }, false);
+        problem.returnNaN = true;
+        require_throws([&]() { probe.sample({ 11., 2. }, false); }, "Non-finite FilamentFinder");
+        problem.returnNaN = false;
+        probe.sample({ 12., 2. }, false);
+        require(probe.getMissionF()[0] == 3., "failed evaluation poisoned the cache");
+
+        problem.iAfun[0] = problem.F.size();
+        require_throws([&]() { FilamentProbe invalid(&problem, options); }, "Jacobian index");
+        problem.iAfun[0] = 1;
+        problem.jGvar[0] = problem.X.size();
+        require_throws([&]() { FilamentProbe invalid(&problem, options); }, "Jacobian index");
+        problem.jGvar.pop_back();
+        require_throws([&]() { FilamentProbe invalid(&problem, options); }, "Jacobian dimensions");
+
+        // A mission with no equalities has a constant zero penalty.
+        AnalyticProblem empty(false);
+        EMTG::Solvers::IPOPT_interface solver(&empty, options);
+        solver.setX0_unscaled({ 8. });
+        solver.run_NLP(false);
+        require(solver.getLastSolveWasAcceptable() && solver.getnG() == 0
+            && solver.getF()[0] == 0. && solver.getMissionF()[0] == 25., "empty filament");
+    }
+
+    void test_filament_solves()
+    {
+        using namespace EMTG::Solvers;
+        for (bool chaperone : { false, true })
+        {
+            auto options = filament_options();
+            options.set_enable_NLP_chaperone(chaperone);
+            AnalyticProblem equality;
+            IPOPT_interface unconstrained(&equality, options);
+            require(unconstrained.getnF() == 1, "unexpected hard constraints");
+            unconstrained.setX0_unscaled({ 11., 2. });
+            unconstrained.run_NLP(false);
+            require(unconstrained.getLastSolveWasAcceptable(), "equality-only solve");
+            require_close(unconstrained.getMissionF()[1], 14., 1.e-8, "nonzero equality target");
+
+            FilamentProblem mixed;
+            IPOPT_interface solver(&mixed, options);
+            solver.setX0_unscaled({ 12.2, 1.8 });
+            solver.run_NLP(false);
+            require(solver.getLastSolveWasAcceptable(), "mixed filament solve");
+            require_close(solver.getX_unscaled()[0], 12., 1.e-8, "mixed solution x");
+            require_close(solver.getX_unscaled()[1], 2., 1.e-8, "mixed solution y");
+            require_close(solver.getF()[0], 0., 1.e-15, "penalty at solution");
+            require_close(solver.getMissionF()[0], 3., 1.e-7, "original objective at solution");
+            if (chaperone)
+            {
+                require(mixed.outputCount > 0, "missing full mission checkpoint");
+                require_close(solver.getJGlobalIncumbent(), 3., 1.e-7, "checkpoint compared a penalty to mission J");
+            }
+
+            // The omitted row is violated even at a zero-penalty solver exit.
+            mixed.Fupperbounds[2] = 1.5;
+            IPOPT_interface rejected(&mixed, options);
+            rejected.setX0_unscaled({ 12., 2. });
+            rejected.run_NLP(false);
+            require(!rejected.getLastSolveWasAcceptable(), "ignored omitted constraint");
+            require_close(rejected.getfeasibility_metric(), 0.5, 1.e-7, "full constraint violation");
+        }
+
+        auto options = filament_options();
+        options.set_enable_NLP_chaperone(true);
+        options.set_iteration_limit(0);
+        AnalyticProblem seed;
+        IPOPT_interface solver(&seed, options);
+        solver.setX0_unscaled({ 10., 4. });
+        solver.run_NLP(false);
+        require(!solver.getLastSolveWasAcceptable() && solver.getLastSolveStatus() == NLPSolveStatus::MaxIterations,
+            "filament recovery claimed convergence");
+        require(solver.getF()[0] == 0. && solver.getMissionF()[0] == 13. && solver.getMissionF()[1] == 14.,
+            "seed recovery mixed full and reduced rows");
     }
 
     void test_scaled_constrained_solve_and_cache()
@@ -621,6 +814,13 @@ int main(int argc, char* argv[])
 {
     try
     {
+        if (argc == 2 && std::string(argv[1]) == "--filament")
+        {
+            test_filament_derivatives();
+            test_filament_validation();
+            test_filament_solves();
+            return 0;
+        }
         if (argc == 2 && std::string(argv[1]) == "--invalid-options")
         {
             test_invalid_options();

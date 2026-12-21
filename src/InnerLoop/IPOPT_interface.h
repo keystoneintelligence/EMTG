@@ -117,6 +117,7 @@ namespace EMTG
             std::vector<ipindex> jacobian_jCol;
             std::vector<JacobianEntry> jacobianEntries;
             bool stoppedOnGoalAttain;
+            bool stoppedOnFilament = false;
             bool stoppedOnTimeLimit;
             bool callbackFailed;
         };//end class IPOPT_interface

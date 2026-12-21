@@ -63,14 +63,15 @@ The optimization problems in \ac{EMTG} are formulated as Nonlinear Programming (
             \end{tabular}
         \end{table}
 
-    \item \textbf{\ac{NLP} solver mode:} Choose Feasible point to satisfy the mission constraints or Optimize to also optimize the mission objective. Older files with \verb|NLP_solver_mode 2| (FilamentFinder) can still be opened and evaluated with trialX. Select a supported mode before running a solver. Keep \verb|NLP_solver_type 2| to use IPOPT.
+    \item \textbf{\ac{NLP} solver mode:} Choose Feasible point to satisfy the mission constraints or Optimize to also optimize the mission objective. FilamentFinder minimizes squared equality violations while enforcing mission inequalities. It stops at a feasible trajectory and reports its original mission objective. Use \verb|NLP_solver_mode 2| for FilamentFinder and \verb|NLP_solver_type 2| for IPOPT. For the experimental Filament Walker (\verb|run_inner_loop 4|), \verb|seed_MBH 1| starts the first trial from \verb|trialX| and \verb|MBH_max_trials| caps the total number of solves. The walker archives feasible points in physical units and reports the best accepted mission.
         \begin{table}[H]
             \hspace{2cm}
             \begin{tabular}{lp{5cm}}
             \ac{EMTG} Variable Name & \verb|NLP_solver_mode| \\
             Data Type & \verb|(NLPMode) enum| \\
             Allowed Values & \verb|0: Feasible point| \newline
-                            \verb|1: Optimize| \\
+                            \verb|1: Optimize| \newline
+                            \verb|2: FilamentFinder| \\
             Default Value & \verb|1: Optimize| \\
             \end{tabular}
         \end{table}

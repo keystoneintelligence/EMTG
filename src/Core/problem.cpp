@@ -375,45 +375,22 @@ namespace EMTG
             }
             case InnerLoopSolverType::FilamentWalker: //filament walker
             {
-                { //boring stuff, not specific
-                    //set up outputs
-                    if (this->options.short_output_file_names)
-                    {
-                        options.outputfile = options.working_directory + "//" + options.mission_name + "_" + ".emtg";
-                        //this->output_Jacobian_sparsity_information(this->options.working_directory + "//" + "SparsityDescriptions.csv");
-                        this->output_problem_bounds_and_descriptions(this->options.working_directory + "//" + "XFfile.csv");
-                    }
-                    else
-                    {
-                        options.outputfile = options.working_directory + "//" + options.mission_name + "_" + options.description + ".emtg";
-                        //this->output_Jacobian_sparsity_information(this->options.working_directory + "//" + this->options.mission_name + "_" + this->options.description + "_SparsityDescriptions.csv");
-                        this->output_problem_bounds_and_descriptions(this->options.working_directory + "//" + this->options.mission_name + "_" + this->options.description + "XFfile.csv");
-                    }
-                }
-
-                //do filament walker things
-                Solvers::NLPoptions myNLPoptions(this->options);
-
-                std::unique_ptr<Solvers::NLP_interface> myNLP = Solvers::CreateNLPInterface(this, myNLPoptions);
-                Solvers::FilamentWalker myFilamentWalker(this, myNLP.get());
-                myFilamentWalker.walk();
-
-                //write the output - but right now filament walkers don't really have output
-                //we have to fake Xopt so we don't get a crash
-                this->Xopt = this->Xupperbounds;
-
-
-                try
+                if (options.seed_MBH)
+                    options.current_trialX = construct_initial_guess();
+                what_the_heck_am_I_called(SolutionOutputType::SUCCESS);
+                Solvers::NLPoptions myNLPoptions(options);
+                auto myNLP = Solvers::CreateNLPInterface(this, myNLPoptions);
+                Solvers::FilamentWalker walker(this, myNLP.get());
+                if (!walker.walk())
                 {
-                    this->evaluate(this->Xopt, this->F, this->G, false);
-                    successfully_optimized = true;
+                    std::cout << "FilamentWalker found no acceptable mission point." << std::endl;
+                    return false;
                 }
-                catch (std::exception &error)
-                {
-                    std::cout << error.what() << std::endl;
-                    std::cout << "Could not evaluate Filament Walker solution." << std::endl;
-                }
-
+                evaluate(Xopt, F, G, false);
+                X = Xopt;
+                output(options.outputfile);
+                output_problem_bounds_and_descriptions(options.working_directory + "//XFfile.csv");
+                successfully_optimized = true;
                 break;
             }
 #endif

@@ -23,6 +23,7 @@ scripts/*
 !scripts/audit-release-paths.py
 !scripts/build_test_ephemeris.py
 !scripts/prepare_test_ephemeris.py
+!scripts/check_filament_finder.py
 !scripts/verify_test_ephemeris.py
 !scripts/render-winget.ps1
 !scripts/windows-environment.ps1
