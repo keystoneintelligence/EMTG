@@ -49,7 +49,7 @@ namespace EMTG
 
             math::Matrix<doubleType> get_periapse_state() { return math::Matrix<doubleType>(6, 1, 0.0); };//TODO: eventually I might use this to derive a periapse state?
 
-            inline size_t getXindex_of_initial_impulse() const { return this->Xindex_C3; }
+            size_t getXindex_of_initial_impulse() const override { return this->Xindex_C3; }
 
             //process
             void process_event(const std::vector<doubleType>& X,
@@ -108,7 +108,7 @@ namespace EMTG
             doubleType RLA;
             doubleType DLA;
             size_t Xindex_InitialMassMultiplier;
-            size_t Xindex_C3;
+            size_t Xindex_C3 = SIZE_MAX;
             size_t Xindex_RLA;
             size_t Xindex_DLA;
             size_t dIndex_C3_vx;

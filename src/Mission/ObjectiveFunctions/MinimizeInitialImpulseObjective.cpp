@@ -38,17 +38,23 @@ namespace EMTG
 
             this->ObjectiveScale = 1.0;
 
-            //does the first departure event have an impulse? If not, we need to throw an error
-            if (!this->myDepartureEvent->get_hasManeuver())
+            if (!this->myDepartureEvent || !this->myDepartureEvent->get_hasManeuver())
             {
-                throw std::invalid_argument(this->name + " only works if the first departure event in your mission has a maneuver and therefore has an initial impulse. Right now the only boundary types that do this are 'EphemerisPeggedLaunchDirectInsertion,' 'FreePointDirectInsertion,' and 'PeriapseLaunch.' You have apparently not selected one of those.");
+                throw std::invalid_argument("Objective 25 requires an initial impulse from EphemerisPeggedLaunchDirectInsertion, FreePointDirectInsertion or PeriapseLaunch.");
             }
         }//end constructor
 
         void MinimizeInitialImpulseObjective::calcbounds()
         {
-            //there is only one derivative, with respect to the departure event's initial impulse magnitude
+            // A maneuver need not expose an independent impulse magnitude. The
+            // departure assigns its decision variable during its own calcbounds().
             this->Xindex_initial_impulse = this->myDepartureEvent->getXindex_of_initial_impulse();
+            if (this->Xindex_initial_impulse >= this->Xdescriptions->size()
+                || this->Xindex_initial_impulse >= this->X_scale_factors->size())
+            {
+                throw std::invalid_argument("Objective 25 requires an initial impulse magnitude variable. "
+                    "None is available for " + this->myDepartureEvent->getName() + ".");
+            }
 
             this->create_sparsity_entry(0,
                 this->Xindex_initial_impulse,
@@ -62,14 +68,15 @@ namespace EMTG
             std::vector<double>& G,
             const bool& needG)
         {
-            this->ObjectiveValue = this->ObjectiveScale * X[this->Xindex_initial_impulse];
+            this->UnscaledObjectiveValue = X.at(this->Xindex_initial_impulse);
+            this->ObjectiveValue = this->ObjectiveScale * this->UnscaledObjectiveValue;
             F[0] = this->ObjectiveValue;
 
             if (needG)
             {
                 size_t Gindex = this->Gindex_derivatives_of_objective_function.front();
 
-                G[Gindex] = this->ObjectiveScale;
+                G[Gindex] = this->ObjectiveScale * (*this->X_scale_factors)[this->Xindex_initial_impulse];
             }
         }//end process()
 

@@ -1,0 +1,7 @@
+# Match the scalar type of the production emtg library.
+remove_definitions(-DAD_INSTRUMENTATION)
+add_executable(initial_impulse_objective_tests initial_impulse_objective_tests.cpp)
+emtg_configure_executable(initial_impulse_objective_tests)
+target_link_libraries(initial_impulse_objective_tests PRIVATE emtg)
+add_test(NAME EMTG.initial_impulse_objective COMMAND initial_impulse_objective_tests)
+set_tests_properties(EMTG.initial_impulse_objective PROPERTIES LABELS "objective;regression")
