@@ -399,6 +399,9 @@ namespace EMTG
                 this->decision_vector_feasibility_metric);
             const bool returnedPointIsAcceptable = statusMapping.solverAcceptedPoint
                 && returnedPointFeasibility <= this->myOptions.get_feasibility_tolerance()
+                && (!this->stoppedOnGoalAttain || this->objective_goal_met(
+                    this->normalized_feasibility_metric _GETVALUE,
+                    this->decision_vector_feasibility_metric _GETVALUE))
                 && this->current_functions_are_finite(false);
             this->set_solver_status(
                 statusMapping.status,
@@ -437,9 +440,7 @@ namespace EMTG
 
             const double worstFeasibility = fmax(normalizedFeasibility, decision_variable_feasibility_metric);
 
-            if (this->myOptions.get_stop_on_goal_attain()
-                && worstFeasibility < this->myOptions.get_feasibility_tolerance()
-                && this->myProblem->getUnscaledObjective() < this->myOptions.get_objective_goal())
+            if (this->objective_goal_met(normalizedFeasibility, decision_variable_feasibility_metric))
             {
                 if (!this->myOptions.get_quiet_NLP())
                 {

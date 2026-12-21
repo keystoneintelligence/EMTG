@@ -4,6 +4,7 @@
 
 #include "IPOPT_interface.h"
 #include "NLPInterfaceFactory.h"
+#include "MinimizeTimeObjective.h"
 
 #include <cmath>
 #include <iostream>
@@ -339,19 +340,79 @@ namespace
         require(!solver.getLastSolveWasAcceptable(), "iteration-limit exit was incorrectly accepted");
     }
 
-    void test_goal_stop_without_chaperone()
+    // Use the mission objective with one flight time and no SPICE dependencies.
+    struct FlightTimeProblem : AnalyticProblem
     {
-        AnalyticProblem problem;
-        EMTG::Solvers::NLPoptions options = default_options();
-        options.set_enable_NLP_chaperone(false);
+        struct TimeObjective : EMTG::ObjectiveFunctions::MinimizeTimeObjective
+        {
+            explicit TimeObjective(EMTG::Astrodynamics::universe& universe)
+                : MinimizeTimeObjective(&universe, nullptr, nullptr, nullptr)
+            {
+                this->time_variables_Xindices = { 0 };
+            }
+        };
+
+        EMTG::Astrodynamics::universe universe;
+        TimeObjective objective;
+
+        FlightTimeProblem() : AnalyticProblem(false), objective(universe)
+        {
+            universe.LU = 16.0;
+        }
+
+        void evaluate(const std::vector<doubleType>& X, std::vector<doubleType>& F,
+            std::vector<double>& G, const bool& needG) override
+        {
+            size_t xi = 0, fi = 0;
+            objective.process(X, xi, F, fi, G, needG);
+            if (needG)
+                G[0] = X_scale_factors[0] / universe.LU;
+        }
+
+        doubleType getUnscaledObjective() override { return objective.getUnscaledObjective(); }
+    };
+
+    void test_objective_goal()
+    {
+        using namespace EMTG::Solvers;
+        auto options = default_options();
         options.set_stop_on_goal_attain(true);
-        options.set_objective_goal(0.75);
-        EMTG::Solvers::IPOPT_interface solver(&problem, options);
-        solver.setX0_unscaled({ 12.5, 1.5 });
-        solver.run_NLP(false);
-        require(solver.getLastSolveStatus() == EMTG::Solvers::NLPSolveStatus::UserStopped,
-            "goal stop did not run when the chaperone was disabled");
-        require(solver.getLastSolveWasAcceptable(), "feasible goal stop should be acceptable");
+        options.set_iteration_limit(0); // Test just the initial point, J = 8 / 16.
+        for (bool chaperone : { false, true })
+        {
+            options.set_enable_NLP_chaperone(chaperone);
+            for (double goal : { 0.499999, 0.5, 0.500001 })
+            {
+                FlightTimeProblem problem;
+                options.set_objective_goal(goal);
+                IPOPT_interface solver(&problem, options);
+                solver.setX0_unscaled({ 8.0 });
+                solver.run_NLP(false);
+                require_close(solver.getF().front(), 0.5, 1e-12, "unexpected flight-time J");
+                const bool met = 0.5 < goal;
+                require(solver.getLastSolveStatus() == (met ? NLPSolveStatus::UserStopped : NLPSolveStatus::MaxIterations),
+                    "incorrect flight-time stop for goal " + std::to_string(goal));
+                require(solver.getLastSolveWasAcceptable() == met, "incorrect goal acceptance");
+            }
+
+            AnalyticProblem infeasible;
+            options.set_objective_goal(0.75);
+            IPOPT_interface solver(&infeasible, options);
+            solver.setX0_unscaled({ 13.0, 2.0 }); // J = 0, but x + y != 14.
+            solver.run_NLP(false);
+            require(solver.getLastSolveStatus() == NLPSolveStatus::MaxIterations,
+                "infeasible point triggered a goal stop");
+        }
+
+        AnalyticProblem problem;
+        options.set_objective_goal(std::numeric_limits<double>::quiet_NaN());
+        require_throws([&]() { IPOPT_interface solver(&problem, options); }, "NLP_objective_goal");
+        options.set_objective_goal(0.25);
+        for (auto mode : { EMTG::NLPMode::FeasiblePoint, EMTG::NLPMode::FilamentFinder })
+        {
+            options.set_SolverMode(mode);
+            require_throws([&]() { IPOPT_interface solver(&problem, options); }, "NLP_solver_mode");
+        }
     }
 
     void test_invalid_options()
@@ -418,7 +479,7 @@ int main(int argc, char* argv[])
         test_scaled_constrained_solve_and_cache();
         test_unconstrained_zero_constraint_solve();
         test_iteration_limit_status();
-        test_goal_stop_without_chaperone();
+        test_objective_goal();
         test_failed_final_evaluation();
         test_invalid_inputs_and_nan_failure();
         std::cout << "IPOPT interface tests passed" << std::endl;

@@ -110,6 +110,14 @@ limit, and maximum run time are applied to either backend.
 - The objective is EMTG function row zero and is excluded from IPOPT's
   constraint vector. Repeated linear/nonlinear Jacobian entries at the same
   row and column are summed before being passed to IPOPT.
+- With `NLP_stop_on_goal_attain 1` in Optimize mode (`NLP_solver_mode 1`),
+  a goal stop requires `F[0] < NLP_objective_goal` at the current iterate
+  and a finite threshold. Use the signed `J` from the mission result,
+  including the negative sign for maximization objectives. Both normalized
+  constraint and variable-bound violations must be below the feasibility
+  tolerance. The check runs independently of the chaperone. Feasible-point
+  and filament-finder modes reject goal stopping because they replace the
+  objective with a constant or a penalty.
 - IPOPT uses its limited-memory Hessian approximation. EMTG does not provide
   exact second derivatives.
 - IPOPT reads `ipopt.opt` from the process working directory. If it rejects

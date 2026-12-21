@@ -20,6 +20,9 @@
 
 #include "NLP_interface.h"
 
+#include <cmath>
+#include <stdexcept>
+
 namespace EMTG
 {
     namespace Solvers
@@ -78,6 +81,14 @@ namespace EMTG
             lastSolveWasAcceptable(false),
             solverName("NLP")
         {
+
+            if (this->myOptions.get_stop_on_goal_attain())
+            {
+                if (this->myOptions.get_SolverMode() != NLPMode::Optimize)
+                    throw std::invalid_argument("NLP_stop_on_goal_attain requires NLP_solver_mode 1 (Optimize).");
+                if (!std::isfinite(this->myOptions.get_objective_goal()))
+                    throw std::invalid_argument("NLP_objective_goal must be finite.");
+            }
 
             this->X0_scaled = std::vector<doubleType>(nX, 0.0);
             this->X0_unscaled = std::vector<doubleType>(nX, 0.0);
@@ -169,6 +180,17 @@ namespace EMTG
             this->lastSolveStatus = status;
             this->lastSolveReturnCode = returnCode;
             this->lastSolveWasAcceptable = wasAcceptable;
+        }
+
+        bool NLP_interface::objective_goal_met(double constraintViolation, double boundViolation)
+        {
+            // F[0] is the signed J for this iterate, including mission objective scaling.
+            // Most objectives never populate the separate unscaled reporting field.
+            const double tolerance = this->myOptions.get_feasibility_tolerance();
+            return this->myOptions.get_stop_on_goal_attain()
+                && constraintViolation < tolerance && boundViolation < tolerance
+                && std::isfinite(this->F.front() _GETVALUE)
+                && this->F.front() < this->myOptions.get_objective_goal();
         }
 
         void NLP_interface::reset_evaluation_cache()
