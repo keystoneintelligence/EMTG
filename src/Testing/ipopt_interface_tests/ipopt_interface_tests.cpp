@@ -327,6 +327,28 @@ namespace
         require(solver.getLastSolveWasAcceptable(), "unconstrained solve should be acceptable");
     }
 
+    void test_exact_feasibility_reporting()
+    {
+        for (bool constrained : { false, true })
+        {
+            AnalyticProblem problem(constrained);
+            const auto x = problem.construct_initial_guess();
+            problem.evaluate(x, problem.F, problem.G, false);
+
+            // Start outside the description arrays so a missing assignment fails deterministically.
+            size_t worstX = problem.Xdescriptions.size();
+            size_t worstF = problem.Fdescriptions.size();
+            double violation, normalized, distance, boundViolation;
+            problem.check_feasibility(x, problem.F, worstX, worstF,
+                violation, normalized, distance, boundViolation);
+
+            require(worstF == (constrained ? 1u : 0u), "invalid feasible constraint description index");
+            require(worstX == 0, "invalid feasible variable description index");
+            require(violation == 0.0 && normalized == 0.0 && distance == 0.0 && boundViolation == 0.0,
+                "expected an exactly feasible point");
+        }
+    }
+
     void test_iteration_limit_status()
     {
         AnalyticProblem problem;
@@ -478,6 +500,7 @@ int main(int argc, char* argv[])
         test_factory_selection_and_errors();
         test_scaled_constrained_solve_and_cache();
         test_unconstrained_zero_constraint_solve();
+        test_exact_feasibility_reporting();
         test_iteration_limit_status();
         test_objective_goal();
         test_failed_final_evaluation();

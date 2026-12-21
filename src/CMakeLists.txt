@@ -160,6 +160,14 @@ if(BUILD_TESTING)
             -P "${PROJECT_SOURCE_DIR}/cmake/RunAndCheckExit.cmake")
     set_tests_properties(EMTG.cli.mission_missing_kernels PROPERTIES LABELS "cli;data")
 
+    add_test(NAME EMTG.cli.exact_feasibility
+        COMMAND ${CMAKE_COMMAND}
+            -DEXECUTABLE=$<TARGET_FILE:EMTGv9>
+            "-DSOURCE_DIR=${PROJECT_SOURCE_DIR}"
+            "-DOUTPUT_DIR=${CMAKE_BINARY_DIR}/tests/exact-feasibility"
+            -P "${PROJECT_SOURCE_DIR}/cmake/CheckExactFeasibility.cmake")
+    set_tests_properties(EMTG.cli.exact_feasibility PROPERTIES LABELS "cli;reporting;regression")
+
     add_test(NAME EMTG.cli.missing_options
         COMMAND ${CMAKE_COMMAND}
             -DEXECUTABLE=$<TARGET_FILE:EMTGv9>

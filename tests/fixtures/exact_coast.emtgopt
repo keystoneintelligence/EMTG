@@ -1,0 +1,42 @@
+# Quarter of a circular orbit using the Sun.emtg_universe values for mu and LU.
+# Radius = LU, speed = sqrt(mu / LU), flight days = pi * LU / (2 * speed * 86400).
+mission_name ExactCoast
+mission_type 7
+objective_type 1
+run_inner_loop 0
+ephemeris_source 0
+propagatorType 0
+maximum_mass 500
+background_mode 1
+override_mission_subfolder 1
+forced_mission_subfolder .
+BEGIN_JOURNEY
+journey_central_body Sun
+destination_list -1 -1
+phase_type 7
+departure_class 1
+departure_type 2
+departure_elements 149597870.691 0 0 0 29.784691832592745 0
+arrival_class 1
+arrival_type 3
+arrival_elements 0 149597870.691 0 -29.784691832592745 0 0
+BEGIN_TRIALX
+p0CoastPhaseFreePointFreeDirectDeparture: event left state x ,149597870.691
+p0CoastPhaseFreePointFreeDirectDeparture: event left state y ,0
+p0CoastPhaseFreePointFreeDirectDeparture: event left state z ,0
+p0CoastPhaseFreePointFreeDirectDeparture: event left state vx ,0
+p0CoastPhaseFreePointFreeDirectDeparture: event left state vy ,29.784691832592745
+p0CoastPhaseFreePointFreeDirectDeparture: event left state vz ,0
+p0CoastPhaseFreePointFreeDirectDeparture: event left state mass ,500
+p0CoastPhaseFreePointFreeDirectDeparture: event left state epoch ,54000
+p0CoastPhase: phase flight time ,91.31422458157758
+p0CoastPhaseFreePointLTRendezvous: event left state x ,0
+p0CoastPhaseFreePointLTRendezvous: event left state y ,149597870.691
+p0CoastPhaseFreePointLTRendezvous: event left state z ,0
+p0CoastPhaseFreePointLTRendezvous: event left state vx ,-29.784691832592745
+p0CoastPhaseFreePointLTRendezvous: event left state vy ,0
+p0CoastPhaseFreePointLTRendezvous: event left state vz ,0
+p0CoastPhaseFreePointLTRendezvous: event left state mass ,500
+p0CoastPhase: virtual chemical fuel ,0
+END_TRIALX
+END_JOURNEY
