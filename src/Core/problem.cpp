@@ -474,6 +474,9 @@ namespace EMTG
         bool calledFromNLP)
     {
         worst_decision_variable = 0;
+        // Report the first constraint when all violations are zero. Only an
+        // unconstrained problem has just the objective description at F[0].
+        worst_constraint = this->total_number_of_constraints > 1 ? 1 : 0;
         max_constraint_violation = 0.0;
         distance_from_equality_filament = 0.0;
         decision_variable_infeasibility = 0.0;
