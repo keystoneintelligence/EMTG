@@ -75,7 +75,7 @@ jobs:
       - name: Install C++ test dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libboost-filesystem-dev libboost-system-dev ninja-build
+          sudo apt-get install -y libboost-dev
 
       - name: Build missionoptions smoke test
         run: |
@@ -87,7 +87,6 @@ jobs:
             src/Core/missionoptions.cpp \
             src/Core/journeyoptions.cpp \
             src/Utilities/file_utilities.cpp \
-            -lboost_filesystem -lboost_system \
             -o _local/builds/github-missionoptions/missionoptions_testbed
 
       - name: Run missionoptions smoke test
