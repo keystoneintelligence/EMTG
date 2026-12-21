@@ -276,7 +276,6 @@ namespace EMTG
 				try
 				{
 					this->evaluate(this->options.current_trialX, this->F, this->G, true);
-                    successfully_optimized = true;
 				}
                 catch (std::exception &error)
                 {
@@ -311,6 +310,7 @@ namespace EMTG
                 {
                     std::cout << error.what() << std::endl;
                     std::cout << "Could not evaluate NLP solution." << std::endl;
+                    return false;
                 }
 
                 this->X = this->Xopt;

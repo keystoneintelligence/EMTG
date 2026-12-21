@@ -134,6 +134,8 @@ namespace
             const bool& needG) override
         {
             ++this->evaluationCount;
+            if (failFinalEvaluation && &X == &this->Xopt)
+                throw std::runtime_error("final evaluation failed");
             if (needG)
                 ++this->derivativeEvaluationCount;
 
@@ -192,7 +194,7 @@ namespace
             }
         }
 
-        void output(const std::string&) override {}
+        void output(const std::string&) override { ++outputCount; }
 
         doubleType getUnscaledObjective() override
         {
@@ -201,6 +203,8 @@ namespace
 
         bool constrained;
         bool returnNaN;
+        bool failFinalEvaluation = false;
+        size_t outputCount = 0;
         size_t evaluationCount;
         size_t derivativeEvaluationCount;
         size_t cacheUpgradeCount;
@@ -260,6 +264,15 @@ namespace
             "callback failure mapping");
         require(MapIPOPTStatus(Invalid_Number_Detected, false, false, false).status == NLPSolveStatus::Failed,
             "invalid-number mapping");
+        for (auto code : { Invalid_Option, Invalid_Problem_Definition, Not_Enough_Degrees_Of_Freedom,
+                           Unrecoverable_Exception, NonIpopt_Exception_Thrown, Insufficient_Memory, Internal_Error })
+        {
+            const auto mapping = MapIPOPTStatus(code, false, false, false);
+            require(mapping.status == NLPSolveStatus::Failed && !mapping.solverAcceptedPoint && mapping.fatalError,
+                "fatal IPOPT error treated as a recoverable solve");
+        }
+        for (auto code : { Infeasible_Problem_Detected, Maximum_Iterations_Exceeded, Maximum_WallTime_Exceeded })
+            require(!MapIPOPTStatus(code, false, false, false).fatalError, "unexpected fatal IPOPT error");
     }
 
     void test_factory_selection_and_errors()
@@ -341,6 +354,38 @@ namespace
         require(solver.getLastSolveWasAcceptable(), "feasible goal stop should be acceptable");
     }
 
+    void test_invalid_options()
+    {
+        using namespace EMTG::Solvers;
+        AnalyticProblem problem;
+        IPOPT_interface solver(&problem, default_options());
+        solver.setX0_unscaled(problem.construct_initial_guess()); // feasible: x + y = 14
+        require_throws([&]() { solver.run_NLP(false); }, "Invalid_Option");
+        require(solver.getLastSolveStatus() == NLPSolveStatus::Failed, "expected a failed solve");
+        require(solver.getLastSolveReturnCode() == Invalid_Option, "lost IPOPT's invalid option code");
+        require(!solver.getLastSolveWasAcceptable(), "accepted the seed after initialization failed");
+
+        for (auto mode : { EMTG::InnerLoopSolverType::NLP, EMTG::InnerLoopSolverType::MBH })
+        {
+            AnalyticProblem mission;
+            mission.options.run_inner_loop = mode;
+            mission.options.seed_MBH = true;
+            mission.options.MBH_max_trials = 1;
+            require_throws([&]() { mission.optimize(); }, "Invalid_Option");
+            require(mission.outputCount == 0, "wrote a mission after initialization failed");
+        }
+    }
+
+    void test_failed_final_evaluation()
+    {
+        AnalyticProblem mission;
+        mission.options.run_inner_loop = EMTG::InnerLoopSolverType::NLP;
+        mission.options.enable_NLP_chaperone = false;
+        mission.failFinalEvaluation = true;
+        require(!mission.optimize(), "initial evaluation masked a failed final evaluation");
+        require(mission.outputCount == 0, "wrote a mission after final evaluation failed");
+    }
+
     void test_invalid_inputs_and_nan_failure()
     {
         EMTG::Solvers::NLPoptions options = default_options();
@@ -357,10 +402,16 @@ namespace
     }
 }
 
-int main()
+int main(int argc, char* argv[])
 {
     try
     {
+        if (argc == 2 && std::string(argv[1]) == "--invalid-options")
+        {
+            test_invalid_options();
+            return 0;
+        }
+
         test_tolerance_defaults_and_overrides();
         test_status_mapping();
         test_factory_selection_and_errors();
@@ -368,6 +419,7 @@ int main()
         test_unconstrained_zero_constraint_solve();
         test_iteration_limit_status();
         test_goal_stop_without_chaperone();
+        test_failed_final_evaluation();
         test_invalid_inputs_and_nan_failure();
         std::cout << "IPOPT interface tests passed" << std::endl;
         return 0;

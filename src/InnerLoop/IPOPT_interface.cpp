@@ -57,6 +57,20 @@ namespace EMTG
                 if (stoppedOnTimeLimit)
                     return { NLPSolveStatus::MaxTime, false };
                 return { NLPSolveStatus::UserStopped, stoppedOnGoalAttain };
+            case Invalid_Option:
+                return { NLPSolveStatus::Failed, false, "Invalid_Option, check IPOPT settings and ipopt.opt" };
+            case Invalid_Problem_Definition:
+                return { NLPSolveStatus::Failed, false, "Invalid_Problem_Definition" };
+            case Not_Enough_Degrees_Of_Freedom:
+                return { NLPSolveStatus::Failed, false, "Not_Enough_Degrees_Of_Freedom" };
+            case Unrecoverable_Exception:
+                return { NLPSolveStatus::Failed, false, "Unrecoverable_Exception" };
+            case NonIpopt_Exception_Thrown:
+                return { NLPSolveStatus::Failed, false, "NonIpopt_Exception_Thrown" };
+            case Insufficient_Memory:
+                return { NLPSolveStatus::Failed, false, "Insufficient_Memory" };
+            case Internal_Error:
+                return { NLPSolveStatus::Failed, false, "Internal_Error" };
             default:
                 return { NLPSolveStatus::Failed, false };
             }
@@ -310,6 +324,19 @@ namespace EMTG
                 this->ipopt_bound_multipliers_upper.data(),
                 this);
 
+            // On initialization failure IpoptSolve can leave ipopt_x at the
+            // input seed. Its feasibility says nothing about the failed solve.
+            const IPOPTStatusMapping statusMapping = MapIPOPTStatus(
+                status,
+                this->stoppedOnGoalAttain,
+                this->stoppedOnTimeLimit,
+                this->callbackFailed);
+            if (statusMapping.fatalError)
+            {
+                this->set_solver_status(statusMapping.status, static_cast<int>(status), false);
+                throw FatalNLPError("IPOPT failed (" + std::to_string(status) + "): " + statusMapping.fatalError);
+            }
+
             for (size_t Xindex = 0; Xindex < this->nX; ++Xindex)
             {
                 this->X_scaled[Xindex] = this->ipopt_x[Xindex];
@@ -370,11 +397,6 @@ namespace EMTG
             const double returnedPointFeasibility = fmax(
                 this->normalized_feasibility_metric,
                 this->decision_vector_feasibility_metric);
-            const IPOPTStatusMapping statusMapping = MapIPOPTStatus(
-                status,
-                this->stoppedOnGoalAttain,
-                this->stoppedOnTimeLimit,
-                this->callbackFailed);
             const bool returnedPointIsAcceptable = statusMapping.solverAcceptedPoint
                 && returnedPointFeasibility <= this->myOptions.get_feasibility_tolerance()
                 && this->current_functions_are_finite(false);

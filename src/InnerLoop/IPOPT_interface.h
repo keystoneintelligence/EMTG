@@ -20,6 +20,7 @@ namespace EMTG
         {
             NLPSolveStatus status;
             bool solverAcceptedPoint;
+            const char* fatalError = nullptr;
         };
 
         IPOPTStatusMapping MapIPOPTStatus(const ApplicationReturnStatus status,

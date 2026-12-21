@@ -112,6 +112,11 @@ limit, and maximum run time are applied to either backend.
   row and column are summed before being passed to IPOPT.
 - IPOPT uses its limited-memory Hessian approximation. EMTG does not provide
   exact second derivatives.
+- IPOPT reads `ipopt.opt` from the process working directory. If it rejects
+  an option, EMTG reports `Invalid_Option` and exits with solver error code
+  `4`, even when the starting point is feasible. Direct NLP and basin hopping
+  both stop before writing a mission result. Check for a local `ipopt.opt`
+  if the rejected setting is absent from the mission options.
 - `snopt_major_iterations` maps to IPOPT `max_iter`; `snopt_max_run_time` maps
   to `max_wall_time` and is backed by EMTG's intermediate callback. SNOPT minor
   iterations and `NLP_max_step` have no exact IPOPT equivalent and are not
