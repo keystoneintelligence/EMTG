@@ -49,7 +49,6 @@
 #endif
 
 #include "missionoptions.h"
-#include "NLPoptions.h"
 #include "mission.h"
 #include "chinchilla.h"
 #include "EMTG_enums.h"
@@ -380,10 +379,6 @@ int main(int argc, char* argv[])
         try
         {
             options.parse_mission(options_file_name);
-            if (options.run_inner_loop == EMTG::InnerLoopSolverType::MBH
-                || options.run_inner_loop == EMTG::InnerLoopSolverType::NLP
-                || options.run_inner_loop == EMTG::InnerLoopSolverType::FilamentWalker)
-                EMTG::Solvers::ValidateNLPSolverMode(options.NLP_solver_mode);
         }
         catch (const std::exception& error)
         {

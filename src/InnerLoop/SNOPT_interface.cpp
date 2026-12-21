@@ -19,6 +19,7 @@
 //SNOPT interface
 
 #include "SNOPT_interface.h"
+#include <algorithm>
 #include <time.h>
 #include <cmath>
 
@@ -33,40 +34,14 @@ namespace EMTG
             //set up SNOPT-specific stuff
             //take advantage of what the base constructor has already done for us, but recognize that we have to change some things
             //obnoxiously, we have to change from size_t to SNOPT_INT_TYPE for iGfun/jGvar/iAfun/iAvar
-            this->iAfun.resize(this->nA);
-            this->jAvar.resize(this->nA);
-            this->A = this->myProblem->A;
-            this->iGfun.resize(this->nG);
-            this->jGvar.resize(this->nG);
+            this->iAfun.assign(NLP_interface::iAfun.begin(), NLP_interface::iAfun.end());
+            this->jAvar.assign(NLP_interface::jAvar.begin(), NLP_interface::jAvar.end());
+            this->A = NLP_interface::A;
+            this->iGfun.assign(NLP_interface::iGfun.begin(), NLP_interface::iGfun.end());
+            this->jGvar.assign(NLP_interface::jGvar.begin(), NLP_interface::jGvar.end());
             this->lenA = this->nA;
             this->lenG = this->nG;
-            if (this->myOptions.get_SolverMode() == NLPMode::FilamentFinder)
-            {
-                for (size_t Aindex = 0; Aindex < this->nA; ++Aindex)
-                {
-                    this->iAfun[Aindex] = this->myProblem->iAfun[Aindex];
-                    this->jAvar[Aindex] = this->myProblem->jAvar[Aindex];
-                }
-                for (size_t Gindex = 0; Gindex < this->nG; ++Gindex)
-                {
-                    this->iGfun[Gindex] = NLP_interface::iGfun[Gindex];
-                    this->jGvar[Gindex] = NLP_interface::jGvar[Gindex];
-                }
-            }
-            else
-            {
-                for (size_t Aindex = 0; Aindex < this->nA; ++Aindex)
-                {
-                    this->iAfun[Aindex] = this->myProblem->iAfun[Aindex];
-                    this->jAvar[Aindex] = this->myProblem->jAvar[Aindex];
-                }
-                for (size_t Gindex = 0; Gindex < this->nG; ++Gindex)
-                {
-                    this->iGfun[Gindex] = this->myProblem->iGfun[Gindex];
-                    this->jGvar[Gindex] = this->myProblem->jGvar[Gindex];
-                }
-            }
-            
+
             this->xmul.resize(this->nX, 0.0);
             this->xstate.resize(this->nX, 0);
             this->Fstate.resize(this->nF, 0);
@@ -123,6 +98,9 @@ namespace EMTG
             this->mySNOPT.setIntParameter((char*)"Derivative option", 1);
             this->mySNOPT.setIntParameter((char*)"Minor print level", 0);
             this->mySNOPT.setRealParameter((char*)"Major feasibility tolerance", this->myOptions.get_feasibility_tolerance());
+            if (this->myOptions.get_SolverMode() == NLPMode::FilamentFinder)
+                mySNOPT.setRealParameter((char*)"Major optimality tolerance",
+                    std::min(this->myOptions.get_optimality_tolerance(), this->myOptions.get_feasibility_tolerance()));
 
             //recommended settings from Michael Saunders to avoid crash in SNOPT 7.4
             //this->mySNOPT.setRealParameter((char*)"LU factor tolerance", 2.0);
@@ -178,6 +156,7 @@ namespace EMTG
                 this->unscaleX0();
 
             this->X_scaled = this->X0_scaled;
+            this->X_unscaled = this->X0_unscaled;
 
             //check that the user function works, and return values of F
             this->evaluate_current_point(false);
@@ -239,6 +218,7 @@ namespace EMTG
 			// before any writes have been made
 			this->mostRecentNLPWriteTime = time(NULL); 
 			this->newBestIncumbent = false; // initialize this to false. it will be changed to true in the user function if necessary
+            this->first_feasibility = false;
             this->feasibility_metric_NLP_incumbent = 1.0e+101;
             this->J_NLP_incumbent = math::LARGE;
             this->movie_frame_count = 0;
@@ -265,9 +245,16 @@ namespace EMTG
             //unscale the various things that might need to be uncaled
             this->unscaleX();
 
+            // SNOPT may return a different point than the last callback.
+            if (!missionF.empty())
+            {
+                reset_evaluation_cache();
+                evaluate_current_point(false);
+            }
+
             //perform a feasibility check
             this->myProblem->check_feasibility(this->X_unscaled,
-                this->F,
+                this->getMissionF(),
                 this->worst_decision_variable,
                 this->worst_constraint,
                 this->feasibility_metric,
@@ -285,7 +272,7 @@ namespace EMTG
                     && this->feasibility_metric_NLP_incumbent < this->myOptions.get_feasibility_tolerance())
                 {
                     // Both incumbent point and NLP exit point are feasible
-                    if (this->J_NLP_incumbent < this->F.front())
+                    if (this->J_NLP_incumbent < this->getMissionF().front())
                     {
                         this->X_unscaled = this->X_NLP_incumbent_unscaled;
                         this->X_scaled = this->X_NLP_incumbent_scaled;
@@ -321,6 +308,16 @@ namespace EMTG
                     std::cout << "NLP exit point was superior to incumbent point." << std::endl;
                 }
             }//end NLP chaperone
+            if (!missionF.empty())
+            {
+                evaluate_current_point(false);
+                myProblem->check_feasibility(X_unscaled, getMissionF(), worst_decision_variable, worst_constraint,
+                    feasibility_metric, normalized_feasibility_metric, distance_from_equality_filament,
+                    decision_vector_feasibility_metric);
+                lastSolveWasAcceptable = lastSolveWasAcceptable
+                    && fmax(normalized_feasibility_metric, decision_vector_feasibility_metric)
+                        <= myOptions.get_feasibility_tolerance();
+            }
         }
 
         //SNOPT user function
@@ -374,8 +371,9 @@ namespace EMTG
             //Step 5: wrap the outputs
             for (size_t Findex = 0; Findex < self->nF; ++Findex)
                 SNOPT_F[Findex] = self->F[Findex];
-            for (size_t Gindex = 0; Gindex < self->nG; ++Gindex)
-                SNOPT_G[Gindex] = self->G[Gindex];
+            if (*needG)
+                for (size_t Gindex = 0; Gindex < self->nG; ++Gindex)
+                    SNOPT_G[Gindex] = self->G[Gindex];
 
             //Step 6: check the goal independently of incumbent tracking.
             bool wroteToFile = false;
@@ -393,7 +391,7 @@ namespace EMTG
                 try
                 {
                     self->myProblem->check_feasibility(self->X_unscaled,
-                        self->F,
+                        self->getMissionF(),
                         worst_decision_variable,
                         worst_constraint,
                         f_abs_current,
@@ -422,10 +420,10 @@ namespace EMTG
                     && self->feasibility_metric_NLP_incumbent < self->myOptions.get_feasibility_tolerance())
                 {
                     // Both the incumbent and the current point are feasible
-                    if (self->F.front() < self->J_NLP_incumbent)
+                    if (self->getMissionF().front() < self->J_NLP_incumbent)
                     {
                         // The current point is more optimal than the incumbent, so update the incumbent
-                        self->J_NLP_incumbent = self->F.front();
+                        self->J_NLP_incumbent = self->getMissionF().front();
                         self->feasibility_metric_NLP_incumbent = fmax(f_current, decision_variable_feasibility_metric);
 
                         self->X_NLP_incumbent_unscaled = self->X_unscaled;
@@ -453,10 +451,7 @@ namespace EMTG
 							self->newBestIncumbent = true;
 							self->JGlobalIncumbent = self->J_NLP_incumbent; // update global value for comparison
 
-							self->myProblem->Xopt = self->X_NLP_incumbent_unscaled;
-							self->myProblem->F = self->F_NLP_incumbent;
-							self->myProblem->evaluate(self->X_NLP_incumbent_unscaled, self->F_NLP_incumbent, self->G, false);
-                            self->reset_evaluation_cache();
+							self->evaluate_incumbent_for_output();
 
 							self->myProblem->what_the_heck_am_I_called(SolutionOutputType::SUCCESS);
 							self->myProblem->output(self->myProblem->options.outputfile);
@@ -470,7 +465,7 @@ namespace EMTG
                 else if (fmax(f_current, decision_variable_feasibility_metric) < self->feasibility_metric_NLP_incumbent)
                 {
 					// update the incumbent to be the current point
-                    self->J_NLP_incumbent = self->F.front();
+                    self->J_NLP_incumbent = self->getMissionF().front();
                     self->feasibility_metric_NLP_incumbent = fmax(f_current, decision_variable_feasibility_metric);
 
                     self->X_NLP_incumbent_unscaled = self->X_unscaled;
@@ -489,10 +484,7 @@ namespace EMTG
 							self->newBestIncumbent = true;
 							self->JGlobalIncumbent = self->J_NLP_incumbent; // update global value for comparison
 
-							self->myProblem->Xopt = self->X_NLP_incumbent_unscaled;
-							self->myProblem->F = self->F_NLP_incumbent;
-							self->myProblem->evaluate(self->X_NLP_incumbent_unscaled, self->F_NLP_incumbent, self->G, false);
-                            self->reset_evaluation_cache();
+							self->evaluate_incumbent_for_output();
 
 							self->myProblem->what_the_heck_am_I_called(SolutionOutputType::SUCCESS);
 							self->myProblem->output(self->myProblem->options.outputfile);
@@ -520,10 +512,7 @@ namespace EMTG
 					!wroteToFile) // don't write to file if we already wrote it to file this time through the code
 				{
 					// write to file
-					self->myProblem->Xopt = self->X_NLP_incumbent_unscaled;
-					self->myProblem->F = self->F_NLP_incumbent;
-					self->myProblem->evaluate(self->X_NLP_incumbent_unscaled, self->F_NLP_incumbent, self->G, false);
-                    self->reset_evaluation_cache();
+					self->evaluate_incumbent_for_output();
 					self->myProblem->what_the_heck_am_I_called(SolutionOutputType::SUCCESS);
 					self->myProblem->output(self->myProblem->options.outputfile);
 					wroteToFile = true;
@@ -549,7 +538,7 @@ namespace EMTG
             if (*needG && self->myOptions.get_print_NLP_movie_frames())
             {
                 self->myProblem->X = self->X_unscaled;
-                self->myProblem->F = self->F;
+                self->myProblem->F = self->getMissionF();
                 self->myProblem->output_problem_bounds_and_descriptions(self->myProblem->options.working_directory + "//" + "NLP_frame_" + std::to_string(self->movie_frame_count++) + ".csv");
             }
 

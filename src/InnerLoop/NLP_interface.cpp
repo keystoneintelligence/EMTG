@@ -20,7 +20,9 @@
 
 #include "NLP_interface.h"
 
+#include <algorithm>
 #include <cmath>
+#include <map>
 #include <stdexcept>
 
 namespace EMTG
@@ -82,7 +84,6 @@ namespace EMTG
             solverName("NLP")
         {
 
-            ValidateNLPSolverMode(this->myOptions.get_SolverMode());
             if (this->myOptions.get_stop_on_goal_attain())
             {
                 if (this->myOptions.get_SolverMode() != NLPMode::Optimize)
@@ -104,59 +105,11 @@ namespace EMTG
             this->Xupperbounds = std::vector<double>(this->nX);
             this->Xlowerbounds = std::vector<double>(this->nX);
 
-            for (size_t Xindex = 0; Xindex < this->nX; ++Xindex)
-            {
-                this->Xupperbounds[Xindex] = this->myProblem->Xupperbounds[Xindex] / this->myProblem->X_scale_factors[Xindex];
-                this->Xlowerbounds[Xindex] = this->myProblem->Xlowerbounds[Xindex] / this->myProblem->X_scale_factors[Xindex];
-            }
+            // Backends set the scaled bounds after validating the physical dimensions.
             this->Fupperbounds = myProblem->Fupperbounds;
             this->Flowerbounds = myProblem->Flowerbounds;
-            //if we are in filament finder mode, then we need to construct our own version of F, G, iGfun/jGvar that are not the same as the Problem's
             if (this->myOptions.get_SolverMode() == NLPMode::FilamentFinder)
-            {
-                //for now, let's use the same linear constraints
-                this->A = myProblem->A;
-                this->iAfun = myProblem->iAfun;
-                this->jAvar = myProblem->jAvar;
-
-                //the filament finding problem is effectively unconstrained
-                this->nF = 1;
-                this->nG = this->nX;
-                this->iGfun.resize(this->nG, 0);
-                this->jGvar.resize(this->nG, 1); //we have to make everybody influence the filament otherwise SNOPT gets confused, even if not really true
-                this->Flowerbounds.resize(1, 0.0);
-                this->Fupperbounds.resize(1, math::LARGE);
-
-                for (size_t Gindex = 0; Gindex < this->nG; ++Gindex)
-                {
-                    this->iGfun[Gindex] = 0;
-                    this->jGvar[Gindex] = Gindex;
-                }
-
-                //add critical inequality constraints
-                this->myProblem->locate_filament_critical_inequality_constraints();
-                for (size_t Findex = 0; Findex < this->myProblem->F_indices_of_filament_critical_inequality_constraints.size(); ++Findex)
-                {
-                    ++this->nF;
-                    this->Flowerbounds.push_back(this->myProblem->Flowerbounds[this->myProblem->F_indices_of_filament_critical_inequality_constraints[Findex]]);
-                    this->Fupperbounds.push_back(this->myProblem->Fupperbounds[this->myProblem->F_indices_of_filament_critical_inequality_constraints[Findex]]);
-
-                    for (size_t Gindex = 0; Gindex < this->myProblem->iGfun.size(); ++Gindex)
-                    {
-                        if (this->myProblem->iGfun[Gindex] == this->myProblem->F_indices_of_filament_critical_inequality_constraints[Findex])
-                        {
-                            this->original_G_indices_of_filament_critical_inequality_constraints.push_back(Gindex);
-                            ++this->nG;
-                            this->iGfun.push_back(this->nF - 1);
-                            this->jGvar.push_back(this->myProblem->jGvar[Gindex]);
-                        }
-                    }
-                }
-
-                //size F and G appropriately
-                this->F.resize(this->nF, 1.0e+100);
-                this->G.resize(this->nG, 0.0);
-            }
+                this->initialize_filament();
             else
             {
                 this->A = myProblem->A;
@@ -165,6 +118,125 @@ namespace EMTG
                 this->iGfun = myProblem->iGfun;
                 this->jGvar = myProblem->jGvar;
             }
+        }
+
+        void NLP_interface::initialize_filament()
+        {
+            const auto& problem = *myProblem;
+            if (nF == 0 || Flowerbounds.size() != nF || Fupperbounds.size() != nF
+                || problem.F_equality_or_inequality.size() != nF - 1
+                || problem.A.size() != nA || problem.iAfun.size() != nA || problem.jAvar.size() != nA
+                || problem.iGfun.size() != nG || problem.jGvar.size() != nG)
+                throw std::invalid_argument("Invalid FilamentFinder mission bounds or Jacobian dimensions.");
+
+            if (problem.Xlowerbounds.size() != nX || problem.Xupperbounds.size() != nX
+                || problem.X_scale_factors.size() != nX)
+                throw std::invalid_argument("Invalid FilamentFinder decision vector dimensions.");
+            for (size_t j = 0; j < nX; ++j)
+                if (!std::isfinite(problem.X_scale_factors[j]) || problem.X_scale_factors[j] <= 0.0
+                    || !std::isfinite(problem.Xlowerbounds[j]) || !std::isfinite(problem.Xupperbounds[j])
+                    || problem.Xlowerbounds[j] > problem.Xupperbounds[j])
+                    throw std::invalid_argument("Invalid FilamentFinder variable bounds or scale.");
+            for (size_t i = 1; i < nF; ++i)
+                if (!(Flowerbounds[i] <= Fupperbounds[i]))
+                    throw std::invalid_argument("Invalid FilamentFinder constraint bounds.");
+
+            missionF.resize(nF);
+            missionG.resize(nG);
+            equalityResiduals.resize(nF);
+            myProblem->locate_filament_critical_inequality_constraints();
+            retainedRows = problem.F_indices_of_filament_critical_inequality_constraints;
+            // Row zero is the penalty. Only selected inequalities get a solver row.
+            std::vector<size_t> solverRow(nF, 0);
+            Flowerbounds.assign(1, -math::LARGE);
+            Fupperbounds.assign(1, math::LARGE);
+            for (size_t row : retainedRows)
+            {
+                if (row == 0 || row >= nF || problem.F_equality_or_inequality[row - 1] || solverRow[row])
+                    throw std::invalid_argument("Invalid or duplicate FilamentFinder inequality row.");
+                solverRow[row] = Flowerbounds.size();
+                Flowerbounds.push_back(problem.Flowerbounds[row]);
+                Fupperbounds.push_back(problem.Fupperbounds[row]);
+            }
+
+            // Mission evaluations already include linear terms. Fold A and G into
+            // one sparse Jacobian, summing repeats and overlaps exactly once.
+            std::map<std::pair<size_t, size_t>, size_t> entries;
+            const auto addDerivative = [&](size_t row, size_t column, size_t source, bool linear)
+            {
+                if (row >= nF || column >= nX)
+                    throw std::invalid_argument("FilamentFinder Jacobian index outside the mission.");
+                if (row == 0 || (!solverRow[row] && !problem.F_equality_or_inequality[row - 1]))
+                    return;
+
+                const auto entry = entries.emplace(std::make_pair(solverRow[row], column), iGfun.size());
+                if (entry.second)
+                {
+                    iGfun.push_back(solverRow[row]);
+                    jGvar.push_back(column);
+                }
+                filamentDerivatives.push_back({ row, source, entry.first->second, linear });
+            };
+            for (size_t k = 0; k < nA; ++k)
+                addDerivative(problem.iAfun[k], problem.jAvar[k], k, true);
+            for (size_t k = 0; k < nG; ++k)
+                addDerivative(problem.iGfun[k], problem.jGvar[k], k, false);
+
+            nA = 0;
+            nF = Flowerbounds.size();
+            nG = iGfun.size();
+            F.resize(nF);
+            G.resize(nG);
+            F_NLP_incumbent.resize(nF);
+            G_NLP_incumbent.resize(nG);
+        }
+
+        void NLP_interface::evaluate_filament(bool needG)
+        {
+            myProblem->evaluate(X_unscaled, missionF, missionG, needG);
+            if (missionF.size() != myProblem->total_number_of_constraints
+                || (needG && missionG.size() != myProblem->Gdescriptions.size()))
+                throw std::runtime_error("FilamentFinder requires a full mission evaluation.");
+
+            F[0] = 0.0;
+            for (size_t row = 0; row < missionF.size(); ++row)
+            {
+                if (!std::isfinite(missionF[row] _GETVALUE))
+                    throw std::runtime_error("Non-finite FilamentFinder mission value.");
+                if (row == 0 || !myProblem->F_equality_or_inequality[row - 1])
+                    continue;
+
+                // Signed distance to the allowed interval handles both nonzero
+                // targets and the narrow equality bands used for match points.
+                const double lo = myProblem->Flowerbounds[row], hi = myProblem->Fupperbounds[row];
+                const doubleType residual = missionF[row] < lo ? missionF[row] - lo
+                    : (missionF[row] > hi ? missionF[row] - hi : 0.0);
+                equalityResiduals[row] = residual _GETVALUE;
+                F[0] += residual * residual;
+            }
+            if (!std::isfinite(F[0] _GETVALUE))
+                throw std::runtime_error("Non-finite FilamentFinder penalty.");
+            for (size_t k = 0; k < retainedRows.size(); ++k)
+                F[k + 1] = missionF[retainedRows[k]];
+
+            if (!needG)
+                return;
+            std::fill(G.begin(), G.end(), 0.0);
+            for (const auto& entry : filamentDerivatives)
+            {
+                const double derivative = entry.linear ? myProblem->A[entry.source] : missionG[entry.source];
+                const double weight = iGfun[entry.destination] == 0 ? 2.0 * equalityResiduals[entry.missionRow] : 1.0;
+                G[entry.destination] += weight * derivative;
+                if (!std::isfinite(G[entry.destination]))
+                    throw std::runtime_error("Non-finite FilamentFinder derivative.");
+            }
+        }
+
+        void NLP_interface::evaluate_incumbent_for_output()
+        {
+            myProblem->Xopt = X_NLP_incumbent_unscaled;
+            myProblem->evaluate(myProblem->Xopt, myProblem->F, myProblem->G, false);
+            reset_evaluation_cache();
         }
 
         void NLP_interface::reset_solver_state(const std::string& solverNameIn)
@@ -243,56 +315,12 @@ namespace EMTG
                 return;
             }
 
-            if (this->myOptions.get_SolverMode() == NLPMode::FilamentFinder)
-            {
-                this->myProblem->evaluate(this->X_unscaled, this->myProblem->F, this->myProblem->G, needG);
-
-                this->F.front() = 0.0;
-                for (size_t Findex = 1; Findex < this->myProblem->total_number_of_constraints; ++Findex)
-                {
-                    if (this->myProblem->F_equality_or_inequality[Findex - 1])
-                    {
-                        this->F.front() += this->myProblem->F[Findex] * this->myProblem->F[Findex];
-                    }
-                }
-
-                if (needG)
-                {
-                    for (size_t Gindex = 0; Gindex < this->nG; ++Gindex)
-                    {
-                        this->G[Gindex] = 0.0;
-                    }
-
-                    const size_t Problem_nG = this->myProblem->Gdescriptions.size();
-                    for (size_t Gindex = 0; Gindex < Problem_nG; ++Gindex)
-                    {
-                        const size_t Findex = this->myProblem->iGfun[Gindex];
-                        const size_t Xindex = this->myProblem->jGvar[Gindex];
-
-                        if (Findex > 0 && this->myProblem->F_equality_or_inequality[Findex - 1])
-                        {
-                            this->G[Xindex] += 2.0 * this->myProblem->F[Findex] * this->myProblem->G[Gindex];
-                        }
-                    }
-                }
-
-                for (size_t Findex = 1; Findex <= this->myProblem->F_indices_of_filament_critical_inequality_constraints.size(); ++Findex)
-                {
-                    this->F[Findex] = this->myProblem->F[this->myProblem->F_indices_of_filament_critical_inequality_constraints[Findex - 1]];
-                }
-
-                if (needG)
-                {
-                    for (size_t Gindex = this->nX; Gindex < this->nG; ++Gindex)
-                    {
-                        this->G[Gindex] = this->myProblem->G[this->original_G_indices_of_filament_critical_inequality_constraints[Gindex - this->nX]];
-                    }
-                }
-            }
+            // A failed evaluation may already have overwritten some rows.
+            reset_evaluation_cache();
+            if (myOptions.get_SolverMode() == NLPMode::FilamentFinder)
+                evaluate_filament(needG);
             else
-            {
                 this->myProblem->evaluate(this->X_unscaled, this->F, this->G, needG);
-            }
 
             this->store_evaluation_cache(needG);
         }

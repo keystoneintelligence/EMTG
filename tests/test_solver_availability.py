@@ -13,6 +13,46 @@ def test_solver_environment_preserves_non_contiguous_ids_and_hides_worhp():
     assert discover_solver_types(environ={"EMTG_AVAILABLE_NLP_SOLVERS": "SNOPT,2,1"}) == [0, 2]
 
 
+def test_filament_finder_panel_selection_and_walker_controls():
+    """Exercise the real panel event handlers without a display or wxPython."""
+    from MissionOptions import MissionOptions
+
+    class Panel:
+        def __init__(self, parent):
+            self.GetFont = Mock()
+            self.SetSizer = self.SetupScrolling = self.Layout = Mock()
+
+    wx = Mock(NOT_FOUND=-1)
+    wx.lib.scrolledpanel.ScrolledPanel = Panel
+    wx.ComboBox.side_effect = lambda *args, choices, **kwargs: Mock(choices=choices)
+    for widget in (wx.CheckBox, wx.TextCtrl, wx.StaticText, wx.Button):
+        widget.side_effect = lambda *args, **kwargs: Mock()
+    modules = {"wx": wx, "wx.adv": wx.adv, "wx.lib": wx.lib, "wx.lib.scrolledpanel": wx.lib.scrolledpanel}
+    with patch.dict(sys.modules, modules):
+        sys.modules.pop("SolverOptionsPanel", None)
+        panel_module = importlib.import_module("SolverOptionsPanel")
+        options = MissionOptions()
+        options.NLP_solver_type = 2
+        options.seed_MBH = 1
+        with patch.object(panel_module, "available_solver_choices", return_value=[(2, "IPOPT")]):
+            panel = panel_module.SolverOptionsPanel(None, options)
+        mode = panel.cmbNLP_solver_mode
+        assert mode.choices[2].startswith("FilamentFinder")
+        mode.GetSelection.return_value = 2
+        panel.ChangeNLP_solver_mode(Mock())
+        assert options.NLP_solver_mode == options.NLP_solver_type == 2
+        for loop in (1, 3, 4):
+            options.run_inner_loop = loop
+            mode.reset_mock()
+            panel.update()
+            mode.Show.assert_called_with(True)
+            mode.SetSelection.assert_called_with(2)
+            panel.cmbNLP_solver_type.SetSelection.assert_called_with(0)
+        panel.txtMBH_max_trials.Show.assert_called_with(True)
+        panel.chkseed_MBH.Show.assert_called_with(True)
+        panel.btntrialX.Show.assert_called_with(True)
+
+
 def test_solver_capability_manifest_controls_choices(tmp_path):
     manifest = tmp_path / "solver_capabilities.json"
     manifest.write_text(

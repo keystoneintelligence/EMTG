@@ -16,6 +16,8 @@ if(WIN32)
 endif()
 
 if(BUILD_TESTING)
+    add_test(NAME EMTG.ipopt_filament_finder COMMAND ipopt_interface_tests --filament)
+    set_tests_properties(EMTG.ipopt_filament_finder PROPERTIES LABELS "ipopt;solver;filament")
     add_test(NAME EMTG.ipopt_interface_tests COMMAND $<TARGET_FILE:ipopt_interface_tests>)
     set_tests_properties(EMTG.ipopt_interface_tests PROPERTIES LABELS "ipopt;solver;testbed")
 

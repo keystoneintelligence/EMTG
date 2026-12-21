@@ -135,6 +135,18 @@ namespace EMTG
                 this->Xupperbounds[Xindex] = (this->myProblem->Xupperbounds[Xindex] - this->myProblem->Xlowerbounds[Xindex]) / scale;
                 this->ipopt_variable_lower_bounds[Xindex] = this->Xlowerbounds[Xindex];
                 this->ipopt_variable_upper_bounds[Xindex] = this->Xupperbounds[Xindex];
+                // EMTG represents fixed boundary states by +/- SMALL. Tiny
+                // scaled intervals can force an effectively zero barrier step
+                // even when other variables have a useful search direction.
+                // Give IPOPT a fixed midpoint and retain the mission bounds
+                // for the independent feasibility check.
+                if (myOptions.get_SolverMode() == NLPMode::FilamentFinder
+                    && myProblem->Xupperbounds[Xindex] - myProblem->Xlowerbounds[Xindex] <= 2.0 * math::SMALL
+                    && Xupperbounds[Xindex] <= 64.0 * std::numeric_limits<double>::epsilon())
+                {
+                    ipopt_variable_lower_bounds[Xindex] = 0.5 * Xupperbounds[Xindex];
+                    ipopt_variable_upper_bounds[Xindex] = ipopt_variable_lower_bounds[Xindex];
+                }
             }
 
             if (this->nF > 1)
@@ -242,9 +254,24 @@ namespace EMTG
                 requireOption(AddIpoptStrOption(this->myIPOPT, mutable_string("hessian_approximation"), mutable_string("limited-memory")), "hessian_approximation");
                 requireOption(AddIpoptStrOption(this->myIPOPT, mutable_string("nlp_scaling_method"), mutable_string("none")), "nlp_scaling_method");
                 requireOption(AddIpoptIntOption(this->myIPOPT, mutable_string("max_iter"), static_cast<ipindex>(this->myOptions.get_iteration_limit())), "max_iter");
-                requireOption(AddIpoptNumOption(this->myIPOPT, mutable_string("tol"), this->myOptions.get_optimality_tolerance()), "tol");
+                double tol = myOptions.get_optimality_tolerance();
+                if (myOptions.get_SolverMode() == NLPMode::FilamentFinder)
+                {
+                    // At a bound, the barrier competes with a *squared* residual.
+                    // Scale only IPOPT's objective so a residual of order epsilon
+                    // costs order epsilon, and keep near-bound seeds nearby.
+                    const double epsilon = myOptions.get_feasibility_tolerance();
+                    tol = std::min(tol, epsilon);
+                    requireOption(AddIpoptNumOption(myIPOPT, mutable_string("obj_scaling_factor"), 1.0 / epsilon), "obj_scaling_factor");
+                    requireOption(AddIpoptNumOption(myIPOPT, mutable_string("bound_push"), std::min(0.01, epsilon)), "bound_push");
+                    requireOption(AddIpoptNumOption(myIPOPT, mutable_string("bound_frac"), std::min(0.01, epsilon)), "bound_frac");
+                    requireOption(AddIpoptNumOption(myIPOPT, mutable_string("mu_init"), epsilon), "mu_init");
+                    requireOption(AddIpoptNumOption(myIPOPT, mutable_string("bound_mult_init_val"), epsilon), "bound_mult_init_val");
+                    requireOption(AddIpoptIntOption(myIPOPT, mutable_string("limited_memory_max_history"), 30), "limited_memory_max_history");
+                }
+                requireOption(AddIpoptNumOption(myIPOPT, mutable_string("tol"), tol), "tol");
                 requireOption(AddIpoptNumOption(this->myIPOPT, mutable_string("constr_viol_tol"), this->myOptions.get_feasibility_tolerance()), "constr_viol_tol");
-                requireOption(AddIpoptNumOption(this->myIPOPT, mutable_string("acceptable_tol"), this->myOptions.get_optimality_tolerance()), "acceptable_tol");
+                requireOption(AddIpoptNumOption(this->myIPOPT, mutable_string("acceptable_tol"), tol), "acceptable_tol");
                 requireOption(AddIpoptNumOption(this->myIPOPT, mutable_string("acceptable_constr_viol_tol"), this->myOptions.get_feasibility_tolerance()), "acceptable_constr_viol_tol");
                 requireOption(AddIpoptNumOption(this->myIPOPT, mutable_string("max_wall_time"), static_cast<ipnumber>(this->myOptions.get_max_run_time_seconds())), "max_wall_time");
                 requireOption(AddIpoptNumOption(this->myIPOPT, mutable_string("bound_relax_factor"), 0.0), "bound_relax_factor");
@@ -278,6 +305,7 @@ namespace EMTG
         {
             this->reset_solver_state("IPOPT");
             this->stoppedOnGoalAttain = false;
+            this->stoppedOnFilament = false;
             this->stoppedOnTimeLimit = false;
             this->callbackFailed = false;
 
@@ -317,7 +345,7 @@ namespace EMTG
             const auto updateFeasibility = [this]()
             {
                 this->myProblem->check_feasibility(this->X_unscaled,
-                    this->F,
+                    this->getMissionF(),
                     this->worst_decision_variable,
                     this->worst_constraint,
                     this->feasibility_metric,
@@ -328,9 +356,7 @@ namespace EMTG
             };
 
             // Save this run's evaluated seed before IPOPT can push it off a bound.
-            // FilamentFinder uses a reduced F, not the full mission constraints.
-            if (this->myOptions.get_enable_NLP_chaperone()
-                && this->myOptions.get_SolverMode() != NLPMode::FilamentFinder)
+            if (this->myOptions.get_enable_NLP_chaperone())
             {
                 this->save_incumbent(updateFeasibility());
             }
@@ -347,11 +373,13 @@ namespace EMTG
 
             // On initialization failure IpoptSolve can leave ipopt_x at the
             // input seed. Its feasibility says nothing about the failed solve.
-            const IPOPTStatusMapping statusMapping = MapIPOPTStatus(
+            IPOPTStatusMapping statusMapping = MapIPOPTStatus(
                 status,
                 this->stoppedOnGoalAttain,
                 this->stoppedOnTimeLimit,
                 this->callbackFailed);
+            if (status == User_Requested_Stop && stoppedOnFilament && !callbackFailed && !stoppedOnTimeLimit)
+                statusMapping = { NLPSolveStatus::FeasiblePoint, true };
             if (statusMapping.fatalError)
             {
                 this->set_solver_status(statusMapping.status, static_cast<int>(status), false);
@@ -375,7 +403,7 @@ namespace EMTG
                 const bool bothFeasible = returnedPointFeasibility < tolerance
                     && this->feasibility_metric_NLP_incumbent < tolerance;
                 const bool recover = bothFeasible
-                    ? this->J_NLP_incumbent < this->F.front()
+                    ? this->J_NLP_incumbent < this->getMissionF().front()
                     : this->feasibility_metric_NLP_incumbent < returnedPointFeasibility;
                 if (recover)
                 {
@@ -384,6 +412,8 @@ namespace EMTG
                     this->X_unscaled = this->X_NLP_incumbent_unscaled;
                     this->X_scaled = this->X_NLP_incumbent_scaled;
                     this->F = this->F_NLP_incumbent;
+                    if (!missionF.empty())
+                        evaluate_current_point(false);
                     returnedPointFeasibility = updateFeasibility();
                 }
             }
@@ -402,7 +432,7 @@ namespace EMTG
 
         void IPOPT_interface::save_incumbent(double worstFeasibility)
         {
-            this->J_NLP_incumbent = this->F.front();
+            this->J_NLP_incumbent = this->getMissionF().front();
             this->feasibility_metric_NLP_incumbent = worstFeasibility;
             this->X_NLP_incumbent_unscaled = this->X_unscaled;
             this->X_NLP_incumbent_scaled = this->X_scaled;
@@ -423,7 +453,7 @@ namespace EMTG
             try
             {
                 this->myProblem->check_feasibility(this->X_unscaled,
-                    this->F,
+                    this->getMissionF(),
                     worst_decision_variable,
                     worst_constraint,
                     feasibility,
@@ -455,7 +485,7 @@ namespace EMTG
                 if (worstFeasibility < this->myOptions.get_feasibility_tolerance()
                 && this->feasibility_metric_NLP_incumbent < this->myOptions.get_feasibility_tolerance())
                 {
-                    if (this->F.front() < this->J_NLP_incumbent)
+                    if (this->getMissionF().front() < this->J_NLP_incumbent)
                     {
                         this->save_incumbent(worstFeasibility);
 
@@ -477,10 +507,7 @@ namespace EMTG
                             this->newBestIncumbent = true;
                             this->JGlobalIncumbent = this->J_NLP_incumbent;
 
-                            this->myProblem->Xopt = this->X_NLP_incumbent_unscaled;
-                            this->myProblem->F = this->F_NLP_incumbent;
-                            this->myProblem->evaluate(this->X_NLP_incumbent_unscaled, this->F_NLP_incumbent, this->G, false);
-                            this->reset_evaluation_cache();
+                            this->evaluate_incumbent_for_output();
 
                             this->myProblem->what_the_heck_am_I_called(SolutionOutputType::SUCCESS);
                             this->myProblem->output(this->myProblem->options.outputfile);
@@ -504,10 +531,7 @@ namespace EMTG
                             this->newBestIncumbent = true;
                             this->JGlobalIncumbent = this->J_NLP_incumbent;
 
-                            this->myProblem->Xopt = this->X_NLP_incumbent_unscaled;
-                            this->myProblem->F = this->F_NLP_incumbent;
-                            this->myProblem->evaluate(this->X_NLP_incumbent_unscaled, this->F_NLP_incumbent, this->G, false);
-                            this->reset_evaluation_cache();
+                            this->evaluate_incumbent_for_output();
 
                             this->myProblem->what_the_heck_am_I_called(SolutionOutputType::SUCCESS);
                             this->myProblem->output(this->myProblem->options.outputfile);
@@ -524,10 +548,7 @@ namespace EMTG
                     && this->newBestIncumbent
                     && !wroteToFile)
                 {
-                    this->myProblem->Xopt = this->X_NLP_incumbent_unscaled;
-                    this->myProblem->F = this->F_NLP_incumbent;
-                    this->myProblem->evaluate(this->X_NLP_incumbent_unscaled, this->F_NLP_incumbent, this->G, false);
-                    this->reset_evaluation_cache();
+                    this->evaluate_incumbent_for_output();
                     this->myProblem->what_the_heck_am_I_called(SolutionOutputType::SUCCESS);
                     this->myProblem->output(this->myProblem->options.outputfile);
 
@@ -543,7 +564,7 @@ namespace EMTG
             if (this->myOptions.get_print_NLP_movie_frames())
             {
                 this->myProblem->X = this->X_unscaled;
-                this->myProblem->F = this->F;
+                this->myProblem->F = this->getMissionF();
                 this->myProblem->output_problem_bounds_and_descriptions(this->myProblem->options.working_directory + "//" + "NLP_frame_" + std::to_string(this->movie_frame_count++) + ".csv");
             }
 
@@ -557,6 +578,16 @@ namespace EMTG
                 return false;
             }
 
+            // The requested filament has been reached. Recheck the actual
+            // returned point after IpoptSolve before accepting this stop.
+            if (myOptions.get_SolverMode() == NLPMode::FilamentFinder
+                && worstFeasibility < myOptions.get_feasibility_tolerance())
+            {
+                stoppedOnFilament = true;
+                if (!myOptions.get_quiet_NLP())
+                    std::cout << "FilamentFinder satisfied all mission constraints." << std::endl;
+                return false;
+            }
             return true;
         }
 

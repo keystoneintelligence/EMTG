@@ -23,6 +23,8 @@
 #include "FilamentWalker.h"
 #include "EMTG_math.h"
 
+#include <algorithm>
+#include <iomanip>
 #include <iostream>
 #include <fstream>
 
@@ -35,10 +37,7 @@ namespace EMTG
             max_remedial_starts(10),
             max_routine_start_attempts(10000),
             max_routine_start_failures_before_reversal(10),
-            max_slide_steps(1000),
             max_routine_start_hop_size(1.0e-4),
-            equality_constraint_tolerance(1.0e-5),
-            WalkSoftly(false),
             myRandomSeed(0)
         {
             this->RNG.seed(myRandomSeed);
@@ -64,18 +63,30 @@ namespace EMTG
             this->dX_iteration.resize(this->nX, 0.0);
 
             this->myNLP = myNLP;
+            maxTrials = myProblem->options.MBH_max_trials;
+            for (size_t j = 0; j < nX; ++j)
+                scaledUpper.push_back((myProblem->Xupperbounds[j] - myProblem->Xlowerbounds[j]) / myProblem->X_scale_factors[j]);
         }
 
         //execute
-        void FilamentWalker::walk()
+        bool FilamentWalker::walk()
         {
             //initialize
             this->current_remedial_start_index = 0;
             this->FilamentWalker_start_time = time(NULL);
 
+            bestX.clear();
+            myProblem->numberOfSolutionAttempts = 0;
+            myProblem->number_of_solutions = 0;
+            myProblem->indexOfBestSolutionAttempt = 0;
+            myProblem->timeToCompletionOfBestSolutionAttempt = -1;
+            myProblem->best_cost = math::LARGE;
+
             //create the output file
             std::string outputfilename = this->myProblem->options.working_directory + "/" + this->myProblem->options.mission_name + "_filament.emtg_filamentarchive";
             this->outputfile = std::ofstream(outputfilename, std::ios::trunc);
+            if (!outputfile)
+                throw std::runtime_error("Could not open FilamentWalker archive " + outputfilename);
             outputfile.width(19); outputfile << "start_type";
             outputfile.width(19); outputfile << "remedial_index";
             outputfile.width(19); outputfile << "routine_index";
@@ -87,33 +98,25 @@ namespace EMTG
             outputfile.width(19); outputfile << "objective";
             outputfile.width(19); outputfile << "timestamp";
 
-            /*for (size_t Xindex = 0; Xindex < this->nX; ++Xindex)
-            {
-                outputfile.width(19); outputfile << this->myProblem->Xdescriptions[Xindex];
-            }*/
+            for (size_t j = 0; j < nX; ++j)
+                outputfile << " X[" << j << "]";
             outputfile << std::endl;
 
-            //do walking things
-            while (this->current_remedial_start_index < this->max_remedial_starts)
+            while (current_remedial_start_index < max_remedial_starts && myProblem->numberOfSolutionAttempts < maxTrials)
             {
-                //conduct a remedial start, and if successful, do the rest
-                if (this->remedialStart())
+                ++current_remedial_start_index;
+                if (remedialStart())
                 {
-                    while (this->current_routine_start_index < this->max_routine_start_attempts)
-                    {
-                        this->routineStart();
-                    }
-
-                    this->list_of_filaments.push_back(this->list_of_points_on_current_filament);
-                    this->list_of_points_on_current_filament.clear();
+                    while (current_routine_start_index < max_routine_start_attempts && myProblem->numberOfSolutionAttempts < maxTrials)
+                        routineStart();
                 }
-
-                //increment the remedial start counter
-                ++this->current_remedial_start_index;
             }
 
-            //close the output file
-            this->outputfile.close();
+            outputfile.close();
+            if (bestX.empty())
+                return false;
+            myProblem->Xopt = bestX;
+            return true;
         }//end walk()
 
         //output
@@ -147,73 +150,43 @@ namespace EMTG
             outputfile.width(19); outputfile << distance_hopped;
             outputfile.width(19); outputfile << distance_slid;
 
-            outputfile.width(19); outputfile << mySolution.getequality_constraint_violation();
-            outputfile.width(19); outputfile << mySolution.getinequality_constraint_violation();
-            outputfile.width(19); outputfile << mySolution.getobjective_function_value();
+            outputfile << std::setprecision(17) << ' ' << mySolution.getequality_constraint_violation();
+            outputfile << ' ' << mySolution.getinequality_constraint_violation();
+            outputfile << ' ' << mySolution.getobjective_function_value();
             outputfile.width(19); outputfile << std::get<4>(solution); //timestamp
 
 
             for (size_t Xindex = 0; Xindex < this->nX; ++Xindex)
             {
-                outputfile.width(19); outputfile << mySolution.getX(Xindex);
+                outputfile << ' ' << mySolution.getX(Xindex);
             }
-            outputfile << std::endl;
+            outputfile << std::setprecision(6) << std::endl;
         }//end output()
 
         //internal methods
         bool FilamentWalker::remedialStart()
         {
             bool firstHop = true;
-            double best_feasibility = 1.0e+100;
-            size_t start_attempts = 0;
-            this->current_routine_start_index = 0;
-            this->routine_start_failures_since_reversal = 0;
-            ++this->current_remedial_start_index;
-            this->dX_iteration.assign(this->nX, 0.0);
+            current_routine_start_index = 0;
+            routine_start_failures_since_reversal = 0;
+            reversal_occurred = false;
+            dX_iteration.assign(nX, 0.0);
 
-            while (best_feasibility > this->equality_constraint_tolerance
-                && start_attempts < this->max_routine_start_attempts)
+            for (size_t attempt = 0; attempt < max_routine_start_attempts && myProblem->numberOfSolutionAttempts < maxTrials; ++attempt)
             {
-                //increment counter
-                ++start_attempts;
-
-                //hop
-                this->remedialHop(firstHop);
-
-                //slide
-                if (this->slide())
+                remedialHop(firstHop);
+                if (slide())
                 {
-                    //get feasibility
-                    double feasibility = this->myNLP->getF().front();
-
-                    if (feasibility < best_feasibility)
-                    {
-                        best_feasibility = feasibility;
-                        this->X = this->X_after_slide;
-                    }
+                    X = X_after_slide;
+                    auto point = std::make_tuple(
+                        EMTG_innerloop_solution(myProblem, myNLP->getX_unscaled(), myNLP->getMissionF(),
+                            "R" + std::to_string(current_remedial_start_index) + "r0"),
+                        -1.0, -1.0, -1.0, time(NULL) - FilamentWalker_start_time);
+                    output(point);
+                    return true;
                 }
             }
-
-            if (best_feasibility < this->equality_constraint_tolerance)
-            {
-                std::string solution_name = "R" + std::to_string(this->current_remedial_start_index) + "r0";
-
-                this->list_of_points_on_current_filament.push_back(std::make_tuple(
-                                                                   EMTG_innerloop_solution(myProblem,
-                                                                                           this->X_after_slide,
-                                                                                           this->myProblem->F,
-                                                                                           solution_name),
-                                                                   -1,
-                                                                   -1,
-                                                                   -1,
-                                                                   time(NULL) - this->FilamentWalker_start_time));
-
-                this->output(this->list_of_points_on_current_filament.back());
-
-                return true;
-            }
-            else
-                return false;
+            return false;
         }//end remedialStart
 
         void FilamentWalker::remedialHop(bool& firstHop)
@@ -223,7 +196,13 @@ namespace EMTG
             if (firstHop)
             {
                 for (size_t Xindex = 0; Xindex < this->nX; ++Xindex)
-                    this->X_after_hop[Xindex] = this->DoubleDistribution(this->RNG);
+                {
+                    if (myProblem->numberOfSolutionAttempts == 0 && myProblem->options.seed_MBH)
+                        X_after_hop[Xindex] = std::clamp((myProblem->options.current_trialX.at(Xindex)
+                            - myProblem->Xlowerbounds[Xindex]) / myProblem->X_scale_factors[Xindex], 0.0, scaledUpper[Xindex]);
+                    else
+                        X_after_hop[Xindex] = DoubleDistribution(RNG) * scaledUpper[Xindex];
+                }
 
                 this->X = this->X_after_hop;
 
@@ -239,7 +218,7 @@ namespace EMTG
                     double step_size = s * r;
 
                     if (isfinite(step_size))
-                        this->X_after_hop[Xindex] = this->X[Xindex] + step_size;
+                        X_after_hop[Xindex] = std::clamp(X[Xindex] + step_size, 0.0, scaledUpper[Xindex]);
                 }
             }
         }
@@ -255,13 +234,11 @@ namespace EMTG
             //slide - if it works, add a point to the current filament
             if (this->slide())
             {
-                this->reversal_occurred = false;
                 this->routine_start_failures_since_reversal = 0;
 
                 for (size_t Xindex = 0; Xindex < this->nX; ++Xindex)
                     this->dX_slide[Xindex] = this->X_after_slide[Xindex] - this->X_after_hop[Xindex];
 
-                double problem_size = sqrt((double)this->nX);
 
                 double distance_slid = math::norm(this->dX_slide);
 
@@ -273,17 +250,11 @@ namespace EMTG
 
                 std::string solution_name = "R" + std::to_string(this->current_remedial_start_index) + "r" + std::to_string(this->current_routine_start_index);
 
-                this->list_of_points_on_current_filament.push_back(std::make_tuple(
-                                                                                   EMTG_innerloop_solution(myProblem,
-                                                                                   this->X_after_slide, 
-                                                                                   this->myProblem->F,
-                                                                                   solution_name),
-                                                                   distance_since_previous_solution,
-                                                                   distance_hopped,
-                                                                   distance_slid,
-                                                                   time(NULL) - this->FilamentWalker_start_time));
-
-                this->output(this->list_of_points_on_current_filament.back());
+                auto point = std::make_tuple(
+                    EMTG_innerloop_solution(myProblem, myNLP->getX_unscaled(), myNLP->getMissionF(), solution_name),
+                    distance_since_previous_solution, distance_hopped, distance_slid, time(NULL) - FilamentWalker_start_time);
+                output(point);
+                reversal_occurred = false;
 
                 this->X = this->X_after_slide;
                 return true;
@@ -313,63 +284,62 @@ namespace EMTG
                 direction_bias = 1;
             }
 
-            //generate the hop
-            for (size_t Xindex = 0; Xindex < this->nX; ++Xindex)
+            // Use the solver's row numbering for the reduced Jacobian.
+            const auto values = myNLP->getF();
+            const auto lower = myNLP->getFlowerbounds();
+            const auto upper = myNLP->getFupperbounds();
+            const auto rows = myNLP->getiGfun();
+            const auto columns = myNLP->getjGvar();
+            std::vector<bool> active(nX, false);
+            for (size_t k = 0; k < rows.size(); ++k)
             {
-                double dx_bias = (this->X_before_hop[Xindex] > (1.0 - this->max_routine_start_hop_size) ? 
-                    0.0 : (this->X_before_hop[Xindex] < this->max_routine_start_hop_size ? 
-                        0.0 : this->dX_iteration[Xindex]));
-
-                //clear the bias if an inequality constraint is active that uses this variable
-                for (size_t Findex = 1; Findex < this->myNLP->getnF(); ++Findex)
-                {
-                    if (this->myNLP->getF()[Findex] < this->myNLP->getFlowerbounds()[Findex]
-                        || this->myNLP->getF()[Findex] > this->myNLP->getFupperbounds()[Findex])
-                    {
-                        for (size_t Gindex = 0; Gindex < this->myNLP->getnG(); ++Gindex)
-                        {
-                            if (this->myNLP->getiGfun()[Gindex] == Findex
-                                && this->myNLP->getjGvar()[Gindex] == Xindex)
-                            {
-                                dx_bias = 0.0;
-                                break;
-                            }
-                        }
-                    }
-                }
-
-                this->dX_hop[Xindex] = dx_bias * direction_bias + (this->DoubleDistribution(this->RNG) * 2.0 - 1.0) * this->max_routine_start_hop_size;
-                this->X_after_hop[Xindex] = this->X_before_hop[Xindex] + this->dX_hop[Xindex];
+                const auto row = rows[k];
+                if (row && (values[row] <= lower[row] || values[row] >= upper[row]))
+                    active[columns[k]] = true;
+            }
+            for (size_t j = 0; j < nX; ++j)
+            {
+                const double bias = active[j] || X_before_hop[j] > scaledUpper[j] - max_routine_start_hop_size
+                    || X_before_hop[j] < max_routine_start_hop_size ? 0.0 : dX_iteration[j] * direction_bias;
+                const double delta = bias + (DoubleDistribution(RNG) * 2.0 - 1.0) * max_routine_start_hop_size;
+                X_after_hop[j] = std::clamp(X_before_hop[j] + delta, 0.0, scaledUpper[j]);
+                dX_hop[j] = X_after_hop[j] - X_before_hop[j];
             }
         }//end hop()
 
         bool FilamentWalker::slide()
         {
-            this->myNLP->setX0_scaled(this->X_after_hop);
-            this->myNLP->run_NLP();
-            this->X_after_slide = this->myNLP->getX_scaled();
+            myNLP->setX0_scaled(X_after_hop);
+            myNLP->run_NLP();
+            ++myProblem->numberOfSolutionAttempts;
+            X_after_slide = myNLP->getX_scaled();
 
-            double current_equality_constraint_violation = this->myNLP->getF().front();
-
-            if (!this->WalkSoftly)
-                std::cout << current_equality_constraint_violation << std::endl;
-
-            //store this point if it satisfies the equality constraints
-            if (current_equality_constraint_violation < this->equality_constraint_tolerance)
+            // Neither a squared penalty nor a mission objective measures the
+            // worst physical violation. Check the entire point before archiving.
+            const auto physicalX = myNLP->getX_unscaled();
+            const auto& fullF = myNLP->getMissionF();
+            double violation, normalized, distance, bounds;
+            size_t worstX, worstF;
+            myProblem->check_feasibility(physicalX, fullF, worstX, worstF, violation, normalized, distance, bounds);
+            const bool accepted = myNLP->getLastSolveWasAcceptable()
+                && std::max(normalized, bounds) <= myProblem->options.NLP_feasibility_tolerance;
+            if (myProblem->numberOfSolutionAttempts == 1)
             {
-                try
-                {
-                    myProblem->evaluate(this->myNLP->getX_unscaled());
-                    return true;
-                }
-                catch (std::exception &error)
-                {
-                    std::cout << error.what() << std::endl;
-                    return false;
-                }
+                myProblem->firstOptimizationFeasible = accepted;
+                myProblem->firstOptimizationCost = fullF.front();
             }
-            else
+            if (!accepted)
                 return false;
+
+            ++myProblem->number_of_solutions;
+            if (bestX.empty() || fullF.front() < myProblem->best_cost)
+            {
+                bestX = physicalX;
+                myProblem->best_cost = fullF.front();
+                myProblem->indexOfBestSolutionAttempt = myProblem->numberOfSolutionAttempts;
+                myProblem->timeToCompletionOfBestSolutionAttempt = time(NULL) - FilamentWalker_start_time;
+            }
+            return true;
         }//end slide()
     }//close namespace solvers
 }//close namespace EMTG

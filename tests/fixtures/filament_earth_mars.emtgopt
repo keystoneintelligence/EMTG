@@ -1,0 +1,48 @@
+# Earth to Mars, one deep-space maneuver and a 1 kg virtual fuel mismatch.
+# Run via scripts/check_filament_finder.py with the bounded test ephemeris.
+mission_name FilamentMars
+objective_type 1
+launch_window_open_date 53701
+total_flight_time_bounds 0 1000
+mission_type 6
+NLP_solver_type 2
+NLP_solver_mode 2
+quiet_NLP 0
+NLP_feasibility_tolerance 1e-8
+NLP_optimality_tolerance 1e-8
+NLP_iteration_limit 500
+enable_NLP_chaperone 0
+ephemeris_source 1
+SPICE_high_fidelity_derivatives 1
+maximum_mass 5000
+LaunchVehicleKey Falcon_9_FT_(RTLS)
+override_mission_subfolder 1
+forced_mission_subfolder .
+background_mode 1
+run_inner_loop 3
+BEGIN_JOURNEY
+journey_central_body Sun
+destination_list 3 4
+phase_type 6
+initial_impulse_bounds 0 5
+arrival_type 2
+final_velocity 0 10 0
+BEGIN_TRIALX
+p0MGAnDSMsEphemerisPeggedLaunchDirectInsertion: event left state epoch ,54443.76094726423616521060
+p0MGAnDSMsEphemerisPeggedLaunchDirectInsertion: magnitude of outgoing velocity asymptote ,0.00000000033951732372
+p0MGAnDSMsEphemerisPeggedLaunchDirectInsertion: RA of departure asymptote ,13.37233171067725834291
+p0MGAnDSMsEphemerisPeggedLaunchDirectInsertion: DEC of departure asymptote ,0.72559650623924021318
+p0MGAnDSMs: phase flight time ,999.99997262880083326309
+p0MGAnDSMsEphemerisPeggedIntercept: event left state mass ,642.06175421308262230013
+p0MGAnDSMsEphemerisPeggedIntercept: V_infinity_x ,-1.60362035446114425952
+p0MGAnDSMsEphemerisPeggedIntercept: V_infinity_y ,1.24182533350480817091
+p0MGAnDSMsEphemerisPeggedIntercept: V_infinity_z ,1.39489853236191940766
+p0MGAnDSMs: virtual chemical fuel ,588.24064716210796177620
+p0MGAnDSMs: virtual chemical oxidizer ,543.19759862495016022876
+p0MGAnDSMsForwardSubPhase0: burn index ,0.67573430425918845632
+p0MGAnDSMsForwardSubPhase0: DSM x component ,-1.14816060503237160617
+p0MGAnDSMsForwardSubPhase0: DSM y component ,2.74517589795268257546
+p0MGAnDSMsForwardSubPhase0: DSM z component ,1.14038088842365326059
+p0MGAnDSMsBackwardSubPhase0: burn index ,0.32426569574081165470
+END_TRIALX
+END_JOURNEY

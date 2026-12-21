@@ -47,7 +47,7 @@ namespace EMTG
             //get/set
 
             //execute
-            void walk();
+            bool walk();
 
 
         private:
@@ -65,7 +65,9 @@ namespace EMTG
             NLP_interface* myNLP;
             std::ofstream outputfile;
             size_t nX;
-            bool WalkSoftly;
+            std::vector<double> scaledUpper;
+            size_t maxTrials;
+            std::vector<double> bestX;
 
             //random number generator
             std::mt19937 RNG;
@@ -77,16 +79,14 @@ namespace EMTG
             size_t current_remedial_start_index;
             size_t current_routine_start_index;
             size_t routine_start_failures_since_reversal;
-            bool reversal_occurred;
+            bool reversal_occurred = false;
             
             //tuning parameters
             double pareto_alpha;
             size_t max_remedial_starts;
             size_t max_routine_start_attempts;
             size_t max_routine_start_failures_before_reversal;
-            size_t max_slide_steps;
             double max_routine_start_hop_size;
-            double equality_constraint_tolerance;
 
             //container for where we currently live
             std::vector<double> X;
@@ -97,17 +97,6 @@ namespace EMTG
             std::vector<double> dX_slide;
             std::vector<double> dX_iteration;
 
-            //lists
-            //in each case we store a tuple:
-            //<0> the solution itself
-            //<1> the distance since the previous solution (negative for remedial start)
-            //<2> the distance hopped (negative for remedial start)
-            //<3> the distance slid (negative for remedial start)
-            //<4> the time in seconds since we started
-            //2D list of solutions found, indexed by remedial start and then by routine start
-            std::vector< std::vector< std::tuple< EMTG_innerloop_solution, double, double, double, time_t > > > list_of_filaments;
-            //1D list of solutions found in the current remedial start, which we hope means the current filament
-            std::vector< std::tuple< EMTG_innerloop_solution, double, double, double, time_t > > list_of_points_on_current_filament;
         };
     }//close namespace solvers
 }//close namespace EMTG

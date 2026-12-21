@@ -616,15 +616,11 @@ namespace EMTG
 
     void Mission::locate_filament_critical_inequality_constraints()
     {
-        ////mission flight time constraint
-        //for (size_t Findex = Fdescriptions.size() - 1; Findex >= 0; --Findex)
-        //{
-        //    if (Fdescriptions[Findex].find("Mission flight time bounds") < 1024)
-        //    {
-        //        this->F_indices_of_filament_critical_inequality_constraints.push_back(Findex);
-        //        break;
-        //    }
-        //}
+        // Relax only equalities. Keep all mission inequalities as hard constraints.
+        this->F_indices_of_filament_critical_inequality_constraints.clear();
+        for (size_t row = 1; row < this->total_number_of_constraints; ++row)
+            if (!this->F_equality_or_inequality[row - 1])
+                this->F_indices_of_filament_critical_inequality_constraints.push_back(row);
     }//end locate_filament_critical_inequality_constraints()
 
 

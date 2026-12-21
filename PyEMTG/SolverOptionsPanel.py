@@ -45,7 +45,7 @@ class SolverOptionsPanel(wx.lib.scrolledpanel.ScrolledPanel):
         self.cmbNLP_solver_type = wx.ComboBox(self, -1, choices = [name for _, name in solver_choices], style=wx.CB_READONLY)
 
         self.lblNLP_solver_mode = wx.StaticText(self, -1, "NLP solver mode")
-        NLP_solver_modes = ['Feasible point', 'Optimize']
+        NLP_solver_modes = ['Feasible point', 'Optimize', 'FilamentFinder (minimize equality violations)']
         self.cmbNLP_solver_mode = wx.ComboBox(self, -1, choices = NLP_solver_modes, style = wx.CB_READONLY)
 
         self.lblquiet_NLP = wx.StaticText(self, -1, "Quiet NLP solver?")
@@ -267,14 +267,9 @@ class SolverOptionsPanel(wx.lib.scrolledpanel.ScrolledPanel):
                 + str(self.missionoptions.NLP_solver_type)
                 + "). Select a solver compiled into the current EMTG build."
             )
-        # Preserve legacy files until the user explicitly chooses a supported mode.
         mode = self.missionoptions.NLP_solver_mode
-        if mode in (0, 1):
-            self.cmbNLP_solver_mode.SetSelection(mode)
-            self.lblNLP_solver_mode.SetLabel("NLP solver mode")
-        else:
-            self.cmbNLP_solver_mode.SetSelection(wx.NOT_FOUND)
-            self.lblNLP_solver_mode.SetLabel(f"NLP solver mode ({mode} unsupported)")
+        self.cmbNLP_solver_mode.SetSelection(mode if mode in (0, 1, 2) else wx.NOT_FOUND)
+        self.lblNLP_solver_mode.SetLabel("NLP solver mode" if mode in (0, 1, 2) else f"NLP solver mode ({mode} unsupported)")
         self.chkquiet_NLP.SetValue(self.missionoptions.quiet_NLP)
         self.chkenable_NLP_chaperone.SetValue(self.missionoptions.enable_NLP_chaperone)
         self.chkNLP_stop_on_goal_attain.SetValue(self.missionoptions.NLP_stop_on_goal_attain)
@@ -526,7 +521,7 @@ class SolverOptionsPanel(wx.lib.scrolledpanel.ScrolledPanel):
             self.lblfeasibilityTolInMBHToSkipNLP.Show(False)
             self.txtfeasibilityTolInMBHToSkipNLP.Show(False)
         
-        elif self.missionoptions.run_inner_loop == 3: #NLP
+        elif self.missionoptions.run_inner_loop in [3, 4]: #NLP or FilamentWalker
             self.lblMBH_max_not_improve.Show(False)
             self.lblMBH_max_trials.Show(False)
             self.lblMBH_max_run_time.Show(False)
@@ -589,20 +584,23 @@ class SolverOptionsPanel(wx.lib.scrolledpanel.ScrolledPanel):
             self.lblMBH_max_not_improve_with_NLP_skip.Show(False)
             self.txtMBH_max_not_improve_with_NLP_skip.Show(False)
         
-        if (self.missionoptions.run_inner_loop == 1 and self.missionoptions.seed_MBH == 1) or self.missionoptions.run_inner_loop in [0, 3]:
+        if (self.missionoptions.run_inner_loop in [1, 4] and self.missionoptions.seed_MBH == 1) or self.missionoptions.run_inner_loop in [0, 3]:
             self.lbltrialX.Show(True)
             self.btntrialX.Show(True)
         else:
             self.lbltrialX.Show(False)
             self.btntrialX.Show(False)
 
-        if self.missionoptions.run_inner_loop == 4:  # Filament Walker also constructs an NLP solver.
-            self.lblNLP_solver_mode.Show(True)
-            self.cmbNLP_solver_mode.Show(True)
+        if self.missionoptions.run_inner_loop == 4:
+            self.lblMBH_max_trials.Show(True)
+            self.txtMBH_max_trials.Show(True)
+            self.lblseed_MBH.Show(True)
+            self.chkseed_MBH.Show(True)
+        self.lblseed_MBH.SetLabel("Seed Filament Walker?" if self.missionoptions.run_inner_loop == 4 else "Seed MBH?")
 
         show_snopt_controls = (
             self.missionoptions.NLP_solver_type == 0
-            and self.missionoptions.run_inner_loop in [1, 3]
+            and self.missionoptions.run_inner_loop in [1, 3, 4]
         )
         self.lblsnopt_major_step_limit.Show(show_snopt_controls)
         self.txtsnopt_major_step_limit.Show(show_snopt_controls)
