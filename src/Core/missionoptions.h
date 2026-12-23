@@ -119,7 +119,7 @@ namespace EMTG
         std::string SPICE_reference_frame_kernel;//SPICE_reference_frame_kernel
         std::string universe_folder;//Universe folder
         int ephemeris_source;//Choices are 0 - static, 1 - SPICE (default to static if no SPICE file supplied for a body), 2 - SplineEphem
-        bool SPICE_high_fidelity_derivatives;//Use central differencing for SPICE acceleration derivatives? Disable to use one-sided velocity differencing for lower runtime cost.
+        bool SPICE_high_fidelity_derivatives;//Use centered SPICE acceleration differences by default and second-order one-sided differences at coverage edges. Disable for faster first-order acceleration. Position rates always use SPICE velocity.
         size_t SplineEphem_points_per_period;//How many sample points should SplineEphem use per orbital period of each body?
         size_t SplineEphem_non_central_body_sun_points_per_period;//How many sample points should SplineEphem use per orbital period of the sun with respect to the central body?
         bool SplineEphem_truncate_ephemeris_at_maximum_mission_epoch;//Truncate SplineEphem at maximum mission epoch?

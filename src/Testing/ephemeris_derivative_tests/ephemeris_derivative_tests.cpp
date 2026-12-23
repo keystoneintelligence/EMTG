@@ -29,7 +29,7 @@ namespace
                      const double expected,
                      const double tolerance)
     {
-        if (std::fabs(actual - expected) > tolerance)
+        if (!std::isfinite(actual) || std::fabs(actual - expected) > tolerance)
         {
             throw std::runtime_error(label + " expected " + std::to_string(expected)
                                      + " but got " + std::to_string(actual));
@@ -111,25 +111,19 @@ int main(int, char**)
         const double step = EMTG::Astrodynamics::EphemerisDerivative::SPICE_DERIVATIVE_STEP_SIZE_SECONDS;
 
         double current[6];
-        double before[6];
         double after[6];
         double truth[6];
         double legacy[6];
         double improved[6];
 
         state_at(epoch, current);
-        state_at(epoch - step, before);
         state_at(epoch + step, after);
         truth_derivative_at(epoch, truth);
 
         legacy_forward_derivative(current, after, step, legacy);
-        EMTG::Astrodynamics::EphemerisDerivative::compute_state_derivative(
-            current,
-            before,
-            after,
-            step,
-            EMTG::Astrodynamics::EphemerisDerivative::Stencil::Central,
-            improved);
+        using namespace EMTG::Astrodynamics::EphemerisDerivative;
+        compute_state_derivative(epoch, epoch - 100.0, epoch + 100.0, true, current,
+            [epoch](double dt, double* state) { state_at(epoch + dt, state); }, improved);
 
         for (size_t axis_index = 0; axis_index < 3; ++axis_index)
         {
@@ -146,70 +140,41 @@ int main(int, char**)
         check_true("central/analytic derivative improves A/B max error",
                    improved_error < legacy_error * 0.02);
 
-        double boundary_step = 0.0;
-        EMTG::Astrodynamics::EphemerisDerivative::Stencil stencil =
-            EMTG::Astrodynamics::EphemerisDerivative::select_stencil(105.0, 100.0, 1000.0, step, boundary_step);
-        check_true("near-open coverage uses forward stencil",
-                   stencil == EMTG::Astrodynamics::EphemerisDerivative::Stencil::Forward);
-        check_close("near-open coverage keeps preferred step", boundary_step, step, 0.0);
-
-        stencil = EMTG::Astrodynamics::EphemerisDerivative::select_stencil(995.0, 100.0, 1000.0, step, boundary_step);
-        check_true("near-close coverage uses backward stencil",
-                   stencil == EMTG::Astrodynamics::EphemerisDerivative::Stencil::Backward);
-        check_close("near-close coverage keeps preferred step", boundary_step, step, 0.0);
-
-        stencil = EMTG::Astrodynamics::EphemerisDerivative::select_stencil(500.0,
-                                                                           100.0,
-                                                                           1000.0,
-                                                                           step,
-                                                                           false,
-                                                                           boundary_step);
-        check_true("low-fidelity coverage uses forward stencil when available",
-                   stencil == EMTG::Astrodynamics::EphemerisDerivative::Stencil::Forward);
-        check_close("low-fidelity coverage keeps preferred step", boundary_step, step, 0.0);
-
-        stencil = EMTG::Astrodynamics::EphemerisDerivative::select_stencil(995.0,
-                                                                           100.0,
-                                                                           1000.0,
-                                                                           step,
-                                                                           false,
-                                                                           boundary_step);
-        check_true("low-fidelity near-close coverage uses backward stencil",
-                   stencil == EMTG::Astrodynamics::EphemerisDerivative::Stencil::Backward);
-        check_close("low-fidelity near-close coverage keeps preferred step", boundary_step, step, 0.0);
-
-        double one_sided[6];
-        EMTG::Astrodynamics::EphemerisDerivative::compute_state_derivative(
-            current,
-            before,
-            after,
-            step,
-            EMTG::Astrodynamics::EphemerisDerivative::Stencil::Forward,
-            one_sided);
-        for (size_t axis_index = 0; axis_index < 3; ++axis_index)
+        // A quadratic velocity makes the second-order derivative exact. Use
+        // deliberately unrelated positions to catch position differencing.
+        const double base[] = {1.e9, -1.e9, 0., 1., -2., 3.};
+        const auto verify = [&](double left, double right, bool high, double dt1, double dt2)
         {
-            check_close("one-sided boundary drdt remains analytic " + std::to_string(axis_index),
-                        one_sided[axis_index],
-                        truth[axis_index],
-                        1.0e-12);
-        }
-
-        double low_fidelity[6];
-        EMTG::Astrodynamics::EphemerisDerivative::compute_state_derivative(
-            current,
-            before,
-            after,
-            step,
-            EMTG::Astrodynamics::EphemerisDerivative::Stencil::Forward,
-            false,
-            low_fidelity);
-        for (size_t state_index = 0; state_index < 6; ++state_index)
-        {
-            check_close("low-fidelity mode matches legacy one-sided component " + std::to_string(state_index),
-                        low_fidelity[state_index],
-                        legacy[state_index],
-                        1.0e-12);
-        }
+            int samples = 0;
+            const auto sample = [&](double dt, double* state)
+            {
+                check_true("sample outside coverage", dt >= -left && dt <= right);
+                check_close("unexpected sampling offset", dt, samples++ ? dt2 : dt1, 0.0);
+                for (int i = 0; i < 3; ++i)
+                {
+                    state[i] = 0.0;
+                    state[i + 3] = base[i + 3] + (i + 1) * dt + dt * dt;
+                }
+            };
+            double result[6];
+            compute_state_derivative(epoch, epoch - left, epoch + right, high, base, sample, result);
+            check_true("unexpected SPICE query count", samples == (high ? 2 : 1));
+            for (int i = 0; i < 3; ++i)
+            {
+                check_close("position rate", result[i], base[i + 3], 0.0);
+                check_close("acceleration", result[i + 3], i + 1 + (high ? 0.0 : dt1), 1.e-12);
+            }
+        };
+        verify(50., 50., true, -10., 10.);
+        verify(0., 50., true, 10., 20.);
+        verify(50., 0., true, -10., -20.);
+        verify(3., 50., true, 10., 20.);
+        verify(50., 3., true, -10., -20.);
+        verify(1., 3., true, 1.5, 3.);
+        verify(3., 1., true, -1.5, -3.);
+        verify(0., 50., false, 0.125, 0.);
+        verify(50., 0., false, -0.125, 0.);
+        verify(0.03125, 0., false, -0.03125, 0.);
 
         std::cout << "ephemeris derivative tests passed; legacy max error = "
                   << legacy_error << ", improved max error = " << improved_error << std::endl;

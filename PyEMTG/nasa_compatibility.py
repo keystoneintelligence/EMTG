@@ -30,6 +30,8 @@ def export_nasa_options(source: str | Path, destination: str | Path, *, solver: 
               'BEGIN_PHASE_DISTANCE_CONSTRAINT_BLOCK', 'BEGIN_TRIALX'}
     lines = ['# NASA-compatible EMTG options; solver explicitly selected by exporter', 'NLP_solver_type 0']
     omitted = []
+    ephemeris_source = None
+    centered_spice_line = None
     seen = set()
     for number, raw in enumerate(Path(source).read_text(encoding='utf8').splitlines(), 1):
         stripped = raw.strip()
@@ -68,6 +70,14 @@ def export_nasa_options(source: str | Path, destination: str | Path, *, solver: 
         if target in seen:
             raise NASACompatibilityError(f'line {number}: duplicate option {target}')
         seen.add(target)
+        if scope == 'mission' and key == 'ephemeris_source':
+            ephemeris_source = value.strip()
+        if scope == 'mission' and key == 'SPICE_high_fidelity_derivatives' and value.strip() == '1':
+            # Full option files include the new default even for static and
+            # spline ephemerides. Check the source after parsing either order.
+            centered_spice_line = number
+            omitted.append(key)
+            continue
         if key == 'NLP_solver_type' and scope == 'mission':
             continue
         if key in definitions['fork_only_defaults']:
@@ -85,6 +95,9 @@ def export_nasa_options(source: str | Path, destination: str | Path, *, solver: 
         lines.append(target + ' ' + value)
     if block_end or scope != 'mission':
         raise NASACompatibilityError('unterminated journey or constraint/trial block')
+    if centered_spice_line is not None and ephemeris_source not in ('0', '2'):
+        raise NASACompatibilityError(
+            f'line {centered_spice_line}: unsupported fork-only setting SPICE_high_fidelity_derivatives=1')
     Path(destination).write_text('\n'.join(lines) + '\n', encoding='utf8')
     return {'nasa_revision': vocabulary['nasa_revision'], 'solver': 'SNOPT',
             'omitted_inactive_fork_defaults': sorted(set(omitted))}

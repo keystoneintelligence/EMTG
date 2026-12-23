@@ -33,6 +33,11 @@ The Ephemeris settings control how \ac{EMTG} uses \ac{SPICE} to generate ephemer
                 \end{tabular}
             \end{table}
 
+        \item \textbf{Use high-fidelity SPICE derivatives?}
+        For direct \ac{SPICE} queries (\verb|ephemeris_source 1|), the position rate is the velocity returned at the requested epoch. By default, \verb|SPICE_high_fidelity_derivatives 1| computes acceleration from two additional velocity samples ten seconds before and after that epoch. Near a coverage boundary, both samples move to the available side. This setting also applies when an older options file omits the flag.
+
+        Set \verb|SPICE_high_fidelity_derivatives 0| for a faster, less accurate acceleration estimate using one additional velocity sample. Both modes use the same ephemeris state. The default ephemeris source remains \verb|SplineEphem|, which has its own derivatives.
+
         \item \textbf{Leap seconds kernel:} Leap seconds kernel file to use. The file should be located in the Universe folder specified using the setting below. Leap second kernels can be found on the \href{https://naif.jpl.nasa.gov/naif/data_generic.html}{JPL NAIF website.}
 
             \begin{table}[H]

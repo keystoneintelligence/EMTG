@@ -171,6 +171,10 @@ if(BUILD_TESTING)
     if(ENABLE_IPOPT)
         find_package(Python3 QUIET COMPONENTS Interpreter)
         if(Python3_Interpreter_FOUND)
+            add_test(NAME EMTG.cli.spice_epoch_derivatives
+                COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/scripts/check_spice_derivatives.py"
+                    $<TARGET_FILE:EMTGv9>)
+            set_tests_properties(EMTG.cli.spice_epoch_derivatives PROPERTIES LABELS "cli;ipopt;spice;regression")
             foreach(case IN ITEMS coast earth_mars)
                 add_test(NAME EMTG.cli.filament_${case}
                     COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/scripts/check_filament_finder.py"
@@ -178,7 +182,7 @@ if(BUILD_TESTING)
                 set_tests_properties(EMTG.cli.filament_${case} PROPERTIES LABELS "cli;ipopt;filament;regression")
             endforeach()
         else()
-            message(STATUS "Python 3 unavailable, skipping FilamentFinder trajectory tests")
+            message(STATUS "Python 3 unavailable, skipping SPICE and FilamentFinder trajectory tests")
         endif()
     endif()
 

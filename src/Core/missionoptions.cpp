@@ -88,7 +88,7 @@ namespace EMTG
         this->SPICE_reference_frame_kernel = "pck00010.tpc";
         this->universe_folder = "C:/emtg/Universe";
         this->ephemeris_source = 2;
-        this->SPICE_high_fidelity_derivatives = (bool) 0;
+        this->SPICE_high_fidelity_derivatives = (bool) 1;
         this->SplineEphem_points_per_period = 360;
         this->SplineEphem_non_central_body_sun_points_per_period = 10000;
         this->SplineEphem_truncate_ephemeris_at_maximum_mission_epoch = (bool) 0;
@@ -2500,9 +2500,9 @@ namespace EMTG
             optionsFileStream << "ephemeris_source " << this->ephemeris_source << std::endl;
         }
     
-        if (this->SPICE_high_fidelity_derivatives != 0 || writeAll)
+        if (this->SPICE_high_fidelity_derivatives != 1 || this->ephemeris_source == 1 || writeAll)
         {
-            optionsFileStream << "#Use central differencing for SPICE acceleration derivatives? Disable to use one-sided velocity differencing for lower runtime cost." << std::endl;
+            optionsFileStream << "#Use centered SPICE acceleration differences by default and second-order one-sided differences at coverage edges. Disable for faster first-order acceleration. Position rates always use SPICE velocity." << std::endl;
             optionsFileStream << "SPICE_high_fidelity_derivatives " << this->SPICE_high_fidelity_derivatives << std::endl;
         }
 

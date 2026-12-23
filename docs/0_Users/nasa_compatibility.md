@@ -20,6 +20,13 @@ constraint blocks, trial vectors and physical tolerances retain their values.
 This is format compatibility, not proof of identical optimized trajectories.
 The pinned NASA revision is recorded in `PyEMTG/nasa_options.json`.
 
+The direct-SPICE derivative mode is specific to this fork. Compact files now
+record it explicitly for direct SPICE. The exporter rejects an explicit
+`SPICE_high_fidelity_derivatives 1` unless the file also specifies static or
+spline ephemerides, where that control is inactive. For a direct-SPICE NASA
+export, select `SPICE_high_fidelity_derivatives 0` before writing the source
+file. Upstream computes derivatives using its own implementation.
+
 `EMTG_NASA_PYEMTG` enables tests against an unmodified NASA Python checkout.
 Missing requested assets fail qualification. Licensed SNOPT execution is a
 separate gate: use testatron's `--emtg_solver SNOPT`, NASA solver tolerances

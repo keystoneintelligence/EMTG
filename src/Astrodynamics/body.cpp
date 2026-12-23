@@ -20,7 +20,7 @@
 
 #include "body.h"
 #include "EMTG_defs.h"
-#include "EphemerisDerivative.h"
+#include "SpiceState.h"
 
 namespace EMTG
 {
@@ -293,87 +293,23 @@ namespace EMTG
 #endif
                 case 1: //SPICE
                 {
-                    double LT_dump;
-                    double statebefore[6];
-                    double stateafter[6];
-                    double state_derivative[6];
-                    double derivative_step;
-                    EphemerisDerivative::Stencil derivative_stencil;
-
 #ifdef AD_INSTRUMENTATION
-                    spkez_c(this->spice_ID, (epoch)_GETVALUE - (51544.5 * 86400.0), "J2000", "NONE", this->central_body_spice_ID, statedouble, &LT_dump);
-                    derivative_stencil = EphemerisDerivative::select_stencil((epoch)_GETVALUE,
-                                                                             this->ephemeris_window_open,
-                                                                             this->ephemeris_window_close,
-                                                                             EphemerisDerivative::SPICE_DERIVATIVE_STEP_SIZE_SECONDS,
-                                                                             options.SPICE_high_fidelity_derivatives,
-                                                                             derivative_step);
-                    if (derivative_stencil != EphemerisDerivative::Stencil::Forward)
-                        spkez_c(this->spice_ID, (epoch)_GETVALUE - (51544.5 * 86400.0) - derivative_step, "J2000", "NONE", this->central_body_spice_ID, statebefore, &LT_dump);
-
-                    if (derivative_stencil != EphemerisDerivative::Stencil::Backward)
-                        spkez_c(this->spice_ID, (epoch)_GETVALUE - (51544.5 * 86400.0) + derivative_step, "J2000", "NONE", this->central_body_spice_ID, stateafter, &LT_dump);
-
-                    EphemerisDerivative::compute_state_derivative(statedouble,
-                                                                  statebefore,
-                                                                  stateafter,
-                                                                  derivative_step,
-                                                                  derivative_stencil,
-                                                                  options.SPICE_high_fidelity_derivatives,
-                                                                  state_derivative);
+                    locate_spice_state(this->spice_ID, this->central_body_spice_ID, epoch _GETVALUE,
+                        this->ephemeris_window_open, this->ephemeris_window_close,
+                        options.SPICE_high_fidelity_derivatives, true, statedouble);
                     timevars = epoch.getDerivativeIndicies();
-                    for (size_t stateindex = 0; stateindex < 6; ++stateindex)
+                    for (size_t i = 0; i < 6; ++i)
                     {
-                        state[stateindex].setValue(statedouble[stateindex]);
-                        state[stateindex + 6] = state_derivative[stateindex];
-                        //loop over derivative indices
-                        for (size_t timeindex = 0; timeindex < timevars.size(); ++timeindex)
-                        {
-                            size_t timevar = timevars[timeindex];
-                            state[stateindex].setDerivative(timevar, state_derivative[stateindex]);
-                        }
+                        state[i].setValue(statedouble[i]);
+                        state[i + 6] = statedouble[i + 6];
+                        for (size_t timevar : timevars)
+                            state[i].setDerivative(timevar, statedouble[i + 6]);
                     }
 #else
-                    spkez_c(this->spice_ID, (epoch)_GETVALUE - (51544.5 * 86400.0), "J2000", "NONE", this->central_body_spice_ID, state, &LT_dump);
-
-                    if (need_deriv)
-                    {
-                        derivative_stencil = EphemerisDerivative::select_stencil((epoch)_GETVALUE,
-                                                                                 this->ephemeris_window_open,
-                                                                                 this->ephemeris_window_close,
-                                                                                 EphemerisDerivative::SPICE_DERIVATIVE_STEP_SIZE_SECONDS,
-                                                                                 options.SPICE_high_fidelity_derivatives,
-                                                                                 derivative_step);
-                        if (derivative_stencil != EphemerisDerivative::Stencil::Forward)
-                            spkez_c(this->spice_ID, (epoch)_GETVALUE - (51544.5 * 86400.0) - derivative_step, "J2000", "NONE", this->central_body_spice_ID, statebefore, &LT_dump);
-
-                        if (derivative_stencil != EphemerisDerivative::Stencil::Backward)
-                            spkez_c(this->spice_ID, (epoch)_GETVALUE - (51544.5 * 86400.0) + derivative_step, "J2000", "NONE", this->central_body_spice_ID, stateafter, &LT_dump);
-
-                        EphemerisDerivative::compute_state_derivative(state,
-                                                                      statebefore,
-                                                                      stateafter,
-                                                                      derivative_step,
-                                                                      derivative_stencil,
-                                                                      options.SPICE_high_fidelity_derivatives,
-                                                                      state_derivative);
-                        state[6] = state_derivative[0];
-                        state[7] = state_derivative[1];
-                        state[8] = state_derivative[2];
-                        state[9] = state_derivative[3];
-                        state[10] = state_derivative[4];
-                        state[11] = state_derivative[5];
-                    }
+                    locate_spice_state(this->spice_ID, this->central_body_spice_ID, epoch _GETVALUE,
+                        this->ephemeris_window_open, this->ephemeris_window_close,
+                        options.SPICE_high_fidelity_derivatives, need_deriv, state);
 #endif
-
-                    if (failed_c())//test for SPICE errors
-                    {
-                        if (!options.quiet_NLP)
-                            std::cout << "SPICE error detected" << std::endl;
-                        reset_c();
-                        throw std::runtime_error("SPICE error detected. SPICE failed to find body " + std::to_string(this->spice_ID)
-                                                 + " with respect to " + std::to_string(this->central_body_spice_ID) + " on epoch " + std::to_string(epoch _GETVALUE / 86400.0) + ".");
-                    }
                     break;
                 }
                     }

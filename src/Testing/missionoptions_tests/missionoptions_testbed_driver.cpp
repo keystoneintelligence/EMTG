@@ -124,7 +124,7 @@ int main(int argc, char* argv[])
         check_equal("roundtrip journey trialX size", reparsed_options.Journeys[0].trialX.size(), regression_options.Journeys[0].trialX.size());
         check_equal("roundtrip master trialX size", reparsed_options.trialX.size(), regression_options.trialX.size());
         check_equal("roundtrip forced working directory", reparsed_options.forced_working_directory, regression_options.forced_working_directory);
-        check_true("default SPICE derivative fidelity disabled", !reparsed_options.SPICE_high_fidelity_derivatives);
+        check_true("default high-fidelity SPICE derivatives", reparsed_options.SPICE_high_fidelity_derivatives);
 
         check_true("open-source default NLP solver is IPOPT", options.NLP_solver_type == 2);
         regression_options.NLP_solver_type = 2;
@@ -133,12 +133,12 @@ int main(int argc, char* argv[])
         EMTG::missionoptions ipopt_options(ipopt_roundtrip_file);
         check_true("IPOPT numeric solver ID roundtrip", ipopt_options.NLP_solver_type == 2);
 
-        regression_options.SPICE_high_fidelity_derivatives = true;
+        regression_options.SPICE_high_fidelity_derivatives = false;
         const std::string derivative_option_file = "tests/missionoptions_spice_derivative_mode.emtgopt";
         regression_options.write(derivative_option_file, false);
         check_file_exists(derivative_option_file);
         EMTG::missionoptions derivative_options(derivative_option_file);
-        check_true("SPICE derivative fidelity roundtrip enabled", derivative_options.SPICE_high_fidelity_derivatives);
+        check_true("explicit low-cost SPICE derivative roundtrip", !derivative_options.SPICE_high_fidelity_derivatives);
 
         std::cout << "missionoptions tests passed" << std::endl;
         return 0;
