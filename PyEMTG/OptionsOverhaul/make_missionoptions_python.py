@@ -292,7 +292,9 @@ def make_PyEMTG_MissionOptions(OptionsDefinitions, now, path = '.'):
                 else:
                     defaultValue = str(option['defaultValue'])
 
-                file.write('            if (self.' + name + ' != ' + defaultValue + ' or writeAll):\n')
+                # Keep direct-SPICE files reproducible with older builds whose default differs.
+                direct_spice = ' or self.ephemeris_source == 1' if name == 'SPICE_high_fidelity_derivatives' else ''
+                file.write('            if (self.' + name + ' != ' + defaultValue + direct_spice + ' or writeAll):\n')
                 file.write('                optionsFile.write("#' + option['description'] + '\\n")\n')
                 if 'std::vector' in option['dataType']:
                     elementType = option['dataType'].replace('std::vector<','').replace('>','')

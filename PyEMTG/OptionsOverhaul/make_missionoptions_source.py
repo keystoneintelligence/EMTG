@@ -393,7 +393,9 @@ def make_missionoptions_source(OptionsDefinitions, now, path = '.'):
                 else:
                     defaultValue = str(option['defaultValue'])
 
-                file.write('        if (this->' + name + ' != ' + defaultValue + ' || writeAll)\n')
+                # Keep direct-SPICE files reproducible with older builds whose default differs.
+                direct_spice = ' || this->ephemeris_source == 1' if name == 'SPICE_high_fidelity_derivatives' else ''
+                file.write('        if (this->' + name + ' != ' + defaultValue + direct_spice + ' || writeAll)\n')
                 file.write('        {\n')
                 file.write('            optionsFileStream << "#' + option['description'] + '" << std::endl;\n')
                 file.write('            optionsFileStream << "' + name + ' " << this->' + name + scale + ' << std::endl;\n')

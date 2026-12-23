@@ -25,6 +25,7 @@ def test_nasa_export_preserves_options_constraints_and_trial_vector(tmp_path):
     assert 'NLP_feasibility_tolerance' not in text
     assert 'integrator_error_control_mode' not in text
     assert 'integrator_error_control_mode' in report['omitted_inactive_fork_defaults']
+    assert 'SPICE_high_fidelity_derivatives' in report['omitted_inactive_fork_defaults']
     reparsed = MissionOptions(str(destination))
     assert reparsed.NLP_solver_type == 0
     assert reparsed.NLP_feasibility_tolerance == 1e-5
@@ -46,6 +47,24 @@ def test_compatible_solver_must_be_explicit(tmp_path):
         export_nasa_options(tmp_path/'absent', tmp_path/'out')
     with pytest.raises(NASACompatibilityError, match='SNOPT'):
         export_nasa_options(tmp_path/'absent', tmp_path/'out', solver='IPOPT')
+
+
+@pytest.mark.parametrize('ephemeris', [0, 1, 2])
+def test_spice_export_respects_explicit_source_in_either_order(tmp_path, ephemeris):
+    source, destination = tmp_path/'source.emtgopt', tmp_path/'nasa.emtgopt'
+    lines = [f'ephemeris_source {ephemeris}', 'SPICE_high_fidelity_derivatives 1']
+    for order in (lines, lines[::-1]):
+        source.write_text('\n'.join(order) + '\n')
+        if ephemeris == 1:
+            with pytest.raises(NASACompatibilityError, match='unsupported'):
+                export_nasa_options(source, destination, solver='SNOPT')
+            assert not destination.exists()
+        else:
+            export_nasa_options(source, destination, solver='SNOPT')
+            assert 'SPICE_high_fidelity_derivatives' not in destination.read_text()
+    source.write_text('ephemeris_source 1\nSPICE_high_fidelity_derivatives 0\n')
+    export_nasa_options(source, destination, solver='SNOPT')
+    assert 'SPICE_high_fidelity_derivatives' not in destination.read_text()
 
 
 def test_export_with_nasa_parser_when_provided(tmp_path):

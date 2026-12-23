@@ -81,6 +81,21 @@ def test_open_source_default_solver_is_ipopt():
     assert options.NLP_feasibility_tolerance == 1.0e-5
 
 
+def test_spice_derivative_default_and_explicit_override(tmp_path):
+    options = MissionOptions.MissionOptions()
+    assert options.ephemeris_source == 2
+    assert options.SPICE_high_fidelity_derivatives == 1
+    options.ephemeris_source = 1
+    output = tmp_path / 'spice.emtgopt'
+    for mode in (0, 1):
+        options.SPICE_high_fidelity_derivatives = mode
+        options.write_options_file(str(output), writeAll=False)
+        assert f'SPICE_high_fidelity_derivatives {mode}\n' in output.read_text()
+        reparsed = MissionOptions.MissionOptions(str(output))
+        assert reparsed.SPICE_high_fidelity_derivatives == mode
+        assert reparsed.ephemeris_source == 1
+
+
 def test_filament_finder_roundtrips_without_changing_solver(tmp_path):
     options = MissionOptions.MissionOptions()
     options.NLP_solver_mode = 2

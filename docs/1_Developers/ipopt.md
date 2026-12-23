@@ -213,6 +213,26 @@ a manual/nightly dependency and are not committed as a source fix.
 - **Requested solver unavailable:** inspect `bin/solver_capabilities.json` and
   reconfigure with the corresponding `ENABLE_*` option and dependency.
 
+## Direct-SPICE time derivatives
+
+With `ephemeris_source 1`, EMTG uses the geometric J2000 velocity for the
+position rate. The default acceleration estimate differences velocities
+at offsets of -10 and +10 seconds. Where the coverage window precludes a
+centered estimate, EMTG uses a second-order one-sided formula with two
+samples on the available side and shortens the spacing if needed. An explicit
+`SPICE_high_fidelity_derivatives 0` uses one extra sample at 0.125 seconds
+for a cheaper first-order acceleration. Value-only queries need no extra
+samples. Static and spline ephemerides are unchanged.
+
+Run `ctest --preset ipopt-only -R spice_epoch_derivatives -V` after building
+EMTGv9 with Python 3 available at configure time. The test uses the bounded
+Earth-Mars kernel and checks the initial IPOPT Jacobian against independent
+trialX perturbations in launch epoch and flight time. It covers all six
+position and velocity match rows, including launches near the first Earth
+epoch and arrivals near the last Mars epoch. The portable ephemeris test
+also checks exact endpoints, narrow windows, sample counts and derivatives
+of a synthetic trajectory.
+
 ## FilamentFinder regression checks
 
 Build `EMTGv9` and `ipopt_interface_tests`, then run

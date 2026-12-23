@@ -156,8 +156,8 @@ class MissionOptions(object):
         """Universe folder"""
         self.ephemeris_source = 2
         """Choices are 0 - static, 1 - SPICE (default to static if no SPICE file supplied for a body), 2 - SplineEphem"""
-        self.SPICE_high_fidelity_derivatives = 0
-        """Use central differencing for SPICE acceleration derivatives? Disable to use one-sided velocity differencing for lower runtime cost."""
+        self.SPICE_high_fidelity_derivatives = 1
+        """Use centered SPICE acceleration differences by default and second-order one-sided differences at coverage edges. Disable for faster first-order acceleration. Position rates always use SPICE velocity."""
         self.SplineEphem_points_per_period = 360
         """How many sample points should SplineEphem use per orbital period of each body?"""
         self.SplineEphem_non_central_body_sun_points_per_period = 10000
@@ -1249,8 +1249,8 @@ class MissionOptions(object):
                 optionsFile.write("#0: static, 1: SPICE (default to static if no SPICE file supplied for a body), 2: SplineEphem\n")
                 optionsFile.write("ephemeris_source " + str(self.ephemeris_source) + "\n")
     
-            if (self.SPICE_high_fidelity_derivatives != 0 or writeAll):
-                optionsFile.write("#Use central differencing for SPICE acceleration derivatives? Disable to use one-sided velocity differencing for lower runtime cost.\n")
+            if (self.SPICE_high_fidelity_derivatives != 1 or self.ephemeris_source == 1 or writeAll):
+                optionsFile.write("#Use centered SPICE acceleration differences by default and second-order one-sided differences at coverage edges. Disable for faster first-order acceleration. Position rates always use SPICE velocity.\n")
                 optionsFile.write("SPICE_high_fidelity_derivatives " + str(int(self.SPICE_high_fidelity_derivatives)) + "\n")
 
             if (self.SplineEphem_points_per_period != 360 or writeAll):
