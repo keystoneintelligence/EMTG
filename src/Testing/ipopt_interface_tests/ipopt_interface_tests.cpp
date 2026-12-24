@@ -3,6 +3,7 @@
 // without mission-model or SPICE noise.
 
 #include "IPOPT_interface.h"
+#include "ScalatronPJRN.h"
 #include "NLPInterfaceFactory.h"
 #include "MinimizeTimeObjective.h"
 #include "monotonic_basin_hopping.h"
@@ -513,6 +514,179 @@ namespace
             "seed recovery mixed full and reduced rows");
     }
 
+    void test_scalatron_rows()
+    {
+        using Scalatron::ScalatronPJRN;
+        ScalatronPJRN::RowNorms rows(4);
+        rows.include(1, -5.);
+        rows.include(1, 3.);
+        rows.include(2, 1.e-40);
+        rows.include(3, -1.e40);
+        require(rows.divisor(0) == 1. && rows.divisor(1) == 5., "empty or signed PJRN row");
+        require(rows.divisor(2) == 1.e-8 && rows.divisor(3) == 1.e8, "unbounded PJRN scale");
+        require_throws([&] { rows.include(0, std::numeric_limits<double>::infinity()); }, "Non-finite");
+
+        struct Probe : ScalatronPJRN
+        {
+            void check()
+            {
+                require(ObjectiveIndex == 1 && EqualityConstraintIndices == std::vector<size_t>{0}
+                    && InequalityConstraintIndices == std::vector<size_t>{2}, "classification accumulated or included objective");
+                require(Kx == std::vector<double>({0.25, 1.}) && bx == std::vector<double>({-0.5, -3.}),
+                    "standalone bound or fixed-column scaling");
+                require(Kf == std::vector<double>({4., 12., 1.}), "duplicate derivatives or empty row");
+            }
+        } scaling;
+        for (int pass = 0; pass != 2; ++pass)
+        {
+            scaling.initialize({3., 3.}, {2., 3.}, {6., 3.}, {0., 0., 0.},
+                {0., -1., 0.}, {0., 1., 2.}, {0, 0, 1}, {0, 0, 0}, {4., -3., -3.}, 1);
+            scaling.compute_scale_factors();
+            scaling.check();
+        }
+        require_throws([&] {
+            scaling.initialize({3.}, {2.}, {6.}, {0.}, {0.}, {1.}, {1}, {0}, {1.}, 0);
+        }, "index outside");
+    }
+
+    void test_scaling_methods()
+    {
+        using namespace EMTG::Solvers;
+        for (int method : {0, 1, 2})
+        {
+            AnalyticProblem problem;
+            auto options = default_options();
+            options.set_IPOPT_scaling_method(method);
+            IPOPT_interface solver(&problem, options);
+            // Reuse the solver just like MBH. The new seed halves the
+            // objective row norm. x and y have different variable scales.
+            for (double x : {11., 12.})
+            {
+                solver.setX0_unscaled({x, 2.});
+                solver.run_NLP(false);
+                require(solver.getLastSolveWasAcceptable(), "scaling broke constrained solve");
+                require_close(solver.getF()[0], 0.5, 2.e-5, "objective in original units");
+                require_close(solver.getF()[1], 14., 1.e-7, "constraint in original units");
+                require_close(solver.getX_unscaled()[0], 12.5, 2.e-5, "physical solution");
+                const auto& factors = solver.get_scalatron_multipliers();
+                if (method == 1)
+                {
+                    require(factors.size() == 2, "wrong PJRN dimensions");
+                    require_close(factors[0], 1. / (4. * (13. - x)), 0., "stale or unassembled objective");
+                    require_close(factors[1], 0.25, 0., "unassembled constraint");
+                }
+                else
+                    require(factors.empty(), "unexpected PJRN activation");
+            }
+            require(!problem.redundantEvaluationCount, "repeated derivatives at the same point");
+        }
+
+        auto options = default_options();
+        options.set_IPOPT_scaling_method(1);
+        AnalyticProblem unconstrained(false);
+        IPOPT_interface empty(&unconstrained, options);
+        empty.setX0_unscaled({3.});
+        empty.run_NLP(false);
+        require(empty.get_scalatron_multipliers() == std::vector<double>{1.}, "zero objective gradient");
+
+        options.set_SolverMode(EMTG::NLPMode::FeasiblePoint);
+        AnalyticProblem feasible;
+        IPOPT_interface constant(&feasible, options);
+        constant.setX0_unscaled({11., 2.});
+        constant.run_NLP(false);
+        require(constant.get_scalatron_multipliers() == std::vector<double>({1., 0.25}),
+            "FeasiblePoint must ignore mission objective derivatives");
+
+        options = filament_options();
+        options.set_IPOPT_scaling_method(1);
+        FilamentProblem mixed;
+        IPOPT_interface filament(&mixed, options);
+        filament.setX0_unscaled({12.2, 1.8});
+        filament.run_NLP(false);
+        require(filament.getLastSolveWasAcceptable() && filament.getMissionF().size() == 5,
+            "PJRN broke full mission feasibility");
+        const auto& reduced = filament.get_scalatron_multipliers();
+        require(reduced.size() == 2 && reduced[0] == 1., "scaled the filament penalty twice");
+        require_close(reduced[1], 1. / 14.4, 1.e-13, "wrong retained inequality");
+
+        // Full rows include a purely linear inequality and a linear
+        // contribution to the objective, in addition to repeated G entries.
+        options = default_options();
+        options.set_IPOPT_scaling_method(1);
+        options.set_iteration_limit(0);
+        IPOPT_interface full(&mixed, options);
+        full.setX0_unscaled({12., 3.});
+        full.run_NLP(false);
+        const auto& factors = full.get_scalatron_multipliers();
+        require(factors.size() == 5, "wrong full scaling dimension");
+        require_close(factors[0], 1. / 12., 1.e-14, "objective A plus G");
+        require_close(factors[2], 0.25, 0., "linear constraint");
+        mixed.options.NLP_solver_type = 0;
+        require_throws([&] { CreateNLPInterface(&mixed, options); }, "requires NLP_solver_type 2");
+        options.set_IPOPT_scaling_method(3);
+        require_throws([&] { IPOPT_interface invalid(&mixed, options); }, "IPOPT_scaling_method");
+    }
+
+    void test_no_direct_preflight()
+    {
+        struct DirectProblem : AnalyticProblem
+        {
+            bool firstRequestedDerivatives = false;
+            void evaluate(const std::vector<doubleType>& x, std::vector<doubleType>& f,
+                std::vector<double>& g, const bool& derivatives) override
+            {
+                if (!evaluationCount)
+                    firstRequestedDerivatives = derivatives;
+                AnalyticProblem::evaluate(x, f, g, derivatives);
+            }
+        };
+        for (int method : {0, 1, 2})
+        {
+            DirectProblem problem;
+            problem.options.run_inner_loop = EMTG::InnerLoopSolverType::NLP;
+            problem.options.enable_Scalatron = true;
+            problem.options.IPOPT_scaling_method = method;
+            problem.options.enable_NLP_chaperone = false;
+            require(problem.optimize(), "failed direct solve");
+            require(problem.firstRequestedDerivatives == (method == 1),
+                "unexpected preliminary derivative evaluation");
+        }
+    }
+
+    void test_scalatron_bad_seed()
+    {
+        struct BadGradient : AnalyticProblem
+        {
+            bool fail = false;
+            bool incomplete = false;
+            void evaluate(const std::vector<doubleType>& x, std::vector<doubleType>& f,
+                std::vector<double>& g, const bool& derivatives) override
+            {
+                if (incomplete)
+                    return;
+                AnalyticProblem::evaluate(x, f, g, derivatives);
+                if (derivatives && fail)
+                    g[0] = std::numeric_limits<double>::quiet_NaN();
+            }
+        } problem;
+        auto options = default_options();
+        options.set_IPOPT_scaling_method(1);
+        EMTG::Solvers::IPOPT_interface solver(&problem, options);
+        solver.setX0_unscaled({11., 2.});
+        solver.run_NLP(false);
+        problem.fail = true;
+        solver.setX0_unscaled({12., 2.});
+        require_throws([&] { solver.run_NLP(false); }, "NaN or infinity");
+        require(!solver.getLastSolveWasAcceptable() && solver.get_scalatron_multipliers().empty(),
+            "failed seed reused scaling or solver status");
+        problem.fail = false;
+        problem.incomplete = true;
+        require_throws([&] { solver.run_NLP(false); }, "NaN or infinity");
+        problem.incomplete = false;
+        solver.run_NLP(false);
+        require(solver.getLastSolveWasAcceptable(), "failed seed poisoned the next solve");
+    }
+
     void test_scaled_constrained_solve_and_cache()
     {
         AnalyticProblem problem;
@@ -867,6 +1041,14 @@ int main(int argc, char* argv[])
 {
     try
     {
+        if (argc == 2 && std::string(argv[1]) == "--scaling")
+        {
+            test_scalatron_rows();
+            test_scaling_methods();
+            test_scalatron_bad_seed();
+            test_no_direct_preflight();
+            return 0;
+        }
         if (argc == 2 && std::string(argv[1]) == "--filament")
         {
             test_filament_derivatives();

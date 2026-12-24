@@ -1,6 +1,7 @@
 from pathlib import Path
 
 import MissionOptions
+import pytest
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -79,6 +80,29 @@ def test_open_source_default_solver_is_ipopt():
     assert options.NLP_solver_type == 2
     assert options.NLP_solver_mode == 1
     assert options.NLP_feasibility_tolerance == 1.0e-5
+
+
+def test_scaling_is_opt_in_even_for_legacy_files(tmp_path):
+    path = tmp_path / 'scaling.emtgopt'
+    for legacy in (0, 1):
+        path.write_text(f'enable_Scalatron {legacy}\n')
+        options = MissionOptions.MissionOptions(str(path))
+        assert options.IPOPT_scaling_method == 0
+        for mode in (0, 1, 2):
+            options.IPOPT_scaling_method = mode
+            options.write_options_file(str(path), writeAll=False)
+            assert any(line.startswith('IPOPT_scaling_method ') for line in path.read_text().splitlines()) == bool(mode)
+            reparsed = MissionOptions.MissionOptions(str(path))
+            assert reparsed.IPOPT_scaling_method == mode
+            assert reparsed.enable_Scalatron == legacy
+
+
+@pytest.mark.parametrize('invalid', ('-1', '3', '1.5'))
+def test_invalid_scaling_setting(tmp_path, invalid):
+    path = tmp_path / 'invalid.emtgopt'
+    path.write_text(f'IPOPT_scaling_method {invalid}\n')
+    with pytest.raises(ValueError):
+        MissionOptions.MissionOptions(str(path))
 
 
 def test_spice_derivative_default_and_explicit_override(tmp_path):

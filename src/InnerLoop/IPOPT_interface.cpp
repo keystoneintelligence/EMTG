@@ -9,6 +9,7 @@
 #include "IPOPT_interface.h"
 
 #include "EMTG_math.h"
+#include "ScalatronPJRN.h"
 
 #include <algorithm>
 #include <cmath>
@@ -29,6 +30,17 @@ namespace EMTG
             char* mutable_string(const char* text)
             {
                 return const_cast<char*>(text);
+            }
+
+            const char* scaling_method(int method)
+            {
+                switch (method)
+                {
+                case 0: return "none";
+                case 1: return "user-scaling";
+                case 2: return "gradient-based";
+                default: throw std::invalid_argument("Unknown IPOPT_scaling_method.");
+                }
             }
         }//end anonymous namespace
 
@@ -252,7 +264,8 @@ namespace EMTG
                     throw std::overflow_error("The requested IPOPT iteration limit exceeds Ipopt's configured index width.");
 
                 requireOption(AddIpoptStrOption(this->myIPOPT, mutable_string("hessian_approximation"), mutable_string("limited-memory")), "hessian_approximation");
-                requireOption(AddIpoptStrOption(this->myIPOPT, mutable_string("nlp_scaling_method"), mutable_string("none")), "nlp_scaling_method");
+                requireOption(AddIpoptStrOption(this->myIPOPT, mutable_string("nlp_scaling_method"),
+                    mutable_string(scaling_method(myOptions.get_IPOPT_scaling_method()))), "nlp_scaling_method");
                 requireOption(AddIpoptIntOption(this->myIPOPT, mutable_string("max_iter"), static_cast<ipindex>(this->myOptions.get_iteration_limit())), "max_iter");
                 double tol = myOptions.get_optimality_tolerance();
                 if (myOptions.get_SolverMode() == NLPMode::FilamentFinder)
@@ -301,6 +314,52 @@ namespace EMTG
             }
         }
 
+        void IPOPT_interface::assemble_objective_gradient(ipnumber* gradient) const
+        {
+            for (size_t k = 0; k < nA; ++k)
+                if (iAfun[k] == 0)
+                    gradient[jAvar[k]] += A[k];
+            for (size_t k = 0; k < nG; ++k)
+                if (iGfun[k] == 0)
+                    gradient[jGvar[k]] += G[k];
+        }
+
+        double IPOPT_interface::jacobian_value(const JacobianEntry& entry) const
+        {
+            double value = 0.0;
+            for (const size_t index : entry.linearSourceIndices)
+                value += A[index];
+            for (const size_t index : entry.nonlinearSourceIndices)
+                value += G[index];
+            return value;
+        }
+
+        void IPOPT_interface::apply_scalatron()
+        {
+            // A and G are already in EMTG solver coordinates. Use the same
+            // assembled entries as the callbacks so overlapping sources add
+            // before taking magnitudes. Never scale the X columns twice.
+            Scalatron::ScalatronPJRN::RowNorms norms(nF);
+            if (myOptions.get_SolverMode() == NLPMode::Optimize)
+            {
+                std::fill(ipopt_objective_gradient.begin(), ipopt_objective_gradient.end(), 0.0);
+                assemble_objective_gradient(ipopt_objective_gradient.data());
+                for (double value : ipopt_objective_gradient)
+                    norms.include(0, value);
+            }
+            // FeasiblePoint has a constant objective. FilamentFinder already
+            // scales the penalty via obj_scaling_factor and has reduced rows.
+            for (size_t k = 0; k < jacobianEntries.size(); ++k)
+                norms.include(1 + jacobian_iRow[k], jacobian_value(jacobianEntries[k]));
+
+            scalatronMultipliers.resize(nF);
+            for (size_t row = 0; row < nF; ++row)
+                scalatronMultipliers[row] = 1.0 / norms.divisor(row);
+            if (!SetIpoptProblemScaling(myIPOPT, scalatronMultipliers[0], nullptr,
+                nF > 1 ? scalatronMultipliers.data() + 1 : nullptr))
+                throw FatalNLPError("IPOPT rejected Scalatron scaling factors.");
+        }
+
         void IPOPT_interface::run_NLP(const bool& X0_is_scaled)
         {
             this->reset_solver_state("IPOPT");
@@ -320,9 +379,29 @@ namespace EMTG
 
             this->X_scaled = this->X0_scaled;
             this->X_unscaled = this->X0_unscaled;
-            this->evaluate_current_point(false);
-            if (!this->current_functions_are_finite(false))
-                throw std::runtime_error("IPOPT initial objective or constraint vector contains NaN or infinity.");
+            const int method = myOptions.get_IPOPT_scaling_method();
+            const bool useScalatron = method == 1;
+            scalatronMultipliers.clear();
+            // Each MBH slide has a new seed. Refresh PJRN once per solve and
+            // leave its derivatives in the normal exact-point callback cache.
+            if (useScalatron)
+            {
+                // An incomplete seed must never inherit a row from a previous
+                // solve. The mission fills the full buffers in FilamentFinder.
+                const double missing = std::numeric_limits<double>::quiet_NaN();
+                auto& seedF = missionF.empty() ? F : missionF;
+                auto& seedG = missionF.empty() ? G : missionG;
+                std::fill(seedF.begin(), seedF.end(), missing);
+                std::fill(seedG.begin(), seedG.end(), missing);
+            }
+            this->evaluate_current_point(useScalatron);
+            if (!this->current_functions_are_finite(useScalatron))
+                throw std::runtime_error("IPOPT initial function or derivative vector contains NaN or infinity, or has invalid dimensions.");
+            if (useScalatron)
+                apply_scalatron();
+            if (!myOptions.get_quiet_NLP())
+                std::cout << "IPOPT scaling method: " << scaling_method(method)
+                          << (useScalatron ? " (Scalatron PJRN)" : "") << std::endl;
 
             for (size_t Xindex = 0; Xindex < this->nX; ++Xindex)
             {
@@ -726,21 +805,7 @@ namespace EMTG
                     return false;
                 }
 
-                for (size_t Aindex = 0; Aindex < self->nA; ++Aindex)
-                {
-                    if (self->iAfun[Aindex] == 0)
-                    {
-                        grad_f[self->jAvar[Aindex]] += self->A[Aindex];
-                    }
-                }
-
-                for (size_t Gindex = 0; Gindex < self->nG; ++Gindex)
-                {
-                    if (self->iGfun[Gindex] == 0)
-                    {
-                        grad_f[self->jGvar[Gindex]] += self->G[Gindex];
-                    }
-                }
+                self->assemble_objective_gradient(grad_f);
 
                 for (size_t Xindex = 0; Xindex < self->nX; ++Xindex)
                 {
@@ -863,12 +928,7 @@ namespace EMTG
 
                 for (size_t entryIndex = 0; entryIndex < self->jacobianEntries.size(); ++entryIndex)
                 {
-                    const JacobianEntry& entry = self->jacobianEntries[entryIndex];
-                    ipnumber value = 0.0;
-                    for (const size_t Aindex : entry.linearSourceIndices)
-                        value += self->A[Aindex];
-                    for (const size_t Gindex : entry.nonlinearSourceIndices)
-                        value += self->G[Gindex];
+                    const double value = self->jacobian_value(self->jacobianEntries[entryIndex]);
                     if (!std::isfinite(value))
                     {
                         self->report_callback_failure("Jacobian callback", "assembled Jacobian entry is NaN or infinity");

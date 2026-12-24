@@ -21,9 +21,11 @@ scripts/*
 !scripts/audit-linux-dependencies.sh
 !scripts/audit-windows-dependencies.ps1
 !scripts/audit-release-paths.py
+!scripts/benchmark_ipopt_scaling.py
 !scripts/build_test_ephemeris.py
 !scripts/prepare_test_ephemeris.py
 !scripts/check_filament_finder.py
+!scripts/check_ipopt_scaling.py
 !scripts/check_spice_derivatives.py
 !scripts/verify_test_ephemeris.py
 !scripts/render-winget.ps1

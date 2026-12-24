@@ -102,6 +102,50 @@ current executable. The legacy `snopt_*` option names remain accepted for file
 compatibility, but feasibility tolerance, optimality tolerance, major iteration
 limit, and maximum run time are applied to either backend.
 
+## Optional scaling
+
+Select **IPOPT scaling** in PyEMTG's solver panel or set `IPOPT_scaling_method`
+in the mission options. This setting is independent of `NLP_solver_mode`.
+
+| Value | Scaling used for a local solve |
+| --- | --- |
+| `0` (default) | Keep EMTG variable and mission scaling. Set IPOPT's `nlp_scaling_method` to `none`. |
+| `1` | Add experimental Scalatron PJRN row scaling through IPOPT's `user-scaling` interface. |
+| `2` | Add IPOPT's native `gradient-based` scaling with its usual thresholds. |
+
+Old files often contain `enable_Scalatron 1`. Earlier builds prepared its
+inputs but never applied factors. Both values of that legacy flag still
+round-trip and leave the choice above unchanged. Nonzero methods require
+`NLP_solver_type 2`. The NASA exporter omits the default and rejects either
+opt-in mode. For comparisons, run in a fresh directory free of `ipopt.opt`.
+
+### How Scalatron works
+
+At the start of each solve, including each MBH slide, EMTG evaluates the
+physical seed with derivatives and caches the result. The PJRN implementation
+uses the same objective gradient and sparse Jacobian as the solver callbacks.
+It first sums linear and nonlinear contributions at each row and column,
+then takes the largest absolute derivative in each row. The derivatives
+already account for EMTG's decision-variable scale factors.
+
+For row maximum `m`, the multiplier sent to IPOPT is
+`1 / clamp(m, 1e-8, 1e8)`. Empty and zero rows use 1. The limits bound
+amplification and attenuation on ill-conditioned seeds. Invalid values
+abort that solve before IPOPT can use them. Factors stay fixed during the
+solve. The standalone Scalatron API takes physical derivatives, performs
+bound scaling and returns row **divisors** through `get_Kf()`.
+
+Feasible point mode has a constant objective. FilamentFinder keeps its
+existing penalty scaling and only applies PJRN to retained hard constraints.
+The original mission values remain available for feasibility checks, goals,
+incumbent comparisons and reporting. MBH validates start values before
+launching a solver, so a rejected start never needs derivative work.
+
+Scaling can change the solution reached and the meaning of a solver's
+optimality tolerance. Compare independently checked feasibility and mission
+objectives alongside iteration counts. See the [benchmark results and
+reproduction instructions](../benchmarks/ipopt_scaling.md).
+
 ## Solver semantics and limitations
 
 - `NLP_solver_mode` selects Feasible point (0), Optimize (1, default) or
@@ -113,8 +157,8 @@ limit, and maximum run time are applied to either backend.
   constraints. The derivative of each squared term is twice the residual
   times the scaled row derivative. Linear and nonlinear contributions are
   summed once per solver entry, including duplicates.
-- EMTG scales decision variables before calling IPOPT and turns off automatic
-  NLP scaling. In FilamentFinder, IPOPT scales the penalty by the reciprocal
+- EMTG scales decision variables before calling IPOPT. By default, additional
+  NLP scaling is off. In FilamentFinder, IPOPT scales the penalty by the reciprocal
   of the feasibility tolerance so a residual near tolerance still matters
   relative to the barrier. It starts close to supplied bounds and uses the
   tighter of the two NLP tolerances for optimality. To prevent a zero-length

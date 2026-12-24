@@ -16,6 +16,8 @@ if(WIN32)
 endif()
 
 if(BUILD_TESTING)
+    add_test(NAME EMTG.ipopt_scaling COMMAND ipopt_interface_tests --scaling)
+    set_tests_properties(EMTG.ipopt_scaling PROPERTIES LABELS "ipopt;solver;scaling;regression")
     add_test(NAME EMTG.mbh_evaluation_failures COMMAND ipopt_interface_tests --mbh-failures)
     set_tests_properties(EMTG.mbh_evaluation_failures PROPERTIES LABELS "ipopt;solver;mbh;regression")
     add_test(NAME EMTG.ipopt_filament_finder COMMAND ipopt_interface_tests --filament)

@@ -35,7 +35,6 @@
 #include "boost/date_time.hpp"
 #include "boost/date_time/local_time/local_date_time.hpp"
 
-#include "ScalatronFactory.h"
 
 
 namespace EMTG
@@ -47,16 +46,9 @@ namespace EMTG
         number_of_solutions(0),
         best_cost(1.0e+100)
     {
-		if (this->options.enable_Scalatron)
-			this->myScalatron = Scalatron::Create_Scalatron(Scalatron::ScalatronType::PJRN);
     }
 
-
-	problem::~problem()
-	{
-		if (this->options.enable_Scalatron)
-			delete this->myScalatron;
-	}
+    problem::~problem() = default;
 
     //evaluate stub
     void problem::evaluate(const std::vector<doubleType>& X)
@@ -202,7 +194,7 @@ namespace EMTG
                     options.outputfile = options.working_directory + "//FAILURE_" + options.mission_name + ".emtg";
                 }
 
-                if (!solver.evaluate_point(this->Xopt, false))
+                if (!solver.evaluate_point(this->Xopt))
                 {
                     this->number_of_solutions = 0;
                     return false;
@@ -270,32 +262,7 @@ namespace EMTG
                 std::unique_ptr<Solvers::NLP_interface> myNLP = Solvers::CreateNLPInterface(this, myNLPoptions);
 
                 myNLP->setX0_unscaled(this->options.current_trialX);
-                
-				try
-				{
-					this->evaluate(this->options.current_trialX, this->F, this->G, true);
-				}
-                catch (std::exception &error)
-                {
-                    std::cout << error.what() << std::endl;
-					std::cout << "Failure to evaluate initial guess for " << this->options.mission_name << std::endl;
-				}
-
-				if (this->options.enable_Scalatron)
-				{
-					this->myScalatron->initialize(this->options.current_trialX,
-						this->Xlowerbounds,
-						this->Xupperbounds,
-						this->F,
-						this->Flowerbounds,
-						this->Fupperbounds,
-						this->iGfun,
-						this->jGvar,
-						this->G,
-						0);
-				}
-
-				myNLP->setJGlobalIncumbent(EMTG::math::LARGE);
+                myNLP->setJGlobalIncumbent(EMTG::math::LARGE);
                 myNLP->run_NLP(false);
 
                 this->Xopt = myNLP->getX_unscaled();

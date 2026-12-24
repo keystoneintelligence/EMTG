@@ -50,7 +50,7 @@ namespace EMTG
                 NLP_interface* myNLP);
             void reset_point();
             void seed(std::vector<double>& seed_vector);
-            bool evaluate_point(const std::vector<double>& point, bool needG);
+            bool evaluate_point(const std::vector<double>& point);
             bool slide();
             int run();
 
