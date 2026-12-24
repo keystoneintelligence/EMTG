@@ -420,7 +420,8 @@ namespace EMTG { namespace Solvers {
                 double feasibility, normalized_feasibility, distance_from_equality_filament, decision_variable_infeasibility;
                 size_t worst_decision_variable;
 
-                this->myProblem->check_feasibility(this->X_incumbent,
+                // MBH perturbs a scaled incumbent, but check_feasibility expects physical bounds.
+                this->myProblem->check_feasibility(this->X_after_hop_unscaled,
                     this->myProblem->F,
                     worst_decision_variable,
                     worst_constraint,

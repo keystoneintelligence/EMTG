@@ -5,6 +5,7 @@
 #include "IPOPT_interface.h"
 #include "NLPInterfaceFactory.h"
 #include "MinimizeTimeObjective.h"
+#include "monotonic_basin_hopping.h"
 
 #include <cmath>
 #include <iostream>
@@ -762,6 +763,56 @@ namespace
         }
     }
 
+    void test_mbh_skip_first_seed_bounds()
+    {
+        using namespace EMTG::Solvers;
+        struct SeedProblem : AnalyticProblem
+        {
+            double firstHopTime = std::numeric_limits<double>::quiet_NaN();
+
+            void evaluate(const std::vector<doubleType>& X, std::vector<doubleType>& F,
+                std::vector<double>& G, const bool& needG) override
+            {
+                if (evaluationCount == 1) // The seed was evaluated first.
+                    firstHopTime = X[1] _GETVALUE;
+                AnalyticProblem::evaluate(X, F, G, needG);
+            }
+        };
+
+        // The seed (12, 2) satisfies x + y = 14. Scaled x = 6 would give
+        // the opposite decision for both sets of physical bounds.
+        for (bool feasible : { true, false })
+        {
+            SeedProblem problem;
+            problem.options.seed_MBH = true;
+            problem.options.skip_first_nlp_run = true;
+            problem.options.quiet_basinhopping = true;
+            problem.options.MBH_RNG_seed = 17;
+            problem.options.MBH_max_trials = 2;
+            problem.options.MBH_hop_distribution = 0;
+            problem.options.MBH_max_step_size = 1.0e-10;
+            problem.options.MBH_time_hop_probability = 1.0;
+            problem.options.checkFeasibilityTolInMBHToSkipNLP = true;
+            problem.options.feasibilityTolInMBHToSkipNLP = 0.01;
+            problem.Xdescriptions[1] = "flight time";
+            problem.synodic_periods = { 0.5 };
+            if (!feasible)
+            {
+                problem.Xlowerbounds[0] = 5.0;
+                problem.Xupperbounds[0] = 9.0;
+            }
+            auto seed = problem.construct_initial_guess();
+            IPOPT_interface solver(&problem, default_options());
+            MBH mbh(&problem, &solver);
+            mbh.seed(seed);
+            mbh.run();
+
+            // Only an infeasible seed triggers the additional synodic time hop.
+            require_close(std::fabs(problem.firstHopTime - seed[1]), feasible ? 0.0 : 0.5,
+                1.0e-9, "MBH skip-first time hop disagreed with physical seed bounds");
+        }
+    }
+
     void test_invalid_options()
     {
         using namespace EMTG::Solvers;
@@ -840,6 +891,7 @@ int main(int argc, char* argv[])
         test_chaperone_preserves_physical_seed_precision();
         test_iteration_limit_status();
         test_objective_goal();
+        test_mbh_skip_first_seed_bounds();
         test_failed_final_evaluation();
         test_invalid_inputs_and_nan_failure();
         std::cout << "IPOPT interface tests passed" << std::endl;
