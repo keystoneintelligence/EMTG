@@ -861,6 +861,8 @@ namespace
     }
 }
 
+void test_mbh_evaluation_failures();
+
 int main(int argc, char* argv[])
 {
     try
@@ -870,6 +872,11 @@ int main(int argc, char* argv[])
             test_filament_derivatives();
             test_filament_validation();
             test_filament_solves();
+            return 0;
+        }
+        if (argc == 2 && std::string(argv[1]) == "--mbh-failures")
+        {
+            test_mbh_evaluation_failures();
             return 0;
         }
         if (argc == 2 && std::string(argv[1]) == "--invalid-options")

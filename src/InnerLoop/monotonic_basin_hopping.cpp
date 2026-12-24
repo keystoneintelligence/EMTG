@@ -24,6 +24,8 @@
 #include <sstream>
 #include <ctime>
 #include <algorithm>
+#include <cmath>
+#include <limits>
 #include <math.h>
 #include <iomanip> // std::setprecision
 
@@ -123,9 +125,6 @@ namespace EMTG { namespace Solvers {
 
         this->Jincumbent = EMTG::math::LARGE;
 
-        if (this->number_of_resets == 1)
-            this->X_most_feasible = this->X_after_hop;
-
 		for (size_t Xindex = 0; Xindex < this->myProblem->total_number_of_NLP_parameters; ++Xindex)
 			this->X_after_hop_unscaled[Xindex] = this->X_after_hop[Xindex] * this->myProblem->X_scale_factors[Xindex];
     }
@@ -155,18 +154,6 @@ namespace EMTG { namespace Solvers {
         for (size_t Xindex = 0; Xindex < this->myProblem->total_number_of_NLP_parameters; ++Xindex)
             this->X_after_hop_unscaled[Xindex] = this->X_after_hop[Xindex] * this->myProblem->X_scale_factors[Xindex];
 
-        try
-        {
-            this->myProblem->evaluate(this->X_after_hop_unscaled, this->myProblem->F, this->myProblem->G, true);
-        }
-        catch (std::exception &error)
-        {
-            if (!myProblem->options.quiet_basinhopping)
-            {
-                std::cout << "EMTG::Invalid initial point or failure in objective function while evaluating initial point." << std::endl;
-                std::cout << error.what() << std::endl;
-            }
-        }
         this->Jincumbent = EMTG::math::LARGE;
     }
 
@@ -286,8 +273,46 @@ namespace EMTG { namespace Solvers {
         }
     }
 
+    // A thrown evaluation can leave F and G partially overwritten. Mark the
+    // requested rows missing so an incomplete evaluation cannot reuse old data.
+    bool MBH::evaluate_point(const std::vector<double>& point, bool needG)
+    {
+        const auto finite = [](double x) { return std::isfinite(x); };
+        try
+        {
+            if (point.size() != myProblem->total_number_of_NLP_parameters
+                || !std::all_of(point.begin(), point.end(), finite))
+                throw std::runtime_error("Invalid MBH decision vector.");
+
+            const auto missing = std::numeric_limits<double>::quiet_NaN();
+            auto& F = myProblem->F;
+            auto& G = myProblem->G;
+            F.assign(myProblem->total_number_of_constraints, missing);
+            if (needG)
+                G.assign(myProblem->iGfun.size(), missing);
+            myProblem->evaluate(point, F, G, needG);
+
+            if (F.empty() || F.size() != myProblem->total_number_of_constraints
+                || !std::all_of(F.begin(), F.end(), finite))
+                throw std::runtime_error("Invalid MBH objective or constraints.");
+            if (needG && (G.size() != myProblem->iGfun.size() || !std::all_of(G.begin(), G.end(), finite)))
+                throw std::runtime_error("Invalid MBH derivatives.");
+            return true;
+        }
+        catch (const FatalNLPError&)
+        {
+            throw;
+        }
+        catch (const std::exception& error)
+        {
+            if (!myProblem->options.quiet_basinhopping)
+                std::cout << "MBH rejected an evaluation: " << error.what() << std::endl;
+            return false;
+        }
+    }
+
     //function to perform a "slide" operation, i.e. run the configured NLP backend
-    void MBH::slide()
+    bool MBH::slide()
     {
         //Step 1: set the current state equal to the initial guess
         for (size_t Xindex = 0; Xindex < this->myProblem->total_number_of_NLP_parameters; ++Xindex)
@@ -331,12 +356,6 @@ namespace EMTG { namespace Solvers {
 					0);
 			}
             this->myNLP->run_NLP(false);
-
-            this->X_after_slide_unscaled = this->myNLP->getX_unscaled();
-            for (size_t Xindex = 0; Xindex < this->myProblem->total_number_of_NLP_parameters; ++Xindex)
-            {
-                this->X_after_slide[Xindex] = this->X_after_slide_unscaled[Xindex] / this->myProblem->X_scale_factors[Xindex];
-            }
         }
         catch (const FatalNLPError&)
         {
@@ -346,12 +365,6 @@ namespace EMTG { namespace Solvers {
         catch (std::exception &error)
         {
             std::cout << error.what() << std::endl;
-            this->X_after_slide_unscaled = this->myNLP->getX_unscaled();
-            for (size_t Xindex = 0; Xindex < this->myProblem->total_number_of_NLP_parameters; ++Xindex)
-            {
-                this->X_after_slide[Xindex] = this->X_after_slide_unscaled[Xindex] / this->myProblem->X_scale_factors[Xindex];
-            }
-
             const std::string solverName = this->myNLP->getSolverName();
             std::cout << solverName << " has crashed on mission " << myProblem->options.description << ". Creating dumpfile." << std::endl;
             std::stringstream dumpstream;
@@ -369,35 +382,24 @@ namespace EMTG { namespace Solvers {
             dumpfile << solverName << " crashed, caught by MBH try-catch block, on mission " << myProblem->options.mission_name << "_" << myProblem->options.description << std::endl;
             dumpfile << "After " << this->number_of_solutions << std::endl;
             dumpfile.precision(20);
-            dumpfile << "decision vector follows" << std::endl;
-            dumpfile << std::endl;
-            dumpfile << this->X_after_slide_unscaled[0];
-            for (size_t k = 1; k < myProblem->total_number_of_NLP_parameters; ++k)
-                dumpfile << " " << this->X_after_slide_unscaled[k];
-            dumpfile << std::endl;
+            // The solver may still hold a previous hop or no point at all.
             dumpfile << "Initial guess was:" << std::endl;
             dumpfile << this->X_after_hop_unscaled[0];
             for (size_t k = 1; k < myProblem->total_number_of_NLP_parameters; ++k)
                 dumpfile << " " << this->X_after_hop_unscaled[k];
             dumpfile << std::endl;
+            return false;
         }
 
-        //Step 4: set the myProblem state to where the solver left off
-        try
-        {
-            myProblem->evaluate(this->X_after_slide_unscaled, myProblem->F, myProblem->G, false);
-        }
-        catch (std::exception &error)
-        {
-            if (!myProblem->options.quiet_basinhopping) 
-            {
-                std::cout << error.what() << std::endl;
-                std::cout << "EMTG::Invalid initial point or failure in objective function while evaluating final point. MBH" << std::endl;
-            }
-        }
+        this->X_after_slide_unscaled = this->myNLP->getX_unscaled();
+        if (!evaluate_point(this->X_after_slide_unscaled, false))
+            return false;
+
+        for (size_t k = 0; k < this->X_after_slide.size(); ++k)
+            this->X_after_slide[k] = this->X_after_slide_unscaled[k] / myProblem->X_scale_factors[k];
+        return true;
     }
 
-    
     //function to run MBH
     int MBH::run()
     {
@@ -405,8 +407,12 @@ namespace EMTG { namespace Solvers {
         bool seeded_step = false;
         double best_feasibility = math::LARGE;
 
-        //If we have seeded MBH, start from that seed. Otherwise we will need to generate a new random point.
-        if (myProblem->options.seed_MBH)
+        this->X_most_feasible.clear();
+
+        // Only a skipped seed needs values here. Other seeds are evaluated
+        // inside the attempt loop along with all other starting points.
+        if (myProblem->options.seed_MBH
+            && (!myProblem->options.skip_first_nlp_run || evaluate_point(X_after_hop_unscaled, false)))
         {
             seeded_step = true;
             new_point = false;
@@ -435,12 +441,21 @@ namespace EMTG { namespace Solvers {
             }
         }
 
+        this->number_of_improvements = 0;
         this->number_of_solutions = 0;
         this->number_of_resets = 0;
         this->number_of_attempts = 1;
 		this->myProblem->numberOfSolutionAttempts = 0; // NH: keeping this separately from number_of_attempts, which starts at 1 instead of 0 for some reason
 		this->myProblem->timeToCompletionOfBestSolutionAttempt = -1.0; // start at -1; gets updated if we find a solution
-		bool continue_flag = true;
+        // A failed seed has no incumbent to perturb. Later failures may
+        // retry around the incumbent until the configured reset threshold.
+        const auto reject_attempt = [&](size_t reset_after)
+        {
+            ++number_of_failures_since_last_improvement;
+            if (seeded_step || number_of_failures_since_last_improvement >= reset_after)
+                new_point = true;
+            seeded_step = false;
+        };
 		this->myProblem->firstOptimizationFeasible = false; // assume failure to start, then override if we are proven wrong
 		this->myProblem->firstOptimizationCost = EMTG::math::LARGE; // default value, let it be overwritten later
 
@@ -476,28 +491,16 @@ namespace EMTG { namespace Solvers {
                 if (myProblem->options.MBH_time_hop_probability > 0.0  && best_feasibility >= this->myProblem->options.NLP_feasibility_tolerance)
                     this->time_hop();
             }
-			//evaluate the case once
-			bool hop_evaluation_includes_derivatives =
-				this->myProblem->options.enable_Scalatron
-				&& !this->myProblem->options.checkFeasibilityTolInMBHToSkipNLP;
 
-			try
-			{
-				this->myProblem->evaluate(this->X_after_hop_unscaled,
-					this->myProblem->F,
-					this->myProblem->G,
-					hop_evaluation_includes_derivatives);
-			}
-            catch (std::exception &error)
-			{
-                if (!myProblem->options.quiet_basinhopping)
-                {
-                    std::cout << "EMTG::Invalid initial point or failure in objective function while evaluating initial point." << std::endl;
-                    std::cout << error.what() << std::endl;
-                }
-			}
+            const bool screen = myProblem->options.checkFeasibilityTolInMBHToSkipNLP;
+            const bool scale = myProblem->options.enable_Scalatron;
+            if (!evaluate_point(X_after_hop_unscaled, scale && !screen))
+            {
+                reject_attempt(myProblem->options.MBH_max_not_improve_with_NLP_skip);
+                continue;
+            }
 
-			if (this->myProblem->options.checkFeasibilityTolInMBHToSkipNLP)
+            if (screen)
 			{
 				// need to do a feasibility check
 				double feasibility, normalized_feasibility, distance_from_equality_filament, decision_variable_infeasibility;
@@ -574,40 +577,27 @@ namespace EMTG { namespace Solvers {
 
             }
             
-            //if seeding MBH, only the first step runs from the seed. After that hopping occurs.
+            // An accepted screen has only computed values. Never hand
+            // Scalatron stale derivatives if the second evaluation fails.
+            if (screen && scale && !evaluate_point(X_after_hop_unscaled, true))
+            {
+                reject_attempt(myProblem->options.MBH_max_not_improve_with_NLP_skip);
+                continue;
+            }
+
+            if (!this->slide())
+            {
+                reject_attempt(myProblem->options.MBH_max_not_improve);
+                continue;
+            }
             seeded_step = false;
-
-			if (this->myProblem->options.enable_Scalatron && !hop_evaluation_includes_derivatives)
-			{
-				try
-				{
-					this->myProblem->evaluate(this->X_after_hop_unscaled,
-						this->myProblem->F,
-						this->myProblem->G,
-						true);
-					hop_evaluation_includes_derivatives = true;
-				}
-				catch (std::exception &error)
-				{
-					if (!myProblem->options.quiet_basinhopping)
-					{
-						std::cout << "EMTG::Invalid initial point or failure in objective function while evaluating initial point." << std::endl;
-						std::cout << error.what() << std::endl;
-					}
-				}
-			}
-
-            //Step 2: apply the slide operator      
-            this->slide();
-            double ObjectiveFunctionValue = this->myProblem->F[0];
-            std::vector<double> Xunscaled = this->myNLP->getX_unscaled();
-            std::vector<double> F = this->myProblem->F;
+            const double ObjectiveFunctionValue = this->myProblem->F[0];
 
             //Step 3: determine if the new trial point is feasible and if so, operate on it
             double feasibility, normalized_feasibility, distance_from_equality_filament, decision_variable_infeasibility;
             size_t worst_decision_variable;
 
-            this->myProblem->check_feasibility(Xunscaled,
+            this->myProblem->check_feasibility(X_after_slide_unscaled,
                 this->myProblem->F,
                 worst_decision_variable,
                 worst_constraint,
@@ -754,21 +744,7 @@ namespace EMTG { namespace Solvers {
                         std::cout << "New global best" << std::endl;
 
                     //Write out a results file for the current global best
-                    bool successfully_evaluated = false;
-                    try
-                    {
-                        this->myProblem->evaluate(myProblem->Xopt, myProblem->F, myProblem->G, false);
-                        successfully_evaluated = true;
-                    }
-                    catch (std::exception &error)
-                    {
-                        std::cout << "Failure to evaluate " << myProblem->options.description << std::endl;
-                        std::cout << error.what() << std::endl;
-                        ObjectiveFunctionValue = EMTG::math::LARGE;
-                        break;
-                    }
-
-                    if (successfully_evaluated)
+                    if (evaluate_point(myProblem->Xopt, false))
                     {
                         this->myProblem->what_the_heck_am_I_called(SolutionOutputType::SUCCESS);
                         this->myProblem->output(this->myProblem->options.outputfile);
