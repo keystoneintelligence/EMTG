@@ -1,6 +1,6 @@
 # Match the production emtg library even when the separate mission testbed uses AD.
 remove_definitions(-DAD_INSTRUMENTATION)
-add_executable(ipopt_interface_tests ipopt_interface_tests.cpp)
+add_executable(ipopt_interface_tests ipopt_interface_tests.cpp mbh_evaluation_failures.cpp)
 emtg_configure_executable(ipopt_interface_tests)
 set_property(TARGET ipopt_interface_tests PROPERTY CXX_STANDARD 17)
 target_compile_definitions(ipopt_interface_tests PRIVATE BOOST_ALL_NO_LIB)
@@ -16,6 +16,8 @@ if(WIN32)
 endif()
 
 if(BUILD_TESTING)
+    add_test(NAME EMTG.mbh_evaluation_failures COMMAND ipopt_interface_tests --mbh-failures)
+    set_tests_properties(EMTG.mbh_evaluation_failures PROPERTIES LABELS "ipopt;solver;mbh;regression")
     add_test(NAME EMTG.ipopt_filament_finder COMMAND ipopt_interface_tests --filament)
     set_tests_properties(EMTG.ipopt_filament_finder PROPERTIES LABELS "ipopt;solver;filament")
     add_test(NAME EMTG.ipopt_interface_tests COMMAND $<TARGET_FILE:ipopt_interface_tests>)

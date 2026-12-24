@@ -194,30 +194,28 @@ namespace EMTG
                 if (this->number_of_solutions == 0 || solver.getJGlobalIncumbent() > 1.0e+10)
                 {
                     this->Xopt = solver.getX_most_feasible(); //we store the unscaled Xcurrent
-					if (this->Xopt.size() == 0)
-					{
-						this->Xopt = this->construct_initial_guess();
-					}
-
+                    if (this->Xopt.empty())
+                    {
+                        std::cout << "MBH found no valid point to report." << std::endl;
+                        return false;
+                    }
                     options.outputfile = options.working_directory + "//FAILURE_" + options.mission_name + ".emtg";
                 }
-				else if (this->number_of_solutions == 0)
-				{
-					this->Xopt = this->construct_initial_guess();
-					options.outputfile = options.working_directory + "//FAILURE_" + options.mission_name + ".emtg";
-					std::cout << "WARNING: No NLP backend runs exited safely and/or no failed or successessful solutions exist. Writing out random FAILURE solution file." << std::endl;
-				}
+
+                if (!solver.evaluate_point(this->Xopt, false))
+                {
+                    this->number_of_solutions = 0;
+                    return false;
+                }
 
                 try
                 {
-                    this->evaluate(this->Xopt, this->F, this->G, false);
-                    successfully_optimized = true;
-
                     this->output(this->options.outputfile);
 
                     //print an XFfile
                     this->X = this->Xopt;
                     this->output_problem_bounds_and_descriptions(this->options.working_directory + "//" + "XFfile.csv");
+                    successfully_optimized = true;
                 }
                 catch (std::exception &error)
                 {
