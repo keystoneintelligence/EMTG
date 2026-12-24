@@ -45,7 +45,7 @@ namespace EMTG
 
             //get/set
             NLPMode get_SolverMode() { return this->SolverMode; }
-            bool get_enable_auto_scale() { return this->enable_auto_scale; }
+            int get_IPOPT_scaling_method() const { return this->IPOPT_scaling_method; }
             bool get_enable_NLP_chaperone() { return this->enable_NLP_chaperone; }
             bool get_check_derivatives() { return this->check_derivatives; }
             bool get_quiet_NLP() { return this->quiet_NLP; }
@@ -66,7 +66,7 @@ namespace EMTG
             std::string get_output_file_path() { return this->output_file_path; }
 
             void set_SolverMode(const NLPMode& SolverMode) { this->SolverMode = SolverMode; }
-            void set_enable_auto_scale(const bool& enable_auto_scale) { this->enable_auto_scale = enable_auto_scale; }
+            void set_IPOPT_scaling_method(int method) { this->IPOPT_scaling_method = method; }
             void set_enable_NLP_chaperone(const bool& enable_NLP_chaperone) { this->enable_NLP_chaperone = enable_NLP_chaperone; }
             void set_check_derivatives(const bool& check_derivatives) { this->check_derivatives = check_derivatives; }
             void set_quiet_NLP(const bool& quiet_NLP) { this->quiet_NLP = quiet_NLP; }
@@ -85,7 +85,7 @@ namespace EMTG
         protected:
             //fields
             NLPMode SolverMode;
-            bool enable_auto_scale;
+            int IPOPT_scaling_method;
             bool enable_NLP_chaperone;
             bool check_derivatives;
             bool quiet_NLP;

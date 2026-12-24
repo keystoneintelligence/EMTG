@@ -221,10 +221,13 @@ def make_PyEMTG_MissionOptions(OptionsDefinitions, now, path = '.'):
                     file.write('                        self.' + option['name'] + ' = ' + converter_in + 'linecell[1]' + converter_out + '\n')
                 else:
                     file.write('                        self.' + option['name'] + ' = [' + converter_in + 'entry' + converter_out + ' for entry in linecell[1:]]\n')
+                if option['name'] == 'IPOPT_scaling_method':
+                    file.write('                        if self.IPOPT_scaling_method not in (0, 1, 2):\n')
+                    file.write('                            raise ValueError("IPOPT_scaling_method must be 0, 1 or 2")\n')
                 if option['name'] == 'mission_type':
                     file.write('                        # Check for mission types that are not supported in PyEMTG\n')
                     file.write('                        if (self.mission_type < 2): print("WARNING: The selected options file contains an unsupported mission type. The supported mission types are MGALT, FBLT, PSBI, PSFB, MGAnDSMs, CoastPhase, SundmanCoastPhase, variable phase type, ProbeEntryPhase, and ControlLawThrustPhase. Please select one of these types from the Global Mission Options tab.")\n')
-            if (option['name'] == 'SPICE_high_fidelity_derivatives'
+            if (option['name'] in ('SPICE_high_fidelity_derivatives', 'IPOPT_scaling_method')
                     or (option['name'] in adaptive_integrator_options and option['name'] != 'integrator_tolerance')):
                 file.write('\n')
             else:
@@ -310,7 +313,7 @@ def make_PyEMTG_MissionOptions(OptionsDefinitions, now, path = '.'):
                         file.write('                optionsFile.write("' + name + ' " + str(int(self.' + name + ')) + "\\n")\n')
                     else:
                         file.write('                optionsFile.write("' + name + ' " + str(self.' + name + ') + "\\n")\n')
-                if (name == 'SPICE_high_fidelity_derivatives'
+                if (name in ('SPICE_high_fidelity_derivatives', 'IPOPT_scaling_method')
                         or (name in adaptive_integrator_options and name not in {'integratorType', 'integrator_tolerance'})):
                     file.write('\n')
                 else:

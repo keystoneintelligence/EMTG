@@ -26,7 +26,7 @@ namespace EMTG
     {
         NLPoptions::NLPoptions() :
             SolverMode(NLPMode::Optimize),
-            enable_auto_scale(false),
+            IPOPT_scaling_method(0),
             enable_NLP_chaperone(false),
             check_derivatives(false),
             quiet_NLP(false),
@@ -50,7 +50,7 @@ namespace EMTG
             NLPoptions()
         {
             this->SolverMode = options.NLP_solver_mode;
-            this->enable_auto_scale = options.enable_Scalatron;
+            this->IPOPT_scaling_method = options.IPOPT_scaling_method;
             this->enable_NLP_chaperone = options.enable_NLP_chaperone;
             this->check_derivatives = options.check_derivatives;
             this->quiet_NLP = options.quiet_NLP;

@@ -177,6 +177,7 @@
       "NLP_max_run_time": "snopt_max_run_time"
     },
     "fork_only_defaults": {
+      "IPOPT_scaling_method": "0",
       "SPICE_high_fidelity_derivatives": "0",
       "integrator_error_control_mode": "0",
       "integrator_relative_tolerance": "1.00E-08",

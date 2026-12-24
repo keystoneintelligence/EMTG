@@ -31,8 +31,6 @@
 
 #include "doubleType.h"
 
-#include "ScalatronBase.h"
-
 namespace EMTG
 {
     //enum for type of solution to write out
@@ -115,8 +113,6 @@ namespace EMTG
         //encapsulated options structure
         missionoptions options;
 
-		//encapsulated Scalatron
-		Scalatron::ScalatronBase* myScalatron;
 
         //solver parameters
         std::vector<doubleType> X0; //initial guess, may be supplied or generated at random

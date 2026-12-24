@@ -37,6 +37,8 @@ namespace EMTG
             virtual ~IPOPT_interface();
 
             virtual void run_NLP(const bool& X0_is_scaled = true);
+            // Objective followed by solver constraints. Empty outside PJRN.
+            const std::vector<ipnumber>& get_scalatron_multipliers() const { return scalatronMultipliers; }
 
         private:
             struct JacobianEntry
@@ -46,6 +48,9 @@ namespace EMTG
             };
 
             void initialize_problem();
+            void apply_scalatron();
+            void assemble_objective_gradient(ipnumber* gradient) const;
+            double jacobian_value(const JacobianEntry& entry) const;
             void save_incumbent(double worstFeasibility);
             bool process_current_iteration();
             bool set_current_scaled_x(const ipindex n, const ipnumber* x);
@@ -103,6 +108,7 @@ namespace EMTG
                 UserDataPtr user_data);
 
             IpoptProblem myIPOPT;
+            std::vector<ipnumber> scalatronMultipliers;
             std::vector<ipnumber> ipopt_x;
             std::vector<ipnumber> ipopt_constraints;
             std::vector<ipnumber> ipopt_constraint_multipliers;

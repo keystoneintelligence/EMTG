@@ -105,7 +105,8 @@ namespace EMTG
         size_t NLP_iteration_limit;//NLP iteration limit
         size_t snopt_minor_iterations;//SNOPT minor iterations
         int NLP_max_run_time;//NLP max run time (seconds)
-        bool enable_Scalatron;//Enable Scalatron?
+        bool enable_Scalatron;//Legacy flag retained for compatibility only. Select scaling with IPOPT_scaling_method.
+        int IPOPT_scaling_method;//IPOPT scaling method (0 EMTG only, 1 Scalatron PJRN, 2 IPOPT gradient-based)
         bool enable_NLP_chaperone;//Enable NLP chaperone?
         bool seed_MBH;//Seed MBH or the first Filament Walker trial from trialX?
         bool skip_first_nlp_run;//Skip first NLP run in an MBH process?
@@ -305,6 +306,8 @@ namespace EMTG
         size_t snopt_minor_iterations_upperBound;
         int NLP_max_run_time_lowerBound;
         int NLP_max_run_time_upperBound;
+        int IPOPT_scaling_method_lowerBound;
+        int IPOPT_scaling_method_upperBound;
         double NLP_objective_goal_lowerBound;
         double NLP_objective_goal_upperBound;
         int NLP_write_output_check_time_lowerBound;
