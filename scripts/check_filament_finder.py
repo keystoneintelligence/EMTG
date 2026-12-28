@@ -164,7 +164,9 @@ def earth_mars(executable, root):
     # Exercise both time derivatives and the linear burn-index sum away from
     # the minimum. A forward difference at zero penalty is curvature dominated.
     probe = re.sub(r'(phase flight time ,).*', r'\g<1>998', options)
-    probe = re.sub(r'(magnitude of outgoing velocity asymptote ,).*', r'\g<1>0.001', probe)
+    # A speed of 0.1 km/s gives both angles a measurable effect on the
+    # penalty even with IPOPT's small forward-difference perturbation.
+    probe = re.sub(r'(magnitude of outgoing velocity asymptote ,).*', r'\g<1>0.1', probe)
     # Keep both sides of the difference inside the Falcon 9 declination limits.
     # Otherwise IPOPT and the direct evaluations probe different launch states.
     probe = re.sub(r'(DEC of departure asymptote ,).*', r'\g<1>0.4', probe)
