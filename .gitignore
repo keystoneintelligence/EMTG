@@ -21,7 +21,6 @@ scripts/*
 !scripts/audit-linux-dependencies.sh
 !scripts/audit-windows-dependencies.ps1
 !scripts/audit-release-paths.py
-!scripts/check_cartesian_launch.py
 !scripts/build_test_ephemeris.py
 !scripts/prepare_test_ephemeris.py
 !scripts/check_filament_finder.py
@@ -31,6 +30,7 @@ scripts/*
 !scripts/windows-environment.ps1
 !scripts/qualify-windows.ps1
 !scripts/summarize-qualification.py
+!scripts/check_cartesian_launch.py
 !scripts/check-cpu-portability.py
 #EMTG-config.cmake
 *.debug
