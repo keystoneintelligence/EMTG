@@ -50,7 +50,8 @@ namespace EMTG
                 NLP_interface* myNLP);
             void reset_point();
             void seed(std::vector<double>& seed_vector);
-            void slide();
+            bool evaluate_point(const std::vector<double>& point, bool needG);
+            bool slide();
             int run();
 
             double getJGlobalIncumbent() const { return this->JGlobalIncumbent; }
