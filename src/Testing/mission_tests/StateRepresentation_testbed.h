@@ -27,7 +27,7 @@
 #include <sstream>
 
 #include "doubleType.h"
-#include "EMTG_matrix.h"
+#include "EMTG_Matrix.h"
 #include "StateRepresentation.h"
 
 
