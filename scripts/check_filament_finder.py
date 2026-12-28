@@ -165,6 +165,9 @@ def earth_mars(executable, root):
     # the minimum. A forward difference at zero penalty is curvature dominated.
     probe = re.sub(r'(phase flight time ,).*', r'\g<1>998', options)
     probe = re.sub(r'(magnitude of outgoing velocity asymptote ,).*', r'\g<1>0.001', probe)
+    # Keep both sides of the difference inside the Falcon 9 declination limits.
+    # Otherwise IPOPT and the direct evaluations probe different launch states.
+    probe = re.sub(r'(DEC of departure asymptote ,).*', r'\g<1>0.4', probe)
     probe = re.sub(r'(BackwardSubPhase0: burn index ,).*', r'\g<1>0.325', probe)
     probe = probe.replace('NLP_iteration_limit 500', 'NLP_iteration_limit 1')
     log = run(executable, root / 'derivatives', probe, derivatives=True)

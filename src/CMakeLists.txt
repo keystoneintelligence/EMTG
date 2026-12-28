@@ -175,6 +175,10 @@ if(BUILD_TESTING)
                 COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/scripts/check_spice_derivatives.py"
                     $<TARGET_FILE:EMTGv9>)
             set_tests_properties(EMTG.cli.spice_epoch_derivatives PROPERTIES LABELS "cli;ipopt;spice;regression")
+            add_test(NAME EMTG.cli.launch_vehicle_declination
+                COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/scripts/check_launch_declination.py"
+                    $<TARGET_FILE:EMTGv9>)
+            set_tests_properties(EMTG.cli.launch_vehicle_declination PROPERTIES LABELS "cli;ipopt;spice;regression")
             foreach(case IN ITEMS coast earth_mars)
                 add_test(NAME EMTG.cli.filament_${case}
                     COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/scripts/check_filament_finder.py"

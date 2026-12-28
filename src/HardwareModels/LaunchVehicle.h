@@ -20,6 +20,7 @@
 
 #include "HardwareBase.h"
 #include "LaunchVehicleOptions.h"
+#include <utility>
 
 namespace EMTG
 {
@@ -37,6 +38,8 @@ namespace EMTG
             //methods
             void initialize(const LaunchVehicleOptions& launchvehicleoptions);
             void computePerformance(const doubleType& C3, const double& LV_margin);
+            // Mission inputs are degrees. Return the interval available for launch in radians.
+            std::pair<double, double> getLaunchDLABoundsRadians(const std::vector<double>& missionBoundsDegrees) const;
             
             //get
             doubleType getDeliveredMass() const { return this->DeliveredMass; }

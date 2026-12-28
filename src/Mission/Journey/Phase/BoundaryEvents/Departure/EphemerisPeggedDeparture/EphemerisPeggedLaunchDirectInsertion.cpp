@@ -237,8 +237,9 @@ namespace EMTG
             {
                 if (this->journeyIndex == 0) //if this is the first journey
                 {
-                    this->Xlowerbounds->push_back(this->myOptions->DLA_bounds[0] * math::deg2rad);
-                    this->Xupperbounds->push_back(this->myOptions->DLA_bounds[1] * math::deg2rad);
+                    const auto bounds = this->myLaunchVehicle->getLaunchDLABoundsRadians(this->myOptions->DLA_bounds);
+                    this->Xlowerbounds->push_back(bounds.first);
+                    this->Xupperbounds->push_back(bounds.second);
                 }
                 else
                 {
