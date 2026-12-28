@@ -23,10 +23,10 @@ scripts/*
 !scripts/audit-release-paths.py
 !scripts/build_test_ephemeris.py
 !scripts/prepare_test_ephemeris.py
-!scripts/check_launch_declination.py
 !scripts/check_filament_finder.py
 !scripts/check_spice_derivatives.py
 !scripts/verify_test_ephemeris.py
+!scripts/check_launch_declination.py
 !scripts/render-winget.ps1
 !scripts/windows-environment.ps1
 !scripts/qualify-windows.ps1
