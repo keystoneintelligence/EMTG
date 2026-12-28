@@ -30,4 +30,11 @@ if(BUILD_TESTING)
     add_test(NAME EMTG.ipopt_invalid_options COMMAND ipopt_interface_tests --invalid-options)
     set_tests_properties(EMTG.ipopt_invalid_options PROPERTIES
         WORKING_DIRECTORY "${invalid_options_dir}" LABELS "ipopt;solver;testbed")
+
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME EMTG.cli.ipopt_feasible_start
+            COMMAND "${Python3_EXECUTABLE}" -B "${EMTG_SOURCE_DIR}/scripts/check_ipopt_feasible_start.py"
+                $<TARGET_FILE:EMTGv9>)
+        set_tests_properties(EMTG.cli.ipopt_feasible_start PROPERTIES LABELS "cli;ipopt;spice;regression")
+    endif()
 endif()

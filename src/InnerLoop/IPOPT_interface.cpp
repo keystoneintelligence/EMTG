@@ -355,10 +355,24 @@ namespace EMTG
                 return fmax(this->normalized_feasibility_metric, this->decision_vector_feasibility_metric);
             };
 
-            // Save this run's evaluated seed before IPOPT can push it off a bound.
+            // Classify the evaluated physical seed before IPOPT moves variables
+            // into the interior. MBH reuses this adapter across different seeds.
+            const double seedViolation = updateFeasibility();
             if (this->myOptions.get_enable_NLP_chaperone())
+                this->save_incumbent(seedViolation);
+
+            if (myOptions.get_SolverMode() == NLPMode::Optimize)
             {
-                this->save_incumbent(updateFeasibility());
+                // A one-percent push can move a flight time by days. Keep a
+                // small, positive interior margin for feasible starts and
+                // restore IPOPT's usual margin for restoration from infeasibility.
+                constexpr double feasiblePush = 1.0e-6;
+                constexpr double defaultPush = 0.01;
+                const double push = seedViolation <= myOptions.get_feasibility_tolerance()
+                    ? feasiblePush : defaultPush;
+                for (const char* name : { "bound_push", "bound_frac" })
+                    if (!AddIpoptNumOption(myIPOPT, mutable_string(name), push))
+                        throw FatalNLPError(std::string("IPOPT rejected option '") + name + "'.");
             }
 
             ipnumber finalObjective = 0.0;
