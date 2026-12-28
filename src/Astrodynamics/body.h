@@ -151,8 +151,22 @@ namespace EMTG
             virtual bool operator== (const body& OtherBody) const;
             virtual bool operator!= (const body& OtherBody) const;
 
-            double getEphemerisWindowOpen() const { return this->ephemeris_window_open; }
-            double getEphemerisWindowClose() const { return this->ephemeris_window_close; }
+            double getEphemerisWindowOpen() const
+            {
+#ifdef SPLINE_EPHEM
+                if (body_ephemeris_source == 2)
+                    return MySplineUniverse->getEphemerisWindowOpen(spice_ID, central_body_spice_ID);
+#endif
+                return ephemeris_window_open;
+            }
+            double getEphemerisWindowClose() const
+            {
+#ifdef SPLINE_EPHEM
+                if (body_ephemeris_source == 2)
+                    return MySplineUniverse->getEphemerisWindowClose(spice_ID, central_body_spice_ID);
+#endif
+                return ephemeris_window_close;
+            }
             bool getMassCoeffsAreNorm() const { return this->mass_coeffs_are_normalized; };
             std::vector< std::vector<double> > getMassCoeff_Cnm() const { return this->Cnm; };
             std::vector< std::vector<double> > getMassCoeff_Snm() const { return this->Snm; };
@@ -204,7 +218,7 @@ namespace EMTG
 #endif
         private:
             void getCoverageWindow();
-            int body_ephemeris_source; //0: DE-405, 1: SPICE, 2: static
+            int body_ephemeris_source; // 0: static, 1: SPICE, 2: SplineEphem
             double ephemeris_window_open;
             double ephemeris_window_close;
             std::vector<double>* X_scale_factors;

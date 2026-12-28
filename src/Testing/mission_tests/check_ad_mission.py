@@ -35,6 +35,18 @@ def check(executable, universe, name, source, high_fidelity):
     if result.returncode or 'Completed loading SPICE kernels.' not in result.stdout or 'SPICE failed' in result.stdout:
         raise AssertionError(f'{name} exited with {result.returncode}\n{result.stdout}')
 
+    # The fixture allows a 1000-day launch window starting at MJD 53701.
+    # An uninitialized spline window used to clip the upper bound to zero
+    # while still producing apparently correct derivatives at the trial.
+    with (reports / 'Mission_XFout.csv').open(newline='') as stream:
+        rows = csv.reader(stream)
+        next(rows)
+        epoch = next(rows)
+    lower, upper, _, value = map(float, epoch[2:6])
+    if ('event left state epoch' not in epoch[1] or not lower <= value <= upper
+            or (lower, upper) != (53701 * 86400, 54701 * 86400)):
+        raise AssertionError(f'{name} unexpected launch epoch bounds {epoch}')
+
     missing = (reports / 'Mission_MissingEntries.csv').read_text().splitlines()
     if len(missing) != 1:
         raise AssertionError(f'{name} missing Jacobian entries {missing}')

@@ -208,10 +208,9 @@ namespace EMTG
                     if (options.ephemeris_source == 2)
                     {
 #ifdef SPLINE_EPHEM
-                        //TODO some kind of check to see if the SplineEphem universe contains the information that we need
+                        // The spline universe is populated after the bodies are
+                        // constructed. Query its coverage at bound assembly.
                         this->body_ephemeris_source = 2;
-                        this->ephemeris_window_open = this->MySplineUniverse->getEphemerisWindowOpen(this->spice_ID, this->central_body_spice_ID);
-                        this->ephemeris_window_close = this->MySplineUniverse->getEphemerisWindowClose(this->spice_ID, this->central_body_spice_ID);
 #else
                         std::cout << "SplineEphem not available." << std::endl;
                         this->body_ephemeris_source = 1;
