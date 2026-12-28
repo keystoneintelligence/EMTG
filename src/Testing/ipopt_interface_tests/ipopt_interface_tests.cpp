@@ -659,6 +659,93 @@ namespace
         require(improving.outputCount == 1, "missed the first improved feasible checkpoint");
     }
 
+    void test_mission_result_selection()
+    {
+        struct SeededMission : AnalyticProblem
+        {
+            std::vector<double> seed{12.50005, 1.5};
+
+            SeededMission()
+            {
+                options.run_inner_loop = EMTG::InnerLoopSolverType::NLP;
+                options.NLP_feasibility_tolerance = 1.0e-4;
+                options.NLP_optimality_tolerance = 1.0e-9;
+                options.enable_NLP_chaperone = false;
+                options.quiet_basinhopping = true;
+                options.MBH_max_trials = 1;
+                options.seed_MBH = true;
+                options.MBH_time_hop_probability = 0.0;
+            }
+
+            std::vector<double> construct_initial_guess() override { return seed; }
+
+            enum Fault { None, MissingConstraint, InfiniteObjective, EvaluationException } fault = None;
+            void evaluate(const std::vector<doubleType>& x, std::vector<doubleType>& f,
+                std::vector<double>& g, const bool& needG) override
+            {
+                if (&x == &options.current_trialX && !needG && fault != None)
+                {
+                    if (fault == EvaluationException)
+                        throw std::runtime_error("invalid input evaluation");
+                    f[0] = 0.0; // stale equality row would make this look attractive
+                    if (fault == InfiniteObjective)
+                    {
+                        f[0] = -std::numeric_limits<double>::infinity();
+                        f[1] = 14.0;
+                    }
+                    return;
+                }
+                AnalyticProblem::evaluate(x, f, g, needG);
+            }
+        };
+
+        // As in test_chaperone_preserves_converged_point, IPOPT converges
+        // at (12.5, 1.5), J=0.5. The input costs less within the configured
+        // tolerance. The solver keeps its stationary point, the mission
+        // publishes the input, and the first-solve statistics describe IPOPT.
+        for (auto mode : { EMTG::InnerLoopSolverType::NLP, EMTG::InnerLoopSolverType::MBH })
+        {
+            for (bool chaperone : { false, true })
+            {
+                SeededMission mission;
+                mission.options.run_inner_loop = mode;
+                mission.options.enable_NLP_chaperone = chaperone;
+                require(mission.optimize() && mission.retainedInitialGuess, "lost a cheaper feasible input");
+                require(mission.Xopt == mission.seed && mission.X == mission.seed, "wrong input coordinates");
+                require(mission.firstOptimizationFeasible && mission.F.front() < mission.firstOptimizationCost,
+                    "lost the solver endpoint statistics");
+                require_close(mission.firstOptimizationCost, 0.5, 1.0e-7, "solver objective");
+                require_close(mission.F.front(), mission.getUnscaledObjective(), 0.0, "stale event state");
+                require_close(mission.F.front(), mission.best_cost, 0.0, "wrong best objective");
+
+                // A second run on this object must be free to improve the input.
+                mission.seed = {12.0, 2.0};
+                require(mission.optimize() && !mission.retainedInitialGuess, "discarded an improvement");
+                require_close(mission.F.front(), 0.5, 1.0e-7, "improved objective");
+            }
+        }
+
+        SeededMission infeasible;
+        infeasible.seed = {13.0, 2.0}; // J = 0 but x + y != 14.
+        require(infeasible.optimize() && !infeasible.retainedInitialGuess, "adopted a violated equality");
+        infeasible.seed = {12.5, 1.5}; // J = 0.5 but x is above its physical bound.
+        infeasible.Xupperbounds[0] = 12.25;
+        require(infeasible.optimize() && !infeasible.retainedInitialGuess, "adopted a bound violation");
+
+        for (auto fault : { SeededMission::MissingConstraint, SeededMission::InfiniteObjective,
+                            SeededMission::EvaluationException })
+        {
+            SeededMission invalid;
+            invalid.fault = fault;
+            require(invalid.optimize() && !invalid.retainedInitialGuess, "ranked an invalid seed evaluation");
+        }
+
+        SeededMission tie;
+        tie.seed = {12.0, 2.0};
+        tie.options.NLP_iteration_limit = 0;
+        require(tie.optimize() && !tie.retainedInitialGuess, "tie displaced the returned point");
+    }
+
     void test_chaperone_preserves_physical_seed_precision()
     {
         AnalyticProblem problem;
@@ -895,6 +982,7 @@ int main(int argc, char* argv[])
         test_exact_feasibility_reporting();
         test_chaperone_preserves_converged_point();
         test_chaperone_recovers_seed_on_iteration_limit();
+        test_mission_result_selection();
         test_chaperone_preserves_physical_seed_precision();
         test_iteration_limit_status();
         test_objective_goal();
