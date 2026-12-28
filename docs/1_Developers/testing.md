@@ -24,6 +24,18 @@ The `ci-fast` preset enables `EMTG_PORTABLE_TESTBED_ONLY`, which intentionally a
 
 GitHub also runs direct compile smoke jobs for `adouble` and `missionoptions` so parser-adjacent code gets checked before the broader CTest lane.
 
+## Automatic differentiation on Earth–Mars
+
+With the IPOPT-only build dependencies and Python 3 available, use a separate build directory for the instrumented mission library.
+
+```sh
+cmake --preset ipopt-only -B _local/ad-tests -DRUN_MISSION_TESTBED=ON -DUSE_AD_INSTRUMENTATION=ON
+cmake --build _local/ad-tests --target mission_testbed adouble_tests
+ctest --test-dir _local/ad-tests -R '^EMTG[.](adouble_tests|mission_testbed)$' --output-on-failure
+```
+
+The default mission test stages the checksum-verified ephemeris and compares the analytic Jacobian with forward-mode automatic differentiation at a fixed Earth–Mars trial. It exercises both SPICE derivative settings and SplineEphem when enabled. The comparison includes launch epoch and flight time derivatives and checks for missing entries. It does not run the optimizer. Set `EMTG_TESTBED_DEFAULT_OPTIONS` to a custom options file to run the driver directly on a different mission.
+
 ## Testatron Unit Sweep
 
 Run the fast executable smoke lane through EMTG and Comparatron:

@@ -38,7 +38,6 @@ endfunction()
 if (USE_AD_INSTRUMENTATION AND (RUN_MISSION_TESTBED OR RUN_ACCELERATION_MODEL_TESTBED))
     set(TESTBED_LIBRARY ON)
 
-    add_definitions(-DAD_INSTRUMENTATION)
     # GSAD location
     include_directories(${GSAD_PATH})
     
@@ -144,9 +143,10 @@ if (TESTBED_LIBRARY)
     
     add_library(testbed_library ${TESTBED_FILES})
     set_property(TARGET testbed_library PROPERTY CXX_STANDARD 17)
-    target_compile_definitions(testbed_library PUBLIC BOOST_ALL_NO_LIB)
+    # Only consumers of the AD library should see its scalar type. Other
+    # tests in this directory link the standard double-precision library.
+    target_compile_definitions(testbed_library PUBLIC BOOST_ALL_NO_LIB AD_INSTRUMENTATION)
     target_link_libraries(testbed_library ${TESTBED_DEPENDENCIES})
-    #target_compile_definitions(testbed_library PRIVATE AD_INSTRUMENTATION)
 endif()
 
 if (RUN_ACCELERATION_MODEL_TESTBED)

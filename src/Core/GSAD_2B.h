@@ -180,7 +180,10 @@ namespace GSAD
             return *this;
         }
 
-        operator double() const { return this->value; }
+        // A conditional with an adouble and a numeric constant must promote
+        // the constant. Implicit conversion in both directions is ambiguous
+        // and can discard the derivative of an active expression.
+        explicit operator double() const { return this->value; }
 
         static adouble temp;
         static std::vector<size_t>::size_type point;
@@ -257,6 +260,12 @@ namespace GSAD
     inline adouble operator*(const int lhs, const adouble& rhs) { return static_cast<double>(lhs) * rhs; }
     inline adouble operator/(adouble lhs, const int rhs) { return lhs / static_cast<double>(rhs); }
     inline adouble operator/(const int lhs, const adouble& rhs) { return static_cast<double>(lhs) / rhs; }
+
+    // Step counts and polynomial orders use size_t.
+    inline adouble operator*(adouble lhs, const size_t rhs) { return lhs * static_cast<double>(rhs); }
+    inline adouble operator*(const size_t lhs, const adouble& rhs) { return static_cast<double>(lhs) * rhs; }
+    inline adouble operator/(adouble lhs, const size_t rhs) { return lhs / static_cast<double>(rhs); }
+    inline adouble operator/(const size_t lhs, const adouble& rhs) { return static_cast<double>(lhs) / rhs; }
 
     inline bool operator==(const adouble& lhs, const adouble& rhs) { return lhs.getValue() == rhs.getValue(); }
     inline bool operator!=(const adouble& lhs, const adouble& rhs) { return !(lhs == rhs); }
