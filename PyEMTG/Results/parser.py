@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 from typing import Any, Mapping, Sequence
 
-EXTRACTION_VERSION = "emtg-result-v3"
+EXTRACTION_VERSION = "emtg-result-v4"
 
 def _float_after_colon(text: str) -> float | None:
     try:
@@ -57,6 +57,7 @@ class EMTGResultParser:
 
     def parse(self, path: str | Path, *, failure_file: bool = False) -> ParsedEMTGResult:
         source = Path(path)
+        failure_file = failure_file or source.name.startswith("FAILURE_")
         try:
             lines = source.read_text(encoding="utf-8", errors="replace").splitlines()
         except OSError as error:
@@ -65,6 +66,7 @@ class EMTGResultParser:
         violation = None
         best_feasible_attempt = 0
         first_feasible = 0
+        retained_initial_guess = False
         solution_attempts = 0
         time_to_best_seconds: float | None = None
         first_nlp_objective: float | None = None
@@ -90,6 +92,8 @@ class EMTGResultParser:
                     violation = abs(float(stripped.rsplit(" ", 1)[1]))
                 except ValueError:
                     pass
+            elif stripped == "Mission result source: feasible initial guess (before solution attempts)":
+                retained_initial_guess = True
             elif stripped.startswith("Solution attempt that produced a feasible solution"):
                 value = _float_after_colon(stripped)
                 best_feasible_attempt = int(value or 0)
@@ -141,6 +145,7 @@ class EMTGResultParser:
         metrics["optimizer_solution_attempts"] = solution_attempts
         metrics["optimizer_best_feasible_attempt"] = best_feasible_attempt
         metrics["optimizer_first_nlp_feasible"] = bool(first_feasible)
+        metrics["optimizer_retained_initial_guess"] = retained_initial_guess
         if time_to_best_seconds is not None and time_to_best_seconds >= 0.0:
             metrics["optimizer_time_to_best_seconds"] = time_to_best_seconds
         if first_nlp_objective is not None:
@@ -221,7 +226,11 @@ class EMTGResultParser:
                 })
             metrics["mission_events"] = events
             metrics["expended_delta_v"] = _expended_delta_v_km_s(metrics, events)
-        feasible = not failure_file and (best_feasible_attempt > 0 or first_feasible > 0)
+        # Legacy reports also use attempt zero when no solution was found.
+        # Only an explicit source marker identifies a retained feasible input.
+        feasible = not failure_file and (
+            retained_initial_guess or best_feasible_attempt > 0 or first_feasible > 0
+        )
         decision_complete = xdescriptions == () or len(xdescriptions) == len(decision_vector)
         bounds_complete = (
             (not xlowerbounds or len(xlowerbounds) == len(xdescriptions))
