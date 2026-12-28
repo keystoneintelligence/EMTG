@@ -38,7 +38,12 @@ def check(executable, directory, options, expected):
     if not raw or not math.isclose(scaled, multiplier * raw, rel_tol=1.e-10):
         raise AssertionError(f'{expected} objective {scaled} vs {multiplier} * {raw}')
     report, = directory.glob('*.emtg')
-    mission_j = float(re.search(r'^J = (\S+)', report.read_text(encoding='utf8'), re.M)[1])
+    # A zero-iteration solve may publish the original feasible trajectory.
+    # In that case compare the actual solver endpoint to its own statistic.
+    text = report.read_text(encoding='utf8')
+    label = (r'^Objective function value from first NLP solve: ' if
+             'Mission result source: feasible initial guess' in text else r'^J = ')
+    mission_j = float(re.search(label + r'(\S+)', text, re.M)[1])
     if not math.isclose(mission_j, raw, rel_tol=1.e-10):
         raise AssertionError('IPOPT scaling leaked into the mission objective')
 

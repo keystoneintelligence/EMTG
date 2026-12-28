@@ -18,6 +18,11 @@ def test_case_inputs(tmp_path):
     assert cases['mars'].replace('tolerance 0.002', 'tolerance 1e-8') == cases['mars-tight']
     assert cases['mars'].replace('objective_type 2', 'objective_type 1') == cases['mars-time']
     assert 'epoch ,54444.' in cases['mars-offset'] and 'virtual chemical fuel ,588.' in cases['mars-offset']
+    legal = cases['mars-offset-legal']
+    assert legal.count('DLA_bounds -28.5 28.5\n') == 1
+    assert legal.replace('DLA_bounds -28.5 28.5\n', '') == cases['mars-offset'].replace(
+        'DEC of departure asymptote ,0.72559650623924021318',
+        'DEC of departure asymptote ,0.3490658503988659')
     assert 'perturb_thirdbody 0\n' in cases['asteroid-reduced']
     assert 'perturb_thirdbody 1\n' in cases['asteroid-full']
 
@@ -43,6 +48,7 @@ Was first NLP solve feasible: 0
 def test_keeps_failed_attempt_separate_from_missing_measurements():
     row = bench.metrics(LOG, REPORT, 'scalatron')
     assert row['feasible'] == 0 and row['ipopt_status'] == 'Maximum Number of Iterations Exceeded.'
+    assert row['first_solve_feasible'] == 0 and row['retained_initial_guess'] == 0
     assert row['constraint_violation'] == 1.47289e-5 and row['bound_violation'] == 0
     assert row['iterations'] == 300 and row['gradient_evals'] == 301
     with pytest.raises(ValueError, match='Nonfinite'):
@@ -51,6 +57,18 @@ def test_keeps_failed_attempt_separate_from_missing_measurements():
         bench.metrics(LOG, '', 'scalatron')
     with pytest.raises(ValueError, match='Expected one'):
         bench.metrics(LOG, REPORT, 'ipopt')
+
+
+@pytest.mark.parametrize('first, retained', [(0, 1), (1, 1), (1, 0)])
+def test_published_feasibility_and_first_solve_are_distinct(first, retained):
+    report = REPORT.replace('feasible: 0', f'feasible: {first}').replace('-1.47289e-5', '1e-10')
+    if retained:
+        report += 'Mission result source: feasible initial guess (before solution attempts)\n'
+    row = bench.metrics(LOG, report, 'scalatron')
+    assert row['feasible'] == 1
+    assert row['first_solve_feasible'] == first
+    assert row['retained_initial_guess'] == retained
+    assert row['ipopt_status'] == 'Maximum Number of Iterations Exceeded.'
 
 
 def test_runs_vary_only_the_scaling_method(tmp_path, monkeypatch):

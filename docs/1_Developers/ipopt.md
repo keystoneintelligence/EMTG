@@ -121,19 +121,28 @@ opt-in mode. For comparisons, run in a fresh directory free of `ipopt.opt`.
 
 ### How Scalatron works
 
-At the start of each solve, including each MBH slide, EMTG evaluates the
-physical seed with derivatives and caches the result. The PJRN implementation
+At the start of each solve, including each MBH slide, EMTG takes the
+derivatives at the physical seed projected onto the decision-variable
+bounds. Projection applies only to the scaling reference. IPOPT receives
+the original starting vector. When projection moves a coordinate, EMTG
+evaluates the original seed separately for feasibility and the chaperone.
+An in-bounds start uses the normal exact-point derivative cache.
+The PJRN implementation
 uses the same objective gradient and sparse Jacobian as the solver callbacks.
 It first sums linear and nonlinear contributions at each row and column,
 then takes the largest absolute derivative in each row. The derivatives
 already account for EMTG's decision-variable scale factors.
 
-For row maximum `m`, the multiplier sent to IPOPT is
-`1 / clamp(m, 1e-8, 1e8)`. Empty and zero rows use 1. The limits bound
-amplification and attenuation on ill-conditioned seeds. Invalid values
-abort that solve before IPOPT can use them. Factors stay fixed during the
-solve. The standalone Scalatron API takes physical derivatives, performs
-bound scaling and returns row **divisors** through `get_Kf()`.
+For row maximum `m`, the PJRN divisor is `clamp(m, 1e-8, 1e8)`.
+Empty and zero rows use 1. The IPOPT adapter also limits amplification
+of an inactive inequality. For a value `f` between bounds `l` and `u`,
+the divisor is at least `min(1, f - l, u - f)`. This keeps a nearly
+flat launch energy row with a unit margin from acquiring a factor of
+100 million. The objective, equalities and violated constraints keep
+the usual PJRN divisor. IPOPT receives the reciprocal of each divisor.
+Invalid values abort the solve. Factors stay fixed during the solve.
+The standalone Scalatron API takes physical derivatives, performs
+bound scaling and returns the original PJRN divisors through `get_Kf()`.
 
 Feasible point mode has a constant objective. FilamentFinder keeps its
 existing penalty scaling and only applies PJRN to retained hard constraints.

@@ -19,7 +19,7 @@ from prepare_test_ephemeris import prepare
 
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_CASES = ('mars', 'mars-tight', 'mars-offset', 'mars-time', 'asteroid-reduced')
+DEFAULT_CASES = ('mars', 'mars-tight', 'mars-offset', 'mars-offset-legal', 'mars-time', 'asteroid-reduced')
 METHODS = {
     'emtg': (0, 'none'),
     'scalatron': (1, 'user-scaling (Scalatron PJRN)'),
@@ -40,12 +40,17 @@ def case_options(case, universe):
             edits['objective_type 1'] = 'objective_type 2'
         if case != 'mars-tight':
             edits['NLP_optimality_tolerance 1e-8'] = 'NLP_optimality_tolerance 0.002'
-        if case == 'mars-offset':
+        if case in ('mars-offset', 'mars-offset-legal'):
             # Keep the fixture's 1 kg fuel mismatch and launch one day later.
             edits['epoch ,54443.'] = 'epoch ,54444.'
         else:
             edits['virtual chemical fuel ,588.'] = 'virtual chemical fuel ,587.'
         prefix = f'HardwarePath {hardware.as_posix()}/\nuniverse_folder {universe.as_posix()}/\n'
+        if case == 'mars-offset-legal':
+            # Make the vehicle limits explicit even on builds predating their enforcement.
+            prefix += 'DLA_bounds -28.5 28.5\n'
+            edits['DEC of departure asymptote ,0.72559650623924021318'] = (
+                f'DEC of departure asymptote ,{math.radians(20)}')
     else:
         hardware = ROOT / 'testatron/HardwareModels'
         source = ROOT / 'testatron/tests/integration_asteroid_missions/A20136163_AEPS_IPOPT_FBLT.emtgopt'
@@ -88,13 +93,19 @@ def metrics(log, report, method):
             raise ValueError(f'Nonfinite metric {pattern}')
         return value
 
+    first_feasible = read(report, r'Was first NLP solve feasible: ([01])', int)
+    # A failed solver attempt can still publish a feasible input. Older
+    # direct-NLP reports have no source marker and publish the attempt itself.
+    retained = 'Mission result source: feasible initial guess (before solution attempts)' in report.splitlines()
     return {
         'ipopt_status': read(log, r'EXIT: (.+)', str),
         'iterations': read(log, r'Number of Iterations\.*:\s+(\d+)', int),
         'objective_evals': read(log, r'Number of objective function evaluations\s+=\s+(\d+)', int),
         'gradient_evals': read(log, r'Number of objective gradient evaluations\s+=\s+(\d+)', int),
         'ipopt_s': read(log, r'Total seconds in IPOPT\s+=\s+(\S+)'),
-        'feasible': read(report, r'Was first NLP solve feasible: ([01])', int),
+        'feasible': int(first_feasible or retained),
+        'first_solve_feasible': first_feasible,
+        'retained_initial_guess': int(retained),
         'constraint_violation': abs(read(report, r'with violation (\S+)')),
         'bound_violation': abs(read(report, r'with unhappiness (\S+)')),
         'objective': read(report, r'J = (\S+)'),

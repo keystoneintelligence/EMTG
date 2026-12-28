@@ -653,6 +653,69 @@ namespace
         }
     }
 
+    void test_scalatron_reference()
+    {
+        using namespace EMTG::Solvers;
+        auto options = default_options();
+        options.set_IPOPT_scaling_method(1);
+        options.set_iteration_limit(0);
+        AnalyticProblem problem(false);
+        IPOPT_interface solver(&problem, options);
+        // The physical interval is [0,10], the scaled interval is [0,2].
+        // The scaled gradient of (x-3)^2 is 10(x-3).
+        solver.setX0_unscaled({-2.});
+        solver.run_NLP(false);
+        require_close(solver.get_scalatron_multipliers().at(0), 1. / 30., 1.e-15,
+            "PJRN sampled below the lower bound");
+        solver.setX0_scaled({2.4});
+        solver.run_NLP(true);
+        require_close(solver.get_scalatron_multipliers().at(0), 1. / 70., 1.e-15,
+            "PJRN sampled above the upper bound");
+        solver.setX0_scaled({1.});
+        solver.run_NLP(true);
+        require_close(solver.get_scalatron_multipliers().at(0), 1. / 20., 1.e-15,
+            "PJRN moved an interior reference");
+
+        // The launch energy constraint is quadratic, inactive and almost
+        // stationary near zero. A tiny nonzero speed must not amplify the
+        // distance to the energy limit by eight orders of magnitude.
+        struct EnergyLimit : AnalyticProblem
+        {
+            EnergyLimit() : AnalyticProblem(false)
+            {
+                total_number_of_constraints = 2;
+                Flowerbounds.push_back(-1.e30);
+                Fupperbounds.push_back(0.);
+                F_scale_factors.push_back(1.);
+                Fdescriptions.push_back("energy limit");
+                iGfun.push_back(1);
+                jGvar.push_back(0);
+                Gdescriptions.push_back("energy gradient");
+                F.resize(2);
+                G.resize(2);
+                locate_equality_constraints();
+            }
+
+            void evaluate(const std::vector<doubleType>& x, std::vector<doubleType>& f,
+                std::vector<double>& g, const bool& needG) override
+            {
+                AnalyticProblem::evaluate(x, f, g, needG);
+                f[1] = x[0] * x[0] - 1.;
+                if (needG)
+                    g[1] = 10. * (x[0] _GETVALUE);
+            }
+        } energy;
+        IPOPT_interface launch(&energy, options);
+        for (double x : {0., 1.e-10, 0.05, 0.2, 1., 2.})
+        {
+            launch.setX0_unscaled({x});
+            launch.run_NLP(false);
+            const double expected = x <= 0.05 ? 1. / (1. - x * x) : 1. / (10. * x);
+            require_close(launch.get_scalatron_multipliers().at(1), expected, 1.e-14,
+                "PJRN scaled an inactive, active or violated constraint incorrectly");
+        }
+    }
+
     void test_scalatron_bad_seed()
     {
         struct BadGradient : AnalyticProblem
@@ -1045,6 +1108,7 @@ int main(int argc, char* argv[])
         {
             test_scalatron_rows();
             test_scaling_methods();
+            test_scalatron_reference();
             test_scalatron_bad_seed();
             test_no_direct_preflight();
             return 0;

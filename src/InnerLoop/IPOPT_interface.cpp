@@ -353,8 +353,18 @@ namespace EMTG
                 norms.include(1 + jacobian_iRow[k], jacobian_value(jacobianEntries[k]));
 
             scalatronMultipliers.resize(nF);
-            for (size_t row = 0; row < nF; ++row)
-                scalatronMultipliers[row] = 1.0 / norms.divisor(row);
+            scalatronMultipliers[0] = 1.0 / norms.divisor(0);
+            for (size_t row = 1; row < nF; ++row)
+            {
+                // A nearly stationary inequality can be far inside its limits
+                // (e.g. launch C3 at zero excess speed). Avoid turning that
+                // slack into a huge scaled distance to the closest bound.
+                // Never attenuate a row just because of its slack.
+                const double value = F[row] _GETVALUE;
+                const double slack = std::min(value - Flowerbounds[row], Fupperbounds[row] - value);
+                const double divisor = std::max(norms.divisor(row), std::min(1.0, slack));
+                scalatronMultipliers[row] = 1.0 / divisor;
+            }
             if (!SetIpoptProblemScaling(myIPOPT, scalatronMultipliers[0], nullptr,
                 nF > 1 ? scalatronMultipliers.data() + 1 : nullptr))
                 throw FatalNLPError("IPOPT rejected Scalatron scaling factors.");
@@ -382,10 +392,25 @@ namespace EMTG
             const int method = myOptions.get_IPOPT_scaling_method();
             const bool useScalatron = method == 1;
             scalatronMultipliers.clear();
-            // Each MBH slide has a new seed. Refresh PJRN once per solve and
-            // leave its derivatives in the normal exact-point callback cache.
+            // IPOPT moves out-of-range inputs into the variable box. Do not
+            // normalize every subsequent step at an inadmissible launch angle
+            // (or other invalid coordinate). Only the PJRN reference moves.
+            bool projected = false;
             if (useScalatron)
             {
+                for (size_t k = 0; k < nX; ++k)
+                {
+                    const double value = X_unscaled[k] _GETVALUE;
+                    if (!std::isfinite(value))
+                        throw std::runtime_error("IPOPT initial decision vector contains NaN or infinity.");
+                    const double bounded = std::clamp(value, myProblem->Xlowerbounds[k], myProblem->Xupperbounds[k]);
+                    if (value != bounded)
+                    {
+                        projected = true;
+                        X_unscaled[k] = bounded;
+                    }
+                }
+
                 // An incomplete seed must never inherit a row from a previous
                 // solve. The mission fills the full buffers in FilamentFinder.
                 const double missing = std::numeric_limits<double>::quiet_NaN();
@@ -399,6 +424,17 @@ namespace EMTG
                 throw std::runtime_error("IPOPT initial function or derivative vector contains NaN or infinity, or has invalid dimensions.");
             if (useScalatron)
                 apply_scalatron();
+            if (projected)
+            {
+                // Preserve the exact physical input for feasibility checks and
+                // the chaperone. The scaled vector passed to IPOPT never moved.
+                X_unscaled = X0_unscaled;
+                auto& seedF = missionF.empty() ? F : missionF;
+                std::fill(seedF.begin(), seedF.end(), std::numeric_limits<double>::quiet_NaN());
+                evaluate_current_point(false);
+                if (!current_functions_are_finite(false))
+                    throw std::runtime_error("IPOPT initial function vector contains NaN or infinity, or has invalid dimensions.");
+            }
             if (!myOptions.get_quiet_NLP())
                 std::cout << "IPOPT scaling method: " << scaling_method(method)
                           << (useScalatron ? " (Scalatron PJRN)" : "") << std::endl;
