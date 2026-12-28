@@ -23,6 +23,7 @@ scripts/*
 !scripts/audit-release-paths.py
 !scripts/build_test_ephemeris.py
 !scripts/prepare_test_ephemeris.py
+!scripts/check_cartesian_launch.py
 !scripts/check_filament_finder.py
 !scripts/check_spice_derivatives.py
 !scripts/verify_test_ephemeris.py

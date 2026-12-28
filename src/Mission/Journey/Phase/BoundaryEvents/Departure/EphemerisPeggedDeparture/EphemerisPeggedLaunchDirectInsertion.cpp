@@ -19,6 +19,10 @@
 
 #include "EphemerisPeggedLaunchDirectInsertion.h"
 
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
 namespace EMTG
 {
     namespace BoundaryEvents
@@ -207,17 +211,7 @@ namespace EMTG
                 }
                 this->X_scale_factors->push_back(this->myUniverse->LU / this->myUniverse->TU);
                 this->Xdescriptions->push_back(prefix + "magnitude of outgoing velocity asymptote");
-                this->Xindex_C3 = this->Xdescriptions->size() - 1;
-
-                //C3 affects all three velocity components and mass
-                this->Derivatives_of_StateBeforeEvent.push_back({ this->Xindex_C3, 3, 1.0 });
-                this->dIndex_C3_vx = this->Derivatives_of_StateBeforeEvent.size() - 1;
-                this->Derivatives_of_StateBeforeEvent.push_back({ this->Xindex_C3, 4, 1.0 });
-                this->dIndex_C3_vy = this->Derivatives_of_StateBeforeEvent.size() - 1;
-                this->Derivatives_of_StateBeforeEvent.push_back({ this->Xindex_C3, 5, 1.0 });
-                this->dIndex_C3_vz = this->Derivatives_of_StateBeforeEvent.size() - 1;
-                this->Derivatives_of_StateBeforeEvent.push_back({ this->Xindex_C3, 6, 1.0 });
-                this->dIndex_C3_mass = this->Derivatives_of_StateBeforeEvent.size() - 1;
+                this->Xindex_velocity = this->Xdescriptions->size() - 1;
             }
 
             //Step 4: RA
@@ -227,10 +221,6 @@ namespace EMTG
                 this->X_scale_factors->push_back(math::TwoPI);
                 this->Xdescriptions->push_back(prefix + "RA of departure asymptote");
                 this->Xindex_RLA = this->Xdescriptions->size() - 1;
-                this->Derivatives_of_StateBeforeEvent.push_back({ this->Xindex_RLA, 3, 1.0 });
-                this->dIndex_RLA_vx = this->Derivatives_of_StateBeforeEvent.size() - 1;
-                this->Derivatives_of_StateBeforeEvent.push_back({ this->Xindex_RLA, 4, 1.0 });
-                this->dIndex_RLA_vy = this->Derivatives_of_StateBeforeEvent.size() - 1;
             }
             
             //Step 5: DEC
@@ -248,6 +238,26 @@ namespace EMTG
                 this->X_scale_factors->push_back(math::TwoPI);
                 this->Xdescriptions->push_back(prefix + "DEC of departure asymptote");
                 this->Xindex_DLA = this->Xdescriptions->size() - 1;
+            }
+
+            useCartesian = configure_launch_coordinates();
+            if (useCartesian)
+                calcbounds_cartesian_launch();
+            else
+            {
+                //C3 affects all three velocity components and mass
+                this->Derivatives_of_StateBeforeEvent.push_back({ this->Xindex_velocity, 3, 1.0 });
+                this->dIndex_C3_vx = this->Derivatives_of_StateBeforeEvent.size() - 1;
+                this->Derivatives_of_StateBeforeEvent.push_back({ this->Xindex_velocity, 4, 1.0 });
+                this->dIndex_C3_vy = this->Derivatives_of_StateBeforeEvent.size() - 1;
+                this->Derivatives_of_StateBeforeEvent.push_back({ this->Xindex_velocity, 5, 1.0 });
+                this->dIndex_C3_vz = this->Derivatives_of_StateBeforeEvent.size() - 1;
+                this->Derivatives_of_StateBeforeEvent.push_back({ this->Xindex_velocity, 6, 1.0 });
+                this->dIndex_C3_mass = this->Derivatives_of_StateBeforeEvent.size() - 1;
+                this->Derivatives_of_StateBeforeEvent.push_back({ this->Xindex_RLA, 3, 1.0 });
+                this->dIndex_RLA_vx = this->Derivatives_of_StateBeforeEvent.size() - 1;
+                this->Derivatives_of_StateBeforeEvent.push_back({ this->Xindex_RLA, 4, 1.0 });
+                this->dIndex_RLA_vy = this->Derivatives_of_StateBeforeEvent.size() - 1;
                 this->Derivatives_of_StateBeforeEvent.push_back({ this->Xindex_DLA, 3, 1.0 });
                 this->dIndex_DLA_vx = this->Derivatives_of_StateBeforeEvent.size() - 1;
                 this->Derivatives_of_StateBeforeEvent.push_back({ this->Xindex_DLA, 4, 1.0 });
@@ -267,6 +277,167 @@ namespace EMTG
                 this->Derivatives_of_StateBeforeEvent.push_back({ this->Xindex_InitialMassMultiplier, 6, 1.0 });
                 this->dIndex_InitialMassMultiplier_mass = this->Derivatives_of_StateBeforeEvent.size() - 1;
             }
+        }
+
+        // Choose the chart once, before creating the sparse mission Jacobian. A
+        // hop, line search or derivative probe must never change the NLP shape.
+        bool EphemerisPeggedLaunchDirectInsertion::configure_launch_coordinates()
+        {
+            if (!isFirstEventInMission)
+                return false;
+
+            const bool optimize = myOptions->NLP_solver_mode == NLPMode::Optimize
+                && (myOptions->run_inner_loop == InnerLoopSolverType::NLP
+                    || (myOptions->run_inner_loop == InnerLoopSolverType::MBH && myOptions->seed_MBH));
+            const double speedLimit = (*Xupperbounds)[Xindex_velocity];
+            const double decLimit = (*Xupperbounds)[Xindex_DLA];
+            const bool supported = !hasBipropManeuver
+                && myOptions->objective_type != ObjectiveFunctionType::MINIMIZE_INITIAL_IMPULSE
+                && !(myOptions->objective_type == ObjectiveFunctionType::MINIMIZE_DELTAV
+                    && myOptions->include_initial_impulse_in_cost)
+                && (*Xlowerbounds)[Xindex_velocity] == 0.0 && speedLimit > 0.0
+                && (*Xupperbounds)[Xindex_RLA] - (*Xlowerbounds)[Xindex_RLA] >= math::TwoPI
+                && decLimit > 0.0 && (*Xlowerbounds)[Xindex_DLA] == -decLimit;
+
+            // Match by full event name, as in Mission::construct_initial_guess.
+            const std::array<std::string, 3> components = {
+                prefix + "V_infinity_out_x", prefix + "V_infinity_out_y", prefix + "V_infinity_out_z" };
+            auto& seed = myOptions->trialX;
+            std::array<size_t, 3> spherical;
+            size_t cartesianCount = 0;
+            for (size_t i = 0; i < 3; ++i)
+            {
+                spherical[i] = seed.size();
+                for (size_t j = 0; j < seed.size(); ++j)
+                {
+                    const auto& name = std::get<0>(seed[j]);
+                    if (name == (*Xdescriptions)[Xindex_velocity + i])
+                        spherical[i] = j;
+                    if (name == components[i])
+                        ++cartesianCount;
+                }
+            }
+
+            if (cartesianCount)
+            {
+                // An exported Cartesian decision vector can be evaluated or
+                // optimized again even after convergence to a nonzero speed.
+                if (!supported || myJourneyOptions->freeze_decision_variables
+                    || (!optimize && myOptions->run_inner_loop != InnerLoopSolverType::RUN_TRIALX))
+                    throw std::invalid_argument(prefix + "Cartesian launch incompatible with these bounds, objective or solver mode.");
+                for (size_t i = 0; i < 3; ++i)
+                    if (spherical[i] != seed.size() || std::count_if(seed.begin(), seed.end(),
+                        [&](const auto& item) { return std::get<0>(item) == components[i]; }) != 1)
+                        throw std::invalid_argument(prefix + "Expected exactly three Cartesian launch components and no spherical coordinates.");
+            }
+            else
+            {
+                if (!optimize || myJourneyOptions->freeze_decision_variables
+                    || std::find(spherical.begin(), spherical.end(), seed.size()) != spherical.end())
+                    return false;
+
+                const double speed = std::get<1>(seed[spherical[0]]);
+                const double ra = std::get<1>(seed[spherical[1]]);
+                const double dec = std::get<1>(seed[spherical[2]]);
+                if (!std::isfinite(speed) || !std::isfinite(ra) || !std::isfinite(dec))
+                    return false;
+
+                // Angular sensitivity is proportional to speed. Change coordinates
+                // below sqrt(machine epsilon) of the launch speed scale. Keep
+                // every nonzero vector, including the direction of tiny inputs.
+                const double threshold = std::sqrt(std::numeric_limits<double>::epsilon())
+                    * std::min(speedLimit, (*X_scale_factors)[Xindex_velocity]);
+                if (speed < 0.0 || speed > threshold)
+                    return false;
+                if (!supported)
+                {
+                    // A scalar impulse cost or a restricted sector needs the polar
+                    // chart. At exactly zero the two angles have no physical effect.
+                    if (speed == 0.0 && (*Xlowerbounds)[Xindex_velocity] == 0.0)
+                        for (size_t i = 1; i < 3; ++i)
+                        {
+                            const size_t k = Xindex_velocity + i;
+                            std::get<1>(seed[spherical[i]]) = 0.5 * ((*Xlowerbounds)[k] + (*Xupperbounds)[k]);
+                        }
+                    return false;
+                }
+
+                // Only the mission's private, assembled trialX needs conversion.
+                const double horizontal = speed * std::cos(dec);
+                const double v[] = { horizontal * std::cos(ra), horizontal * std::sin(ra), speed * std::sin(dec) };
+                for (size_t i = 0; i < 3; ++i)
+                    seed[spherical[i]] = { components[i], speed == 0.0 ? 0.0 : v[i] };
+            }
+
+            maxC3 = speedLimit * speedLimit;
+            maxSinDlaSquared = std::sin(decLimit) * std::sin(decLimit);
+            for (size_t i = 0; i < 3; ++i)
+            {
+                const size_t k = Xindex_velocity + i;
+                (*Xdescriptions)[k] = components[i];
+                const double limit = i == 2 ? speedLimit * std::sin(decLimit) : speedLimit;
+                (*Xlowerbounds)[k] = -limit;
+                (*Xupperbounds)[k] = limit;
+                (*X_scale_factors)[k] = limit;
+            }
+            return true;
+        }
+
+        void EphemerisPeggedLaunchDirectInsertion::calcbounds_cartesian_launch()
+        {
+            // C3 and the symmetric declination cone are smooth polynomials,
+            // including at the origin. Neither requires a unit direction.
+            auto addLimit = [&](const std::string& label, std::array<size_t, 3>& gradient)
+            {
+                Flowerbounds->push_back(-math::LARGE);
+                Fupperbounds->push_back(0.0);
+                Fdescriptions->push_back(prefix + label);
+                for (size_t i = 0; i < 3; ++i)
+                    create_sparsity_entry(Fdescriptions->size() - 1, Xindex_velocity + i, gradient[i]);
+            };
+            addLimit("launch C3 limit", c3Gradient);
+            if (maxSinDlaSquared < 1.0)
+                addLimit("launch declination cone", dlaGradient);
+
+            for (size_t i = 0; i < 3; ++i)
+            {
+                Derivatives_of_StateBeforeEvent.emplace_back(Xindex_velocity + i, 3 + i, 1.0);
+                if (useLV)
+                {
+                    massDerivatives[i] = Derivatives_of_StateBeforeEvent.size();
+                    Derivatives_of_StateBeforeEvent.emplace_back(Xindex_velocity + i, 6, 0.0);
+                }
+            }
+        }
+
+        void EphemerisPeggedLaunchDirectInsertion::process_cartesian_launch(const std::vector<doubleType>& X,
+            std::vector<doubleType>& F, size_t& Findex, std::vector<double>& G, bool needG)
+        {
+            const auto& vx = X[Xindex_velocity];
+            const auto& vy = X[Xindex_velocity + 1];
+            const auto& vz = X[Xindex_velocity + 2];
+            C3 = vx * vx + vy * vy + vz * vz;
+            F[Findex++] = C3 / maxC3 - 1.0;
+            if (maxSinDlaSquared < 1.0)
+                F[Findex++] = (vz * vz - maxSinDlaSquared * C3) / maxC3;
+
+            for (size_t i = 0; i < 3; ++i)
+            {
+                const size_t k = Xindex_velocity + i;
+                state_before_event(3 + i) += X[k];
+                if (needG)
+                {
+                    const double derivative = 2.0 * (X[k] _GETVALUE) * (*X_scale_factors)[k] / maxC3;
+                    G[c3Gradient[i]] = derivative;
+                    if (maxSinDlaSquared < 1.0)
+                        G[dlaGradient[i]] = derivative * ((i == 2 ? 1.0 : 0.0) - maxSinDlaSquared);
+                }
+            }
+
+            // Report angles only. Do not differentiate atan2 at the origin or poles.
+            const double horizontal = std::hypot(vx _GETVALUE, vy _GETVALUE);
+            RLA = horizontal == 0.0 ? 0.0 : std::atan2(vy _GETVALUE, vx _GETVALUE);
+            DLA = (C3 _GETVALUE) == 0.0 ? 0.0 : std::atan2(vz _GETVALUE, horizontal);
         }
 
         void EphemerisPeggedLaunchDirectInsertion::calcbounds_virtual_propellant_constraints()
@@ -416,47 +587,23 @@ namespace EMTG
                 }
             }//end ephemeris and derivatives
 
-            //Step 3: initial velocity magnitude
-            doubleType vinf_out = X[Xindex++];
-            this->C3 = vinf_out * vinf_out;
+            doubleType vinf_out = 0.0;
+            if (useCartesian)
+            {
+                process_cartesian_launch(X, F, Findex, G, needG);
+                Xindex += 3;
+            }
+            else
+            {
+                vinf_out = X[Xindex++];
+                this->C3 = vinf_out * vinf_out;
+                this->RLA = X[Xindex++];
+                this->DLA = X[Xindex++];
+                process_spherical_launch(vinf_out, needG);
+            }
 
-            //Step 4: RA
-            this->RLA = X[Xindex++];
-
-            //Step 5: DEC
-            this->DLA = X[Xindex++];
-
-            //Step 6: if desired, initial mass multiplier
             if (this->isFirstEventInMission && this->myOptions->allow_initial_mass_to_vary)
-            {
                 this->InitialMassMultiplier = X[Xindex++];
-            }
-
-            //Step 7: construct the new velocity vector
-            doubleType cosDLA = cos(DLA);
-            doubleType sinDLA = sin(DLA);
-            doubleType cosRLA = cos(RLA);
-            doubleType sinRLA = sin(RLA);
-            this->state_before_event(3) += vinf_out * cosRLA * cosDLA;
-            this->state_before_event(4) += vinf_out * sinRLA * cosDLA;
-            this->state_before_event(5) += vinf_out * sinDLA;
-
-            if (needG)
-            {
-                //derivatives with respect to C3
-                std::get<2>(this->Derivatives_of_StateBeforeEvent[this->dIndex_C3_vx]) = (cosRLA * cosDLA)_GETVALUE;
-                std::get<2>(this->Derivatives_of_StateBeforeEvent[this->dIndex_C3_vy]) = (sinRLA * cosDLA)_GETVALUE;
-                std::get<2>(this->Derivatives_of_StateBeforeEvent[this->dIndex_C3_vz]) = sinDLA _GETVALUE;
-
-                //derivatives with respect to RLA
-                std::get<2>(this->Derivatives_of_StateBeforeEvent[this->dIndex_RLA_vx]) = (vinf_out * -sinRLA * cosDLA)_GETVALUE;
-                std::get<2>(this->Derivatives_of_StateBeforeEvent[this->dIndex_RLA_vy]) = (vinf_out *  cosRLA * cosDLA)_GETVALUE;
-
-                //derivatives with respect to DLA
-                std::get<2>(this->Derivatives_of_StateBeforeEvent[this->dIndex_DLA_vx]) = (vinf_out * cosRLA * -sinDLA)_GETVALUE;
-                std::get<2>(this->Derivatives_of_StateBeforeEvent[this->dIndex_DLA_vy]) = (vinf_out * sinRLA * -sinDLA)_GETVALUE;
-                std::get<2>(this->Derivatives_of_StateBeforeEvent[this->dIndex_DLA_vz]) = (vinf_out * cosDLA)_GETVALUE;
-            }
 
             //Step 8: construct the new mass
             if (this->useLV)
@@ -464,20 +611,26 @@ namespace EMTG
                 this->myLaunchVehicle->computePerformance(this->C3, this->myOptions->LV_margin);
                 doubleType launch_mass = this->myLaunchVehicle->getDeliveredMass();
 
+                double dm_dC3 = 0.0;
                 if (launch_mass > this->myJourneyOptions->maximum_mass)
                 {
                     this->MassBeforeMultiplier = this->myJourneyOptions->maximum_mass;
-                    this->dm_dVinfinityOut = 0.0;
                 }
                 else
                 {
                     this->MassBeforeMultiplier = launch_mass;
-                    this->dm_dVinfinityOut = (this->myLaunchVehicle->getdmdC3() * (2.0 * vinf_out)
-                        * this->InitialMassMultiplier)_GETVALUE;
+                    dm_dC3 = this->myLaunchVehicle->getdmdC3() * (this->InitialMassMultiplier _GETVALUE);
                 }
 
                 this->state_before_event(6) = this->MassBeforeMultiplier * this->InitialMassMultiplier;
-                std::get<2>(this->Derivatives_of_StateBeforeEvent[this->dIndex_C3_mass]) = this->dm_dVinfinityOut;
+                if (useCartesian)
+                {
+                    for (size_t i = 0; i < 3; ++i)
+                        std::get<2>(Derivatives_of_StateBeforeEvent[massDerivatives[i]]) =
+                            2.0 * dm_dC3 * (X[Xindex_velocity + i] _GETVALUE);
+                }
+                else
+                    std::get<2>(Derivatives_of_StateBeforeEvent[dIndex_C3_mass]) = 2.0 * dm_dC3 * (vinf_out _GETVALUE);
 
                 if (this->isFirstEventInMission && this->myOptions->allow_initial_mass_to_vary)
                     std::get<2>(this->Derivatives_of_StateBeforeEvent[this->dIndex_InitialMassMultiplier_mass]) = this->MassBeforeMultiplier _GETVALUE;
@@ -518,7 +671,8 @@ namespace EMTG
                 }
                 else
                 {
-                    std::get<2>(this->Derivatives_of_StateBeforeEvent[this->dIndex_C3_mass]) = 0.0;
+                    if (!useCartesian)
+                        std::get<2>(this->Derivatives_of_StateBeforeEvent[this->dIndex_C3_mass]) = 0.0;
                 }
 
                 if (this->isFirstEventInMission && this->myOptions->allow_initial_mass_to_vary)
@@ -526,6 +680,34 @@ namespace EMTG
                         * this->state_before_event(6) / (this->state_before_event(6) + this->chemical_fuel_used + this->chemical_oxidizer_used) )_GETVALUE;
             }
         }//process_event_left_side()
+
+        void EphemerisPeggedLaunchDirectInsertion::process_spherical_launch(const doubleType& vinf_out, bool needG)
+        {
+            doubleType cosDLA = cos(DLA);
+            doubleType sinDLA = sin(DLA);
+            doubleType cosRLA = cos(RLA);
+            doubleType sinRLA = sin(RLA);
+            this->state_before_event(3) += vinf_out * cosRLA * cosDLA;
+            this->state_before_event(4) += vinf_out * sinRLA * cosDLA;
+            this->state_before_event(5) += vinf_out * sinDLA;
+
+            if (needG)
+            {
+                //derivatives with respect to C3
+                std::get<2>(this->Derivatives_of_StateBeforeEvent[this->dIndex_C3_vx]) = (cosRLA * cosDLA)_GETVALUE;
+                std::get<2>(this->Derivatives_of_StateBeforeEvent[this->dIndex_C3_vy]) = (sinRLA * cosDLA)_GETVALUE;
+                std::get<2>(this->Derivatives_of_StateBeforeEvent[this->dIndex_C3_vz]) = sinDLA _GETVALUE;
+
+                //derivatives with respect to RLA
+                std::get<2>(this->Derivatives_of_StateBeforeEvent[this->dIndex_RLA_vx]) = (vinf_out * -sinRLA * cosDLA)_GETVALUE;
+                std::get<2>(this->Derivatives_of_StateBeforeEvent[this->dIndex_RLA_vy]) = (vinf_out *  cosRLA * cosDLA)_GETVALUE;
+
+                //derivatives with respect to DLA
+                std::get<2>(this->Derivatives_of_StateBeforeEvent[this->dIndex_DLA_vx]) = (vinf_out * cosRLA * -sinDLA)_GETVALUE;
+                std::get<2>(this->Derivatives_of_StateBeforeEvent[this->dIndex_DLA_vy]) = (vinf_out * sinRLA * -sinDLA)_GETVALUE;
+                std::get<2>(this->Derivatives_of_StateBeforeEvent[this->dIndex_DLA_vz]) = (vinf_out * cosDLA)_GETVALUE;
+            }
+        }
 
         void EphemerisPeggedLaunchDirectInsertion::process_virtual_propellant_constraints(const std::vector<doubleType>& X,
             size_t& Xindex,

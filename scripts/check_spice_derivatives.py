@@ -69,9 +69,12 @@ def check_case(executable, root, name, options, launch, duration):
     with (case / 'default/XFfile.csv').open(encoding='utf8') as stream:
         rows = list(csv.reader(stream))
     functions = next(i for i, row in enumerate(rows) if row[0] == 'Findex') + 1
+    # Cartesian launch adds speed and possibly declination inequalities
+    # to the solver. The legacy trialX probes retain the original rows.
+    solver_rows = {}
     for i, axis in enumerate(('x', 'y', 'z', 'xdot', 'ydot', 'zdot'), start=2):
-        if not rows[functions + i][1].endswith('match point ' + axis):
-            raise AssertionError('changed Earth-Mars row numbering')
+        solver_rows[i], = (j for j, row in enumerate(rows[functions:])
+                           if row and row[1].endswith('match point ' + axis))
     for column, label in TIME_COLUMNS.items():
         if label not in rows[column + 1][1]:
             raise AssertionError(f'missing {label}')
@@ -87,7 +90,7 @@ def check_case(executable, root, name, options, launch, duration):
             # Compare all three position and all three velocity match rows.
             for i in range(2, 8):
                 reference = (plus[i] - minus[i]) * scale / (2 * h)
-                key = i, column
+                key = solver_rows[i], column
                 # Near MJD 52501 the 10 s and 1 s Mars velocity differences
                 # disagree enough to shift local match partials by 3.2 ppm.
                 relative = 2e-6 if name == 'interior' else 5e-6
@@ -95,7 +98,7 @@ def check_case(executable, root, name, options, launch, duration):
                     if not math.isclose(value, reference, abs_tol=tolerance, rel_tol=relative):
                         raise AssertionError(f'{name} {mode} F[{i}] wrt X[{column}] at {h}s '
                                              f'analytic {value:.12g}, centered {reference:.12g}')
-                if key == (3, 0):
+                if i == 3 and column == 0:
                     if name == 'interior' and h >= 5 and not math.isclose(default[key], reference, rel_tol=2e-6):
                         raise AssertionError(f'launch epoch Y partial {default[key]} vs {reference}')
                     print(f'{name} +/-{h}s  Y epoch partial  default {default[key]:.12g}  '
