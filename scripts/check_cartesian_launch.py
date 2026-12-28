@@ -15,6 +15,7 @@ POLAR = ('magnitude of outgoing velocity asymptote', 'RA of departure asymptote'
          'DEC of departure asymptote')
 XYZ = tuple('V_infinity_out_' + axis for axis in 'xyz')
 DLA = math.radians(28.5)
+LIMIT = math.sqrt(10.0)  # Falcon 9 RTLS C3 bound in km^2/s^2
 
 
 def require(ok, message):
@@ -26,6 +27,12 @@ def launch(source, values, labels=POLAR):
     for label, target, value in zip(POLAR, labels, values):
         source, count = re.subn(label + ' ,.*', f'{target} ,{value:.17g}', source)
         require(count == 1, f'missing {label}')
+    if labels == XYZ and len(values) == 4:
+        # Supply speed independently, including off the linkage surface.
+        source, count = re.subn(r'^(.+: )V_infinity_out_z ,.*$',
+                                rf'\g<0>\n\g<1>V_infinity_out_speed ,{values[3]:.17g}',
+                                source, flags=re.M)
+        require(count == 1, 'missing Cartesian launch')
     return source
 
 
@@ -55,10 +62,10 @@ def run(exe, directory, options, *, probe=False, evaluate=False):
     return result.stdout, tuple(labels[1:4]), vector, values
 
 
-def check_replay(exe, root, source):
+def check_replay(exe, root, source, case, variables):
     # Put the actual reported vector back into a trialX file. Verify that
     # objective, cone and trajectory rows all describe the same physical point.
-    directory = root / 'angles-0'
+    directory = root / case
     report, = directory.glob('*.emtg')
     lines = report.read_text(encoding='utf8').splitlines()
 
@@ -66,43 +73,61 @@ def check_replay(exe, root, source):
         return next(line for line in lines if line.startswith(name + ',')).split(',')[1:]
 
     trial = [f'{label[2:]} ,{x}' for label, x in zip(fields('Xdescriptions'), fields('Decision Vector:'))]
-    require(len(trial) == 16, 'incomplete launch decision vector')
+    require(len(trial) == variables, 'incomplete launch decision vector')
     replay = re.sub(r'BEGIN_TRIALX.*?END_TRIALX', 'BEGIN_TRIALX\n' + '\n'.join(trial) + '\nEND_TRIALX',
                     source, flags=re.S)
-    _, labels, _, values = run(exe, root / 'restart', replay, evaluate=True)
+    _, labels, _, values = run(exe, root / f'restart-{case}', replay, evaluate=True)
     expected = list(map(float, fields('Constraint_Vector')))
     require(labels == XYZ and len(expected) == len(values) and
             all(math.isclose(x, y, abs_tol=1e-11) for x, y in zip(values, expected)),
             'cannot replay the exported Cartesian trajectory')
 
 
-def derivatives(exe, root, source, tag, xyz):
-    # The mission objective is -initial mass / 5000, including the launch
-    # vehicle's polynomial in C3. Probe the full sparse solver callbacks.
-    source = source.replace('objective_type 2', 'objective_type 3')
-    options = launch(source, xyz, XYZ)
-    log, labels, _, _ = run(exe, root / tag, options, probe=True)
-    require(labels == XYZ, labels)
+def solver_derivatives(log):
     gradient = {int(j): float(x) for j, x in re.findall(r'grad_f\[\s*(\d+)\]\s*=\s*(\S+)', log)}
     jacobian = {(int(i) + 1, int(j)): float(x) for i, j, x in
                 re.findall(r'jac_g\s*\[\s*(\d+),\s*(\d+)\]\s*=\s*(\S+)', log)}
+    return gradient, jacobian
+
+
+def derivatives(exe, root, source, tag, point, objective=3, launch_rows=2):
+    # Probe full sparse solver callbacks, including the scalar speed column
+    # when the objective requires an independent impulse magnitude.
+    source = source.replace('objective_type 2', f'objective_type {objective}')
+    options = launch(source, point, XYZ)
+    log, labels, vector, values = run(exe, root / tag, options, probe=True)
+    require(labels == XYZ, labels)
+    gradient, jacobian = solver_derivatives(log)
     with (root / tag / 'XFfile.csv').open(encoding='utf8') as stream:
         rows = list(csv.reader(stream))
+    if len(point) == 4:
+        speed = point[3]
+        require(len(vector) == 17 and rows[5][1].endswith('V_infinity_out_speed')
+                and float(rows[5][-4]) == 0.0 and math.isclose(float(rows[5][-3]), LIMIT)
+                and math.isclose(float(rows[5][-2]), LIMIT)
+                and math.isclose(vector[4], speed, abs_tol=1e-12), 'wrong speed bounds, scale or replay')
+        link_row = rows[next(i for i, row in enumerate(rows) if row[0] == 'Findex') + 2]
+        require(float(link_row[-3]) == float(link_row[-2]) == 0.0, 'speed linkage must be an equality')
+        c3 = sum(x*x for x in point[:3])
+        link = (c3 - speed**2) / (min(1., LIMIT) * math.sqrt(c3 + speed**2 + sys.float_info.epsilon**2 * 10))
+        require(abs(link) > 1e-3 and math.isclose(values[1], link, abs_tol=1e-12), 'speed linkage')
+        impulse = speed if objective == 25 else speed + math.hypot(*vector[-4:-1])
+        require(math.isclose(values[0], impulse, abs_tol=1e-12), f'{tag} impulse cost in km/s')
     # Resolve the regularized cone at speeds below sqrt(epsilon) times
     # the launch speed limit. The other rows need a larger step.
     step = 1e-12 if tag == 'slow' else 1e-6
-    for j in range(1, 4):
+    for j in range(1, len(point) + 1):
         scale = float(rows[j+1][-2])
 
         def sample(sign):
-            point = list(xyz)
-            point[j-1] += sign * step * scale
-            return run(exe, root / f'{tag}-{j}-{sign}', launch(source, point, XYZ), evaluate=True)[3]
+            shifted = list(point)
+            shifted[j-1] += sign * step * scale
+            return run(exe, root / f'{tag}-{j}-{sign}', launch(source, shifted, XYZ), evaluate=True)[3]
 
         # Centered differences avoid a first-order bias on the quadratic
         # speed, cone and mass terms at the zero vector.
         plus, minus = sample(1), sample(-1)
-        require(len(plus) == len(minus) == 15, 'missing launch inequalities')
+        require(len(plus) == len(minus) == 13 + launch_rows, 'wrong launch row count')
         for i, (p, m) in enumerate(zip(plus, minus)):
             if tag == 'slow' and i != 2:
                 continue
@@ -110,10 +135,183 @@ def derivatives(exe, root, source, tag, xyz):
             numeric = (p - m) / (2 * step)
             require(math.isclose(analytic, numeric, abs_tol=2e-6, rel_tol=1e-5),
                     f'{tag} F[{i}] X[{j}] analytic {analytic} centered {numeric}')
-        require(any(abs(jacobian[i, j]) > 1e-4 for i in range(4, 10)), 'lost match-point sensitivity')
-        expected = 2 * 89.5 * xyz[j-1] * scale / 5000
-        require(math.isclose(gradient[j], expected, abs_tol=1e-12), 'launch mass gradient')
+        if j <= 3:
+            first_match = launch_rows + 2
+            require(any(abs(jacobian[i, j]) > 1e-4 for i in range(first_match, first_match + 6)),
+                    'lost match-point sensitivity')
+        # Initial mass uses the vehicle polynomial in C3. Objectives 0 and
+        # 25 differentiate the impulse magnitude in km/s, once.
+        if objective == 3:
+            expected = 2 * 89.5 * point[j-1] * scale / 5000
+        else:
+            expected = LIMIT if j == 4 else 0.0
+        require(math.isclose(gradient[j], expected, abs_tol=1e-12), f'{tag} objective gradient X[{j}]')
     print(f'{tag}  Cartesian centered differences passed')
+
+
+def zero_paths(exe, root, source, tag, directions, variables):
+    # A bounded number of iterations isolates the coordinate invariance
+    # without requiring a particular local solution across IPOPT versions.
+    trajectories = []
+    for k, (ra, dec) in enumerate(directions):
+        options = launch(source, (0., ra, dec)).replace('NLP_iteration_limit 0', 'NLP_iteration_limit 5')
+        log, labels, _, _ = run(exe, root / f'{tag}-{k}', options)
+        require(labels == XYZ, 'zero speed retained arbitrary angles')
+        path = re.findall(r'^\s*(\d+)\s+(\S+)\s+(\S+)\s+(\S+)\s+', log, re.M)
+        require(len(path) >= 2, log)
+        trajectories.append(path)
+    require(trajectories.count(trajectories[0]) == len(directions), 'arbitrary angles changed optimizer path')
+
+    check_replay(exe, root, source, f'{tag}-0', variables)
+
+
+def restricted_launches(exe, root, source):
+    # One point away from both the origin and the linkage surface exercises
+    # all derivatives, including both DLA planes and both fixed RLA rows.
+    asymmetric = source.replace('DLA_bounds -28.5 28.5', 'DLA_bounds -10 20')
+    wrap = 'RLA_bounds 300 390\n' + asymmetric
+    fixed = 'RLA_bounds 35 35\n' + source.replace('DLA_bounds -28.5 28.5', 'DLA_bounds 10 10')
+    point = (1.1, .45, .33, 1.6)
+    derivatives(exe, root, wrap, 'impulse', point, objective=25, launch_rows=4)
+    derivatives(exe, root, 'include_initial_impulse_in_cost 1\n' + fixed,
+                'deltav', point, objective=0, launch_rows=4)
+    zero_paths(exe, root, wrap.replace('objective_type 2', 'objective_type 25'), 'sector',
+               ((math.radians(315), -.1), (math.radians(380), .3)), 17)
+
+    def geometry(tag, options, ra, dec, violations, speed=False):
+        # Send components alone. The auxiliary speed, if needed, must be
+        # reconstructed during replay. Inspect actual row bounds so that
+        # accidentally changing an equality to an inequality also fails.
+        ra, dec = math.radians(ra), math.radians(dec)
+        xyz = (math.cos(ra) * math.cos(dec), math.sin(ra) * math.cos(dec), math.sin(dec))
+        _, labels, x, values = run(exe, root / tag, launch(options, xyz, XYZ), evaluate=True)
+        require(labels == XYZ and len(x) == 16 + int(speed), f'{tag} wrong coordinates')
+        if speed:
+            require(math.isclose(x[4], 1.0) and abs(values[1]) < 1e-12, f'{tag} missing synthesized speed')
+        with (root / tag / 'XFfile.csv').open(encoding='utf8') as stream:
+            rows = iter(csv.reader(stream))
+            next(row for row in rows if row[0] == 'Findex')
+            functions = list(rows)
+        bad = {i for i in range(1, len(values) - 12)
+               if max(float(functions[i][-3]) - values[i], values[i] - float(functions[i][-2])) > 1e-8}
+        require(bad == violations, f'{tag} wrong launch violations {bad}, expected {violations}')
+
+    geometry('ra-narrow', 'RLA_bounds 0 90\n' + source, -30, 0, {3})
+    geometry('ra-wide-in', 'RLA_bounds -90 180\n' + source, 165, 0, set())
+    geometry('ra-wide-out', 'RLA_bounds -90 180\n' + source, 225, 0, {3})
+    geometry('wrapped-in', wrap, 350, 5, set(), True)
+    geometry('wrapped-out', wrap, 90, 5, {4}, True)
+    geometry('below', asymmetric, 0, -15, {2}, True)
+    geometry('above', asymmetric, 0, 25, {3}, True)
+    geometry('fixed-in', fixed, 35, 10, set(), True)
+    geometry('fixed-backward', fixed, 215, 10, {4}, True)
+    geometry('fixed-off', fixed, 30, 5, {2, 3}, True)
+    free = source.replace('Falcon_9_FT_(RTLS)', 'Fixed_Initial_Mass')
+    geometry('north', free.replace('-28.5 28.5', '5 90'), 0, -10, {2}, True)
+    geometry('south', free.replace('-28.5 28.5', '-90 -5'), 0, 10, {2}, True)
+    # At a prescribed pole there is no right ascension. Check the three
+    # independent equations and reject a tiny horizontal component even
+    # when it has no resolvable effect on the speed.
+    for pole in (90, -90):
+        options = 'RLA_bounds 35 35\n' + free.replace('-28.5 28.5', f'{pole} {pole}')
+        geometry(f'pole-{pole}', options, 0, pole, set(), True)
+        trial = launch(options, (1e-6, 0., math.copysign(1., pole), 1.), XYZ)
+        _, _, _, f = run(exe, root / f'off-pole-{pole}', trial, evaluate=True)
+        require(len(f) == 16 and f[2] > 1e-8, 'horizontal component at fixed pole')
+
+    # An auxiliary speed cannot understate an impulse by more than the
+    # feasibility tolerance, even when both are close to zero.
+    impulse = source.replace('objective_type 2', 'objective_type 25')
+    replay = launch(impulse, (2e-8, 0., 0., 0.), XYZ)
+    _, _, x, f = run(exe, root / 'understated-speed', replay, evaluate=True)
+    require(x[4] == f[0] == 0. and f[1] > 1e-8, 'near-zero speed mismatch was hidden')
+
+    # Isolate scalar costs without asymmetric declination or sector bounds.
+    for objective in (25, 0):
+        options = source.replace('objective_type 2', f'objective_type {objective}')
+        if objective == 0:
+            options = 'include_initial_impulse_in_cost 1\n' + options
+        _, labels, x, _ = run(exe, root / f'cost-{objective}', launch(options, (0., .2, .1)))
+        require(labels == XYZ and len(x) == 17, f'objective {objective} retained polar launch')
+
+
+def biprop_launch(exe, root, source):
+    # An on-board burn has an encoded mass and a separate multiplier. Check
+    # both derivatives, as well as speed and the two virtual tank variables.
+    source = source.replace('Falcon_9_FT_(RTLS)', 'Depart_With_Spacecraft_Thrusters')
+    source = 'allow_initial_mass_to_vary 1\n' + source.replace('objective_type 2', 'objective_type 3')
+    prefix = 'p0MGAnDSMsEphemerisPeggedLaunchDirectInsertion: '
+    for tag, speed, mass in [('zero', 0., 2215.625), ('burn', 1.1, 4000.)]:
+        alpha, delta, multiplier = .4, .3, .8
+        # At zero the 1772.5 kg post-launch mass recovers the feasible transfer.
+        final = mass * multiplier * math.exp(-1000 * speed / (320 * 9.80665))
+        fuel = (mass * multiplier - final) / 1.925
+        settings = {'event left state mass': mass, 'initial mass multiplier': multiplier,
+                    'virtual chemical fuel': fuel, 'virtual chemical oxidizer': fuel * .925}
+        polar = launch(source, (speed, alpha, delta))
+        xyz = (speed * math.cos(alpha) * math.cos(delta), speed * math.sin(alpha) * math.cos(delta),
+               speed * math.sin(delta))
+        cart = launch(source, xyz, XYZ)
+
+        def options(template, **changes):
+            fields = {**settings, **changes}
+            lines = ''.join(f'{prefix}{name} ,{value:.17g}\n' for name, value in fields.items())
+            return template.replace('END_TRIALX', lines + 'END_TRIALX')
+
+        directory = root / f'biprop-{tag}'
+        directory.mkdir()
+        _, _, _, reference = run(exe, directory / 'polar', options(polar), evaluate=True)
+        if speed:
+            # The legacy scalar chart must also differentiate encoded mass
+            # and its multiplier independently on the same flight.
+            log, _, _, _ = run(exe, directory / 'polar-probe', options(polar), probe=True)
+            require('No errors detected by derivative checker' in log, log)
+        settings['V_infinity_out_speed'] = speed
+        _, _, _, actual = run(exe, directory / 'replay', options(cart), evaluate=True)
+        # All physical rows after the launch constraints must agree, including
+        # trajectory matching, fuel and oxidizer. Skip added coordinate rows.
+        require(len(reference) == 15 and len(actual) > len(reference)
+                and abs(actual[1]) < 1e-12
+                and abs(actual[0] + final / 5000) < 1e-12
+                and abs(reference[0] - actual[0]) < 1e-12
+                and max(map(abs, reference[1:3])) < 1e-12
+                and all(math.isclose(x, y, abs_tol=2e-11)
+                        for x, y in zip(reference[1:], actual[-14:])), f'{tag} mass or propellant mismatch')
+
+        # At zero, verify automatic conversion from the original input too.
+        query = options(cart)
+        if speed == 0.:
+            require((directory / 'replay' / 'FilamentMars.emtg').is_file(),
+                    'zero-speed transfer is no longer feasible')
+            del settings['V_infinity_out_speed']
+            query = options(polar)
+        log, _, _, _ = run(exe, directory / 'probe', query, probe=True)
+        require('Initial guess missing value' not in log, log)
+        with (directory / 'probe/XFfile.csv').open(encoding='utf8') as stream:
+            rows = list(csv.reader(stream))
+        index = next(i for i, row in enumerate(rows) if row[0] == 'Findex')
+        columns = {row[1].split(": ", 1)[1]: (int(row[0]), float(row[-2])) for row in rows[1:index]
+                   if row[1].startswith('j0' + prefix)}
+        require(set(XYZ).issubset(columns) and 'V_infinity_out_speed' in columns, 'missing biprop lift')
+        if speed == 0.:
+            continue
+
+        # Compare the full cost and trajectory derivatives with physical
+        # centered differences, varying speed independently of direction.
+        gradient, jacobian = solver_derivatives(log)
+        h = 1e-6
+        for name, value in settings.items():
+            j, scale = columns[name]
+            plus, minus = (run(exe, directory / f'fd-{j}-{sign}',
+                               options(cart, **{name: value + sign * h * scale}), evaluate=True)[3]
+                           for sign in (1, -1))
+            require(len(plus) == len(minus) == len(actual), name)
+            for i, (p, m) in enumerate(zip(plus, minus)):
+                analytic = jacobian[i, j] if i else gradient[j]
+                fd = (p - m) / (2 * h)
+                require(math.isclose(analytic, fd, abs_tol=2e-6, rel_tol=1e-5),
+                        f'biprop F[{i}] {name} analytic {analytic} centered {fd}')
+    print('Biprop launch, rocket equation and centered differences passed.')
 
 
 def main(exe, root):
@@ -129,19 +327,7 @@ def main(exe, root):
     derivatives(exe, root, source, 'interior', (1.1, .7, .33))
     derivatives(exe, root, source, 'slow', (3e-10, -2e-10, 1e-10))
 
-    # A bounded number of iterations isolates the coordinate invariance
-    # without requiring a particular local solution across IPOPT versions.
-    trajectories = []
-    for k, (ra, dec) in enumerate(((0., 0.), (math.pi / 2, -.35), (math.pi, .35))):
-        options = launch(source, (0., ra, dec)).replace('NLP_iteration_limit 0', 'NLP_iteration_limit 5')
-        log, labels, _, _ = run(exe, root / f'angles-{k}', options)
-        require(labels == XYZ, 'zero speed retained arbitrary angles')
-        path = re.findall(r'^\s*(\d+)\s+(\S+)\s+(\S+)\s+(\S+)\s+', log, re.M)
-        require(len(path) >= 2, log)
-        trajectories.append(path)
-    require(trajectories.count(trajectories[0]) == 3, 'arbitrary angles changed optimizer path')
-
-    check_replay(exe, root, source)
+    zero_paths(exe, root, source, 'angles', ((0., 0.), (math.pi / 2, -.35), (math.pi, .35)), 16)
 
     # Legacy trialX remains a physical evaluation. The optimized chart must
     # preserve a tiny nonzero vector, including its direction.
@@ -173,17 +359,11 @@ def main(exe, root):
     _, labels, _, f = run(exe, root / 'unrestricted', launch(free, (0., 0., 0.)))
     require(labels == XYZ and len(f) == 14, 'unexpected restriction on a full-sphere launch')
 
-    for k, options in enumerate((
-            launch(source, (1., .4, .3)),
-            launch(source, (0., 1., -.1)).replace('objective_type 2', 'objective_type 25'),
-            'RLA_bounds 0 90\n' + launch(source, (0., 1., -.1)),
-            launch(source, (0., 1., -.1)).replace('DLA_bounds -28.5 28.5', 'DLA_bounds -10 20'))):
-        _, labels, vector, _ = run(exe, root / f'legacy-{k}', options)
-        require(labels == POLAR, 'unexpected conversion for scalar impulse or restricted direction')
-        if k:
-            midpoint = (math.pi / 4 if k == 2 else 0., math.radians(5) if k == 3 else 0.)
-            require(all(math.isclose(x, y, abs_tol=1e-12) for x, y in zip(vector[2:4], midpoint)),
-                    'undefined launch direction was not canonicalized')
+    _, labels, _, _ = run(exe, root / 'legacy', launch(source, (1., .4, .3)))
+    require(labels == POLAR, 'unexpected conversion of ordinary nonzero polar launch')
+    restricted_launches(exe, root, source)
+    biprop_launch(exe, root, source)
+    print('Launch bounds, zero-speed invariance and trajectory replay passed')
 
 
 if __name__ == '__main__':

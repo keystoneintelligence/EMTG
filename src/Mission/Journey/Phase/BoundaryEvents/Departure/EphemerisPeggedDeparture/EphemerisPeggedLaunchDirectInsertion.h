@@ -51,7 +51,7 @@ namespace EMTG
 
             math::Matrix<doubleType> get_periapse_state() { return math::Matrix<doubleType>(6, 1, 0.0); };//TODO: eventually I might use this to derive a periapse state?
 
-            size_t getXindex_of_initial_impulse() const override { return useCartesian ? SIZE_MAX : Xindex_velocity; }
+            size_t getXindex_of_initial_impulse() const override { return useCartesian ? Xindex_speed : Xindex_velocity; }
 
             //process
             void process_event(const std::vector<doubleType>& X,
@@ -119,9 +119,23 @@ namespace EMTG
             // Three consecutive columns. Either speed, RLA, DLA or Cartesian V-infinity.
             size_t Xindex_velocity = SIZE_MAX;
             bool useCartesian = false;
-            double maxC3 = 0.0;
+            size_t Xindex_speed = SIZE_MAX;
+            double speedLimit = 0.0;
+            double minDec, maxDec, raCenter, raWidth;
+            bool fixedPole = false;
             double maxSinDlaSquared = 1.0;
-            std::array<size_t, 3> massDerivatives, c3Gradient, dlaGradient;
+            std::array<size_t, 3> massDerivatives, dlaGradient;
+            std::array<size_t, 4> speedGradient;
+            std::array<size_t, 2> sectorGradient;
+
+            // Two-term linear rows for declination limits and fixed rays.
+            struct DirectionRow
+            {
+                size_t first, second;
+                double a, b;
+                size_t gradFirst, gradSecond;
+            };
+            std::vector<DirectionRow> directionRows;
             size_t Xindex_RLA;
             size_t Xindex_DLA;
             size_t dIndex_C3_vx;
@@ -144,6 +158,7 @@ namespace EMTG
             
             //propellant
             size_t Gindices_dVirtualChemicalFuel_dLeftMass;
+            size_t fuelMultiplierGradient, oxidizerMultiplierGradient;
             size_t Gindices_dVirtualChemicalFuel_dVinfinity;
             size_t Gindices_dVirtualChemicalOxidizer_dLeftMass;
             size_t Gindices_dVirtualChemicalOxidizer_dVinfinity;
