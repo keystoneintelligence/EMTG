@@ -304,7 +304,7 @@ namespace EMTG
                 prefix + "V_infinity_out_x", prefix + "V_infinity_out_y", prefix + "V_infinity_out_z" };
             auto& seed = myOptions->trialX;
             std::array<size_t, 3> spherical;
-            size_t cartesianCount = 0;
+            std::array<size_t, 3> cartesianCount{};
             for (size_t i = 0; i < 3; ++i)
             {
                 spherical[i] = seed.size();
@@ -314,11 +314,11 @@ namespace EMTG
                     if (name == (*Xdescriptions)[Xindex_velocity + i])
                         spherical[i] = j;
                     if (name == components[i])
-                        ++cartesianCount;
+                        ++cartesianCount[i];
                 }
             }
 
-            if (cartesianCount)
+            if (cartesianCount[0] || cartesianCount[1] || cartesianCount[2])
             {
                 // An exported Cartesian decision vector can be evaluated or
                 // optimized again even after convergence to a nonzero speed.
@@ -326,8 +326,7 @@ namespace EMTG
                     || (!optimize && myOptions->run_inner_loop != InnerLoopSolverType::RUN_TRIALX))
                     throw std::invalid_argument(prefix + "Cartesian launch incompatible with these bounds, objective or solver mode.");
                 for (size_t i = 0; i < 3; ++i)
-                    if (spherical[i] != seed.size() || std::count_if(seed.begin(), seed.end(),
-                        [&](const auto& item) { return std::get<0>(item) == components[i]; }) != 1)
+                    if (spherical[i] != seed.size() || cartesianCount[i] != 1)
                         throw std::invalid_argument(prefix + "Expected exactly three Cartesian launch components and no spherical coordinates.");
             }
             else
@@ -347,7 +346,7 @@ namespace EMTG
                 // every nonzero vector, including the direction of tiny inputs.
                 const double threshold = std::sqrt(std::numeric_limits<double>::epsilon())
                     * std::min(speedLimit, (*X_scale_factors)[Xindex_velocity]);
-                if (speed < 0.0 || speed > threshold)
+                if (speed < 0.0 || speed > threshold || (speed > 0.0 && std::abs(dec) > decLimit))
                     return false;
                 if (!supported)
                 {
@@ -385,8 +384,8 @@ namespace EMTG
 
         void EphemerisPeggedLaunchDirectInsertion::calcbounds_cartesian_launch()
         {
-            // C3 and the symmetric declination cone are smooth polynomials,
-            // including at the origin. Neither requires a unit direction.
+            // Both limits are smooth in Cartesian components, including
+            // at the origin. Neither requires a unit direction.
             auto addLimit = [&](const std::string& label, std::array<size_t, 3>& gradient)
             {
                 Flowerbounds->push_back(-math::LARGE);
@@ -418,8 +417,17 @@ namespace EMTG
             const auto& vz = X[Xindex_velocity + 2];
             C3 = vx * vx + vy * vy + vz * vz;
             F[Findex++] = C3 / maxC3 - 1.0;
+            // Normalize the cone by squared speed to resolve angular
+            // violations even for slow launches.
+            // The same squared relative resolution as chart selection keeps
+            // the denominator positive and the gradient finite at zero.
+            const doubleType denominator = C3 + std::numeric_limits<double>::epsilon() * maxC3;
+            doubleType cone = 0.0;
             if (maxSinDlaSquared < 1.0)
-                F[Findex++] = (vz * vz - maxSinDlaSquared * C3) / maxC3;
+            {
+                cone = (vz * vz - maxSinDlaSquared * C3) / denominator;
+                F[Findex++] = cone;
+            }
 
             for (size_t i = 0; i < 3; ++i)
             {
@@ -427,10 +435,11 @@ namespace EMTG
                 state_before_event(3 + i) += X[k];
                 if (needG)
                 {
-                    const double derivative = 2.0 * (X[k] _GETVALUE) * (*X_scale_factors)[k] / maxC3;
-                    G[c3Gradient[i]] = derivative;
+                    const double dC3 = 2.0 * (X[k] _GETVALUE) * (*X_scale_factors)[k];
+                    G[c3Gradient[i]] = dC3 / maxC3;
                     if (maxSinDlaSquared < 1.0)
-                        G[dlaGradient[i]] = derivative * ((i == 2 ? 1.0 : 0.0) - maxSinDlaSquared);
+                        G[dlaGradient[i]] = dC3 * ((i == 2 ? 1.0 : 0.0) - maxSinDlaSquared - (cone _GETVALUE))
+                            / (denominator _GETVALUE);
                 }
             }
 
@@ -669,11 +678,8 @@ namespace EMTG
                     std::get<2>(this->Derivatives_of_StateBeforeEvent[this->dIndex_mass_wrt_encodedMass]) = (this->state_before_event(6)
                         / (this->state_before_event(6) + this->chemical_oxidizer_used + this->chemical_fuel_used)) _GETVALUE;
                 }
-                else
-                {
-                    if (!useCartesian)
-                        std::get<2>(this->Derivatives_of_StateBeforeEvent[this->dIndex_C3_mass]) = 0.0;
-                }
+                else if (!useCartesian)
+                    std::get<2>(this->Derivatives_of_StateBeforeEvent[this->dIndex_C3_mass]) = 0.0;
 
                 if (this->isFirstEventInMission && this->myOptions->allow_initial_mass_to_vary)
                     std::get<2>(this->Derivatives_of_StateBeforeEvent[this->dIndex_InitialMassMultiplier_mass]) = (this->MassBeforeMultiplier 
@@ -766,7 +772,10 @@ namespace EMTG
             const bool& needG)
         {
             //add the event delta-v
-            this->EventDeterministicDeltav = sqrt(this->C3);
+            if ((this->C3 _GETVALUE) == 0.0)
+                this->EventDeterministicDeltav = 0.0;
+            else
+                this->EventDeterministicDeltav = sqrt(this->C3);
 
             //event-specific
             if (this->myOptions->objective_type == ObjectiveFunctionType::MINIMIZE_DELTAV
@@ -857,6 +866,10 @@ namespace EMTG
 
         void EphemerisPeggedLaunchDirectInsertion::output_maneuver_and_target_spec(std::ofstream& maneuver_spec_file, std::ofstream& target_spec_file, bool& haveManeuverNeedTarget)
         {
+            // No burn and no defined direction to unitize.
+            if ((C3 _GETVALUE) == 0.0)
+                return;
+
             //Step 1: maneuver spec
             //Step 1.1: instantiate and populate a maneuver spec object
             maneuver_spec_line myManeuverSpecLine(this->name);

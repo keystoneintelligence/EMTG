@@ -55,6 +55,27 @@ def run(exe, directory, options, *, probe=False, evaluate=False):
     return result.stdout, tuple(labels[1:4]), vector, values
 
 
+def check_replay(exe, root, source):
+    # Put the actual reported vector back into a trialX file. Verify that
+    # objective, cone and trajectory rows all describe the same physical point.
+    directory = root / 'angles-0'
+    report, = directory.glob('*.emtg')
+    lines = report.read_text(encoding='utf8').splitlines()
+
+    def fields(name):
+        return next(line for line in lines if line.startswith(name + ',')).split(',')[1:]
+
+    trial = [f'{label[2:]} ,{x}' for label, x in zip(fields('Xdescriptions'), fields('Decision Vector:'))]
+    require(len(trial) == 16, 'incomplete launch decision vector')
+    replay = re.sub(r'BEGIN_TRIALX.*?END_TRIALX', 'BEGIN_TRIALX\n' + '\n'.join(trial) + '\nEND_TRIALX',
+                    source, flags=re.S)
+    _, labels, _, values = run(exe, root / 'restart', replay, evaluate=True)
+    expected = list(map(float, fields('Constraint_Vector')))
+    require(labels == XYZ and len(expected) == len(values) and
+            all(math.isclose(x, y, abs_tol=1e-11) for x, y in zip(values, expected)),
+            'cannot replay the exported Cartesian trajectory')
+
+
 def derivatives(exe, root, source, tag, xyz):
     # The mission objective is -initial mass / 5000, including the launch
     # vehicle's polynomial in C3. Probe the full sparse solver callbacks.
@@ -67,7 +88,9 @@ def derivatives(exe, root, source, tag, xyz):
                 re.findall(r'jac_g\s*\[\s*(\d+),\s*(\d+)\]\s*=\s*(\S+)', log)}
     with (root / tag / 'XFfile.csv').open(encoding='utf8') as stream:
         rows = list(csv.reader(stream))
-    step = 1e-6
+    # Resolve the regularized cone at speeds below sqrt(epsilon) times
+    # the launch speed limit. The other rows need a larger step.
+    step = 1e-12 if tag == 'slow' else 1e-6
     for j in range(1, 4):
         scale = float(rows[j+1][-2])
 
@@ -81,6 +104,8 @@ def derivatives(exe, root, source, tag, xyz):
         plus, minus = sample(1), sample(-1)
         require(len(plus) == len(minus) == 15, 'missing launch inequalities')
         for i, (p, m) in enumerate(zip(plus, minus)):
+            if tag == 'slow' and i != 2:
+                continue
             analytic = jacobian[i, j] if i else gradient[j]
             numeric = (p - m) / (2 * step)
             require(math.isclose(analytic, numeric, abs_tol=2e-6, rel_tol=1e-5),
@@ -88,7 +113,7 @@ def derivatives(exe, root, source, tag, xyz):
         require(any(abs(jacobian[i, j]) > 1e-4 for i in range(4, 10)), 'lost match-point sensitivity')
         expected = 2 * 89.5 * xyz[j-1] * scale / 5000
         require(math.isclose(gradient[j], expected, abs_tol=1e-12), 'launch mass gradient')
-    print(f'{tag}  all three Cartesian columns agree with centered differences')
+    print(f'{tag}  Cartesian centered differences passed')
 
 
 def main(exe, root):
@@ -102,6 +127,7 @@ def main(exe, root):
 
     derivatives(exe, root, source, 'origin', (0., 0., 0.))
     derivatives(exe, root, source, 'interior', (1.1, .7, .33))
+    derivatives(exe, root, source, 'slow', (3e-10, -2e-10, 1e-10))
 
     # A bounded number of iterations isolates the coordinate invariance
     # without requiring a particular local solution across IPOPT versions.
@@ -115,35 +141,49 @@ def main(exe, root):
         trajectories.append(path)
     require(trajectories.count(trajectories[0]) == 3, 'arbitrary angles changed optimizer path')
 
+    check_replay(exe, root, source)
+
     # Legacy trialX remains a physical evaluation. The optimized chart must
     # preserve a tiny nonzero vector, including its direction.
     tiny = launch(source, (3.4e-10, 1.3, -.21))
-    _, labels, _, _ = run(exe, root / 'tiny', tiny)
+    _, labels, initial, _ = run(exe, root / 'tiny', tiny)
     require(labels == XYZ, 'tiny launch remained singular')
     _, labels, _, polar = run(exe, root / 'polar', tiny, evaluate=True)
     require(labels == POLAR, 'legacy evaluation changed coordinates')
     v = 3.4e-10
     xyz = (v * math.cos(1.3) * math.cos(.21), v * math.sin(1.3) * math.cos(.21), -v * math.sin(.21))
+    require(all(math.isclose(x, y, abs_tol=2e-15) for x, y in zip(initial[1:4], xyz)),
+            'conversion discarded a small nonzero impulse')
     _, labels, _, cart = run(exe, root / 'replay', launch(source, xyz, XYZ), evaluate=True)
     require(labels == XYZ and len(cart) == len(polar) + 2 and
             all(math.isclose(x, y, abs_tol=1e-12) for x, y in zip(polar, cart[:1] + cart[3:])),
             'physical trajectory changed on Cartesian replay')
 
     # Test the actual nonlinear rows. Each bad component fits its box.
-    for k, xyz in enumerate(((3., 1.5, 0.), (1., 0., 1.), (1., 0., -1.))):
+    for k, xyz in enumerate(((3., 1.5, 0.), (1., 0., 1.), (1., 0., -1.), (0., 0., 1e-9))):
         _, _, _, f = run(exe, root / f'outside-{k}', launch(source, xyz, XYZ), evaluate=True)
         c3 = sum(x*x for x in xyz)
+        cone = (xyz[2]**2 - c3 * math.sin(DLA)**2) / (c3 + sys.float_info.epsilon * 10)
         require(math.isclose(f[1], c3 / 10 - 1, abs_tol=1e-12)
-                and math.isclose(f[2], (xyz[2]**2 - c3 * math.sin(DLA)**2) / 10, abs_tol=1e-12)
-                and f[1 if k == 0 else 2] > 0., 'launch limits bypassed')
+                and math.isclose(f[2], cone, abs_tol=1e-12)
+                and f[1 if k == 0 else 2] > 1e-8, 'launch limits bypassed')
+
+    # A fixed-mass departure has unrestricted direction and no vehicle cone.
+    free = source.replace('Falcon_9_FT_(RTLS)', 'Fixed_Initial_Mass').replace('DLA_bounds -28.5 28.5', '')
+    _, labels, _, f = run(exe, root / 'unrestricted', launch(free, (0., 0., 0.)))
+    require(labels == XYZ and len(f) == 14, 'unexpected restriction on a full-sphere launch')
 
     for k, options in enumerate((
             launch(source, (1., .4, .3)),
             launch(source, (0., 1., -.1)).replace('objective_type 2', 'objective_type 25'),
             'RLA_bounds 0 90\n' + launch(source, (0., 1., -.1)),
             launch(source, (0., 1., -.1)).replace('DLA_bounds -28.5 28.5', 'DLA_bounds -10 20'))):
-        _, labels, _, _ = run(exe, root / f'legacy-{k}', options)
+        _, labels, vector, _ = run(exe, root / f'legacy-{k}', options)
         require(labels == POLAR, 'unexpected conversion for scalar impulse or restricted direction')
+        if k:
+            midpoint = (math.pi / 4 if k == 2 else 0., math.radians(5) if k == 3 else 0.)
+            require(all(math.isclose(x, y, abs_tol=1e-12) for x, y in zip(vector[2:4], midpoint)),
+                    'undefined launch direction was not canonicalized')
 
 
 if __name__ == '__main__':
