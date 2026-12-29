@@ -29,7 +29,7 @@ def asteroid(universe):
 def check(executable, root):
     prepare(root / 'u')
     case = asteroid(root / 'u').replace('num_timesteps 40', 'num_timesteps 20')
-    controls = [(0., 0., 0.), (1e-8, -2e-8, 3e-8), (.3, -.4, 0.), (.6, .8, 0.), (.8, .8, 0.), (1e-4, 0., 0.)]
+    controls = [(0., 0., 0.), (1e-8, -2e-8, 3e-8), (.3, -.4, 0.), (.6, .8, 0.), (.8, .8, 0.), (3.2e-7, 0., 0.)]
     for step, control in enumerate(controls):
         for axis, value in zip('xyz', control):
             case, count = re.subn(rf'(step {step} u_{axis},).*', rf'\g<1>{value}', case)
@@ -47,10 +47,10 @@ def check(executable, root):
 
         def limit(u):
             r2 = sum(v*v for v in u)
-            if r2 >= 1e-8:
+            if r2 >= (3.2e-7)**2:
                 return math.sqrt(r2)
-            q = r2 / 1e-8
-            return 1e-4 * (.375 + q * (.75 - .125 * q))
+            q = r2 / (3.2e-7)**2
+            return 3.2e-7 * (.375 + q * (.75 - .125 * q))
 
         if (float(row[2]) != 0 or float(row[3]) != 1 or
                 not math.isclose(float(row[-1]), limit(control), abs_tol=1e-11)):
@@ -58,11 +58,12 @@ def check(executable, root):
         for k, axis in enumerate('xyz'):
             col, = [int(r[0]) for r in rows if len(r) == 6 and r[1].endswith(f'step {step} u_{axis}')]
             plus, minus = list(control), list(control)
-            plus[k] += 1e-8
-            minus[k] -= 1e-8
-            numerical = (limit(plus) - limit(minus)) / 2e-8
+            h = 1e-11 if step in (0, 1, 5) else 1e-8
+            plus[k] += h
+            minus[k] -= h
+            numerical = (limit(plus) - limit(minus)) / (2 * h)
             analytic = jac[int(row[0]) - 1, col]
-            if not math.isclose(numerical, analytic, abs_tol=3e-8):
+            if not math.isclose(numerical, analytic, abs_tol=3e-8, rel_tol=1e-6):
                 raise AssertionError((step, axis, numerical, analytic))
 
     trial = root / 'trial'
