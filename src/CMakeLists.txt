@@ -175,6 +175,10 @@ if(BUILD_TESTING)
                 COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/scripts/check_spice_derivatives.py"
                     $<TARGET_FILE:EMTGv9>)
             set_tests_properties(EMTG.cli.spice_epoch_derivatives PROPERTIES LABELS "cli;ipopt;spice;regression")
+            add_test(NAME EMTG.cli.asteroid_refinement
+                COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/scripts/check_asteroid_refinement.py"
+                    $<TARGET_FILE:EMTGv9>)
+            set_tests_properties(EMTG.cli.asteroid_refinement PROPERTIES LABELS "cli;ipopt;spice;regression")
             add_test(NAME EMTG.cli.launch_vehicle_declination
                 COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/scripts/check_launch_declination.py"
                     $<TARGET_FILE:EMTGv9>)
