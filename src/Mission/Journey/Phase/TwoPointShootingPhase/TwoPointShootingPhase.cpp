@@ -216,8 +216,7 @@ namespace EMTG
             //Step 3: construct the match point constraints
             for (size_t constraintIndex = 0; constraintIndex < this->numMatchConstraints; ++constraintIndex)
             {
-                Flowerbounds->push_back(-math::SMALL);
-                Fupperbounds->push_back(math::SMALL);
+                this->append_zero_equality_bounds(*this->myOptions);
                 Fdescriptions->push_back(prefix + "match point " + this->matchPointConstraintNames[constraintIndex]);
                 this->Findices_match_point_constraints.push_back(Fdescriptions->size() - 1);
 

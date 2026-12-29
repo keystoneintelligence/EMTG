@@ -209,8 +209,7 @@ namespace EMTG
         void DepartureEvent::calcbounds_left_mass_continuity_constraint()
         {
             //Step 1: make the constraint
-            Flowerbounds->push_back(-1.0e-13);
-            Fupperbounds->push_back(1.0e-13);
+            this->append_zero_equality_bounds(*this->myOptions);
             Fdescriptions->push_back(prefix + "left mass continuity constraint");
 
             //derivatives with respect to previous phase state after arrival event

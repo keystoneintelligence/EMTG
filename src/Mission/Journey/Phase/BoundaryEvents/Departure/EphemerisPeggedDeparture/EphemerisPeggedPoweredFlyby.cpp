@@ -113,8 +113,7 @@ namespace EMTG
 
 
             //Step 4: turn angle feasibility constraint
-            Flowerbounds->push_back(-math::SMALL);
-            Fupperbounds->push_back(math::SMALL);
+            this->append_zero_equality_bounds(*this->myOptions);
             Fdescriptions->push_back(prefix + "Powered flyby turn angle constraint");
 
             //derivatives with respect to periapse distance, v-infinity in, and v-infinity out

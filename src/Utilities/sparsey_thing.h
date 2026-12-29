@@ -52,6 +52,10 @@ namespace EMTG
             std::vector<double>* A);
     protected:
 
+        // Declare a model equation with a zero residual, independently of
+        // the numerical feasibility tolerance used to judge a solution.
+        void append_zero_equality_bounds(const missionoptions& options);
+
         //utilities
         size_t create_sparsity_entry(const size_t& Findex,
             const size_t& Xstart,

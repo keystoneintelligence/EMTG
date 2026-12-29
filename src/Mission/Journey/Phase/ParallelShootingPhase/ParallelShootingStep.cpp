@@ -881,8 +881,7 @@ namespace EMTG
 
             for (size_t constraintIndex = 0; constraintIndex < this->numMatchConstraints; ++constraintIndex)
             {
-                Flowerbounds->push_back(-math::SMALL);
-                Fupperbounds->push_back(math::SMALL);
+                this->append_zero_equality_bounds(*this->myOptions);
                 Fdescriptions->push_back(prefix + "left match point " + matchPointConstraintNames[constraintIndex]);
                 this->Findices_left_match_point_constraints.push_back(Fdescriptions->size() - 1);
             }//end construction of match point constraints

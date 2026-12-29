@@ -204,8 +204,7 @@ namespace EMTG
                     this->Xdescriptions->push_back(prefix + "virtual electric propellant");
                     size_t Xindex = this->Xdescriptions->size() - 1;
 
-                    this->Flowerbounds->push_back(-math::SMALL);
-                    this->Fupperbounds->push_back(math::SMALL);
+                    this->append_zero_equality_bounds(*this->myOptions);
                     this->Fdescriptions->push_back(prefix + "virtual electric propellant constraint");
                     this->Findex_VirtualElectricPropellantConstraint = this->Fdescriptions->size() - 1;
 
@@ -231,8 +230,7 @@ namespace EMTG
                     this->Xdescriptions->push_back(prefix + "virtual chemical fuel");
                     size_t Xindex = this->Xdescriptions->size() - 1;
 
-                    this->Flowerbounds->push_back(-math::SMALL);
-                    this->Fupperbounds->push_back(math::SMALL);
+                    this->append_zero_equality_bounds(*this->myOptions);
                     this->Fdescriptions->push_back(prefix + "virtual chemical fuel constraint");
                     this->Findex_VirtualChemicalFuelConstraint = this->Fdescriptions->size() - 1;
 
@@ -258,8 +256,7 @@ namespace EMTG
                     this->Xdescriptions->push_back(prefix + "virtual chemical oxidizer");
                     size_t Xindex = this->Xdescriptions->size() - 1;
 
-                    this->Flowerbounds->push_back(-math::SMALL);
-                    this->Fupperbounds->push_back(math::SMALL);
+                    this->append_zero_equality_bounds(*this->myOptions);
                     this->Fdescriptions->push_back(prefix + "virtual chemical oxidizer constraint");
                     this->Findex_VirtualChemicalOxidizerConstraint = this->Fdescriptions->size() - 1;
 

@@ -156,8 +156,7 @@ namespace EMTG
             std::vector<std::string>& matchPointConstraintNames = this->myPhase->get_matchPointConstraintNames();
             for (size_t constraintIndex = 0; constraintIndex < this->numMatchConstraints; ++constraintIndex)
             {
-                this->Flowerbounds->push_back(-math::SMALL);
-                this->Fupperbounds->push_back(math::SMALL);
+                this->append_zero_equality_bounds(*this->myOptions);
                 this->Fdescriptions->push_back(prefix + "right match point " + matchPointConstraintNames[constraintIndex]);
                 this->Findices_right_match_point_constraints.push_back(Fdescriptions->size() - 1);
             }
