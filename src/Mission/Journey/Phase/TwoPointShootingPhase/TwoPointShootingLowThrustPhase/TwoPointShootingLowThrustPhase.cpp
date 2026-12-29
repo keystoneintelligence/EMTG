@@ -508,17 +508,24 @@ namespace EMTG
                 //control magnitude constraint
                 const auto& u = this->ControlVector[step];
                 const doubleType squared = u(0) * u(0) + u(1) * u(1) + u(2) * u(2);
-                // Keep the physical throttle for propagation and reporting.
-                // sqrt((u.u + a)/(1 + a)) <= 1 describes the same unit ball
-                // and has a bounded derivative at an unpowered segment.
+                // Keep physical throttle for propagation and reporting.
+                // Extend sqrt(s) below the cutoff using its quadratic Taylor
+                // polynomial there. Value, slope and curvature match at the
+                // join. The unit boundary and every ordinary burn are unchanged.
                 this->throttle[step] = sqrt(squared + 1.0e-25);
-                const doubleType limit = controlLimitOffset > 0.0
-                    ? sqrt((squared + controlLimitOffset) / (1.0 + controlLimitOffset))
-                    : this->throttle[step];
-                F[Findex++] = limit;
+                double denominator = this->throttle[step] _GETVALUE;
+                if (squared < controlLimitOffset)
+                {
+                    const double radius = std::sqrt(controlLimitOffset);
+                    const doubleType q = squared / controlLimitOffset;
+                    F[Findex++] = radius * (0.375 + q * (0.75 - 0.125 * q));
+                    denominator = radius / (1.5 - 0.5 * (q _GETVALUE));
+                }
+                else
+                    F[Findex++] = this->throttle[step];
+
                 if (needG)
                 {
-                    const double denominator = (1.0 + controlLimitOffset) * (limit _GETVALUE);
                     // An optional fourth command does not enter the norm.
                     for (size_t axis = 0; axis < 3; ++axis)
                     {

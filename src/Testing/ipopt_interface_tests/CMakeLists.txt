@@ -25,9 +25,9 @@ if(BUILD_TESTING)
 
     if(Python3_Interpreter_FOUND)
         add_test(NAME EMTG.cli.fblt_control
-            COMMAND "${Python3_EXECUTABLE}" -B "${EMTG_SOURCE_DIR}/scripts/check_feasible_start.py"
+            COMMAND "${Python3_EXECUTABLE}" -B "${EMTG_SOURCE_DIR}/scripts/check_fblt_control.py"
                 $<TARGET_FILE:EMTGv9>)
-        set_tests_properties(EMTG.cli.fblt_control PROPERTIES LABELS "cli;ipopt;reporting;regression")
+        set_tests_properties(EMTG.cli.fblt_control PROPERTIES LABELS "cli;ipopt;spice;regression")
         add_test(NAME EMTG.cli.preserve_feasible_start
             COMMAND "${Python3_EXECUTABLE}" -B "${EMTG_SOURCE_DIR}/scripts/check_feasible_start.py"
                 $<TARGET_FILE:EMTGv9>)

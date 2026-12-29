@@ -29,7 +29,7 @@ def asteroid(universe):
 def check(executable, root):
     prepare(root / 'u')
     case = asteroid(root / 'u').replace('num_timesteps 40', 'num_timesteps 20')
-    controls = [(0., 0., 0.), (1e-8, -2e-8, 3e-8), (.3, -.4, 0.), (.6, .8, 0.), (.8, .8, 0.)]
+    controls = [(0., 0., 0.), (1e-8, -2e-8, 3e-8), (.3, -.4, 0.), (.6, .8, 0.), (.8, .8, 0.), (1e-4, 0., 0.)]
     for step, control in enumerate(controls):
         for axis, value in zip('xyz', control):
             case, count = re.subn(rf'(step {step} u_{axis},).*', rf'\g<1>{value}', case)
@@ -46,7 +46,11 @@ def check(executable, root):
         row, = [r for r in rows if len(r) == 5 and r[1].endswith(f'step {step} regularized control magnitude')]
 
         def limit(u):
-            return math.sqrt((sum(v*v for v in u) + 1e-8) / (1. + 1e-8))
+            r2 = sum(v*v for v in u)
+            if r2 >= 1e-8:
+                return math.sqrt(r2)
+            q = r2 / 1e-8
+            return 1e-4 * (.375 + q * (.75 - .125 * q))
 
         if (float(row[2]) != 0 or float(row[3]) != 1 or
                 not math.isclose(float(row[-1]), limit(control), abs_tol=1e-11)):
