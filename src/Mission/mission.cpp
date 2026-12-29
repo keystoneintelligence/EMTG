@@ -1028,9 +1028,14 @@ namespace EMTG
         for (int k = 0; k < 3; ++k)
             outputfile << std::endl;
 
+        if (this->retainedInitialGuess)
+            outputfile << "Mission result source: feasible initial guess (before solution attempts)" << std::endl;
+
 		// number of solutions attempted and which one was best and how long it took to get there
 		outputfile << "Number of solution attempts: " << this->numberOfSolutionAttempts << std::endl;
-		outputfile << "Solution attempt that produced a feasible solution with the best objective value (0 if no feasible solutions): " << this->indexOfBestSolutionAttempt << std::endl;
+        outputfile << "Solution attempt that produced a feasible solution with the best objective value "
+                   << (this->retainedInitialGuess ? "(0 for initial guess): " : "(0 if no feasible solutions): ")
+                   << this->indexOfBestSolutionAttempt << std::endl;
 		outputfile << "Time to completion of solution attempt that produced a feasible solution with the best objective value (seconds) (-1 if no feasible solutions): " << this->timeToCompletionOfBestSolutionAttempt << std::endl;
 
 		//skip 3 lines

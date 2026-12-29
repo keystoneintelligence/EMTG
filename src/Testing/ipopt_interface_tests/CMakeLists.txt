@@ -23,6 +23,13 @@ if(BUILD_TESTING)
     add_test(NAME EMTG.ipopt_interface_tests COMMAND $<TARGET_FILE:ipopt_interface_tests>)
     set_tests_properties(EMTG.ipopt_interface_tests PROPERTIES LABELS "ipopt;solver;testbed")
 
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME EMTG.cli.preserve_feasible_start
+            COMMAND "${Python3_EXECUTABLE}" -B "${EMTG_SOURCE_DIR}/scripts/check_feasible_start.py"
+                $<TARGET_FILE:EMTGv9>)
+        set_tests_properties(EMTG.cli.preserve_feasible_start PROPERTIES LABELS "cli;ipopt;reporting;regression")
+    endif()
+
     # IPOPT reads ipopt.opt from the process working directory.
     set(invalid_options_dir "${CMAKE_CURRENT_BINARY_DIR}/invalid_options")
     file(MAKE_DIRECTORY "${invalid_options_dir}")

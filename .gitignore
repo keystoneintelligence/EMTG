@@ -25,6 +25,7 @@ scripts/*
 !scripts/prepare_test_ephemeris.py
 !scripts/check_filament_finder.py
 !scripts/check_spice_derivatives.py
+!scripts/check_feasible_start.py
 !scripts/verify_test_ephemeris.py
 !scripts/render-winget.ps1
 !scripts/windows-environment.ps1
