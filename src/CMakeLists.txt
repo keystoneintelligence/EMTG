@@ -185,6 +185,10 @@ if(BUILD_TESTING)
                         $<TARGET_FILE:EMTGv9> "${case}")
                 set_tests_properties(EMTG.cli.filament_${case} PROPERTIES LABELS "cli;ipopt;filament;regression")
             endforeach()
+            add_test(NAME EMTG.cli.minimum_time_multistart
+                COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/scripts/check_minimum_time_multistart.py"
+                    $<TARGET_FILE:EMTGv9>)
+            set_tests_properties(EMTG.cli.minimum_time_multistart PROPERTIES LABELS "cli;ipopt;spice;regression")
             add_test(NAME EMTG.cli.cartesian_launch
                 COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/scripts/check_cartesian_launch.py"
                     $<TARGET_FILE:EMTGv9>)
