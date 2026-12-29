@@ -1,12 +1,52 @@
 # Scalatron and native IPOPT scaling on EMTG missions
 
-**Keep Scalatron experimental and opt-in.** With all four solver changes
-applied, the revised scaling solved the offset case within its original
-budget. It missed the tighter mass case. All three methods exhausted the
-reduced asteroid budget. Solver convergence and the quality of a returned
-trajectory both matter.
+**Keep Scalatron experimental and opt-in.** With both additional solver
+changes the tighter mass case converged and both offset cases reached
+941.715 kg. Minimum flight time regressed and all three methods still
+exhausted the reduced asteroid budget.
 
-## Combined results
+## Results with #40 and #41
+
+These [18 runs](ipopt_scaling_equalities_cartesian.csv) combine master
+at `4367b96d` (including #38), the explicit equations in #40 (`0d543f79`),
+near-zero launch handling in #41 (`515c0167`) and the Scalatron adapter
+in #32 (`5b0ec2b0`). These revisions specify the tested solver code.
+Use the command below on the combined tree. Only the scaling method
+changes within a row. All five Mars cases now start in Cartesian coordinates.
+Cells show the objective in mission units and the iteration count.
+For failed runs they show the absolute constraint violation and count.
+
+| Case | EMTG only | Scalatron PJRN | IPOPT gradient-based |
+|---|---:|---:|---:|
+| Mars, maximize final mass | 941.715 kg / 526 | 941.715 kg / 930 | 941.715 kg / 235 |
+| Mars, tighter optimality | 941.715 kg / 536 | 941.715 kg / 939 | 941.715 kg / 255 |
+| Mars, offset start | 866.419 kg / 1079 | 941.715 kg / 759 | Infeasible 5.54e-4 / 2000 |
+| Mars, offset at +20 degrees | 808.644 kg / 310 | 941.715 kg / 425 | 486.211 kg / 1347 |
+| Mars, minimize flight time | 321.56 days / 44 | 321.56 days / 81 | 321.56 days / 92 |
+| Reduced asteroid | Infeasible 1.12e-4 / 300 | Infeasible 1.11e-7 / 300 | Infeasible 1.12e-4 / 300 |
+
+Scalatron converged on all four mass cases, including the tighter case
+that previously exceeded 2000 iterations. Native IPOPT scaling was faster
+by iteration count on both nominal starts but missed the original offset.
+The reduced asteroid residual with Scalatron remains above 1e-8. All
+runs used the original tolerances and budgets. Timings include concurrent
+build work and should be treated as illustrative.
+
+**Minimum time regressed with Scalatron.** All three methods found the
+same 321.56-day local solution from the supplied start. Forcing initial
+bound multipliers to one gave the same result. Converting the earlier
+85.03-day solution to Cartesian coordinates and restarting each method
+preserved the feasible 85.03-day transfer. This indicates sensitivity to
+the starting point and coordinate change. The shorter solution remains
+admissible. A single local solve gives no guarantee of global optimality.
+
+All five Scalatron Mars reruns produced byte-identical XFfile.csv files.
+Independent SPICE and DOP853 propagation and rocket equation checks on
+the 14 feasible Mars outputs, five repeats and three restarts gave maximum
+normalized closure below 8.12e-9 and maximum mass error below 0.000023 kg.
+The optional full-force asteroid case was excluded.
+
+## Historical comparison with #34 through #37
 
 The [raw CSV](ipopt_scaling.csv) records all 18 solves. Each successful
 cell shows the mission result and IPOPT iterations. Failure cells show
@@ -30,7 +70,7 @@ offset case. Its legal declination permits Cartesian launch coordinates.
 Changing the trial angle therefore changes the optimization coordinates.
 Only the scaling method varies *within* each row.
 
-## Why the offset case hit the iteration limit
+### Why the original offset case hit the iteration limit
 
 The [original benchmark results](ipopt_scaling_before.csv) were measured
 with the same four fixes and the previous adapter. The original offset
@@ -65,7 +105,7 @@ At +20 degrees this changed an infeasible 2000-step result to a feasible
 149-step result. The [scaling formulas](../1_Developers/ipopt.md#how-scalatron-works)
 describe both safeguards.
 
-The tighter case is a regression. The old scaling reached 637.381 kg in
+The tighter case regressed in that comparison. The old scaling reached 637.381 kg in
 1188 steps. The revised scaling reached 637.381 kg at step 2064 only
 when allowed extra iterations. Its 2000-step result remains a failure.
 On the reduced asteroid run the PJRN residual decreased from 0.137 to
@@ -74,7 +114,8 @@ the default method.
 
 ## Reproduce
 
-The recorded build combined master at `6739fe66` with the following
+For the latest results, combine the four revisions above. For the
+historical comparison the recorded build combined master at `6739fe66` with the following
 independent commits and the Scalatron changes in this branch. To reproduce
 before all four changes land, combine these commits in a temporary checkout
 of master, then merge the Scalatron branch into that checkout.
@@ -114,8 +155,8 @@ counts are IPOPT's and omit seed preparation. Timing is illustrative.
   1e-5. The optional `--case asteroid-full` restores the original dynamics
   and budget. It was excluded from this comparison.
 
-Recorded on Windows x64, MinGW GCC 15.1, IPOPT 3.14.11 and MUMPS 5.8.2
-with one OpenBLAS and OpenMP thread. All five Scalatron Mars runs repeated
+Both comparisons ran on Windows x64, MinGW GCC 15.1, IPOPT 3.14.11 and MUMPS 5.8.2
+with one OpenBLAS and OpenMP thread. In the historical comparison all five Scalatron Mars runs repeated
 with matching results. An independent two-body propagation and rocket
 equation check on 25 feasible Mars outputs including repeat and restart
 controls agreed within 5.8e-9 normalized closure and 0.000005 kg.
