@@ -72,4 +72,15 @@ add_executable(mission_testbed  ${mission_test_executable_files})
 emtg_configure_executable(mission_testbed)
 target_link_libraries(mission_testbed testbed_library)
 
-emtg_add_testbed_test(EMTG.mission_testbed mission_testbed)
+if(BUILD_TESTING AND TESTBED_LIBRARY AND
+   EMTG_TESTBED_DEFAULT_OPTIONS STREQUAL "${CMAKE_SOURCE_DIR}/PyEMTG/default.emtgopt")
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    add_test(NAME EMTG.mission_testbed
+             COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/check_ad_mission.py"
+                     $<TARGET_FILE:mission_testbed> $<BOOL:${SPLINE_EPHEM}>)
+    set_tests_properties(EMTG.mission_testbed PROPERTIES
+        WORKING_DIRECTORY "${EMTG_TESTBED_WORKING_DIRECTORY}"
+        LABELS "testbed;regression;spice" TIMEOUT 120)
+else()
+    emtg_add_testbed_test(EMTG.mission_testbed mission_testbed)
+endif()

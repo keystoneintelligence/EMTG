@@ -21,6 +21,30 @@ namespace EMTG
             // without subtracting velocities at almost identical epochs.
             constexpr double ONE_SIDED_STEP_SECONDS = 0.125;
 
+            // Both backends supply six state components and their rates per second.
+            // An AD epoch can depend on several scaled variables, e.g. departure
+            // time plus flight time. Its derivatives already contain those scales.
+            template<class Scalar>
+            inline void assign_ad_state(const Scalar& epoch, const double (&sample)[12],
+                                        const bool need_deriv, Scalar* state)
+            {
+                const auto time_derivatives = epoch.getDerivativeVector();
+                for (int i = 0; i < 6; ++i)
+                {
+                    state[i] = sample[i]; // Also clear derivatives from earlier evaluations.
+                    for (const auto& time : time_derivatives)
+                    {
+#ifdef STM_TEST_TURN_OFF_SCALING
+                        state[i].setDerivative(time.first, sample[i + 6]);
+#else
+                        state[i].setDerivative(time.first, sample[i + 6] * time.second);
+#endif
+                    }
+                    if (need_deriv)
+                        state[i + 6] = sample[i + 6];
+                }
+            }
+
             // The sampler takes a time offset in seconds and fills a geometric
             // J2000 state (km, km/s). The current state is already available.
             template<class Sample>

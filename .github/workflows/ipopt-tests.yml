@@ -118,13 +118,15 @@ jobs:
           cmake --preset ipopt-only \
             -DCSPICE_DIR="$CSPICE_ROOT" \
             -DIPOPT_ROOT_DIR="$IPOPT_PREFIX" \
+            -DRUN_MISSION_TESTBED=ON -DUSE_AD_INSTRUMENTATION=ON \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
 
-      - name: Build full executable and native solver and objective tests
+      - name: Build executable, native tests and AD mission testbed
         run: >-
           cmake --build --preset ipopt-only --target EMTGv9 ipopt_interface_tests
-          dry_mass_objective_tests initial_impulse_objective_tests --parallel "$(nproc)"
+          dry_mass_objective_tests initial_impulse_objective_tests mission_testbed adouble_tests
+          --parallel "$(nproc)"
 
       - name: Save compiler cache
         if: always() && steps.ccache-restore.outputs.cache-hit != 'true'
@@ -135,6 +137,9 @@ jobs:
 
       - name: Run IPOPT, objective and reporting regressions
         run: ctest --preset ipopt-only -L 'ipopt|objective|reporting'
+
+      - name: Check automatic differentiation on Earth–Mars
+        run: ctest --preset ipopt-only --no-tests=error -R '^EMTG[.](adouble_tests|mission_testbed)$'
 
       - name: Install AEPS Atlas qualification dependencies
         if: github.event_name == 'workflow_dispatch' && inputs.run_aeps_atlas_qualification
