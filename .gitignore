@@ -28,6 +28,7 @@ scripts/*
 !scripts/check_spice_derivatives.py
 !scripts/check_feasible_start.py
 !scripts/verify_test_ephemeris.py
+!scripts/check_launch_declination.py
 !scripts/render-winget.ps1
 !scripts/windows-environment.ps1
 !scripts/qualify-windows.ps1

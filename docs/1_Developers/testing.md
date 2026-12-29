@@ -24,6 +24,29 @@ The `ci-fast` preset enables `EMTG_PORTABLE_TESTBED_ONLY`, which intentionally a
 
 GitHub also runs direct compile smoke jobs for `adouble` and `missionoptions` so parser-adjacent code gets checked before the broader CTest lane.
 
+## Launch declination limits
+
+For an ephemeris-pegged launch or a periapse launch the departure
+declination must satisfy both `DLA_bounds` and the selected launch vehicle's
+interval. Both input files use degrees. The trial vector and `XFfile.csv`
+use radians. A common endpoint fixes the angle. Disjoint intervals stop
+mission setup. `Fixed_Initial_Mass` and `Depart_With_Spacecraft_Thrusters`
+use only the mission limits. Later direct insertions remain independent
+of the original launch vehicle.
+
+Older trajectories may now violate the hardware limits. Recheck them in
+trial-vector mode before using them as seeds. Freezing decision variables
+can only narrow their physical intervals. EMTG snaps values just outside
+a bound within the scaled feasibility tolerance to that bound and rejects
+larger violations on a frozen journey.
+
+Run `ctest --preset ipopt-only -R launch_vehicle_declination -V` to check
+the Falcon 9 RTLS limits on a SPICE Earth-Mars transfer, asymmetric vehicle
+limits, invalid and frozen inputs, and the periapse B-plane angle. The
+transfer starts near the lower vehicle limit at a nonzero departure speed.
+The test removes the explicit mission restriction and checks the bounds
+in the native report, then restarts IPOPT with a small initial bound push.
+
 ## Testatron Unit Sweep
 
 Run the fast executable smoke lane through EMTG and Comparatron:

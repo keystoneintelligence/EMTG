@@ -140,7 +140,8 @@ namespace EMTG
             //RHA
             stateBounds.push_back({ this->myOptions->RLA_bounds[0], this->myOptions->RLA_bounds[1] });
             //DHA
-            stateBounds.push_back({ this->myOptions->DLA_bounds[0], this->myOptions->DLA_bounds[1] });
+            const auto bounds = this->myLaunchVehicle->getLaunchDLABoundsRadians(this->myOptions->DLA_bounds);
+            stateBounds.push_back({ bounds.first / math::deg2rad, bounds.second / math::deg2rad });
             //BRADIUS
             stateBounds.push_back({ math::SMALL, this->myUniverse->r_SOI });
             //BTHETA
