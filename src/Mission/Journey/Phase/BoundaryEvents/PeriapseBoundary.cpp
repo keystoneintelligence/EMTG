@@ -275,8 +275,7 @@ namespace EMTG
             //Step 2: r dot v = 0 constraint. This is not needed for state representations that encode true anomaly or flight path angle
             if (this->need_rdotv_constraint)
             {
-                this->Flowerbounds->push_back(-1.0e-13);
-                this->Fupperbounds->push_back(1.0e-13);
+                this->append_zero_equality_bounds(*this->myOptions);
                 this->Fdescriptions->push_back(this->prefix + "periapse is an apse");
 
                 //for the purpose of solver robustness, we have several different versions of this constraint for different state representations

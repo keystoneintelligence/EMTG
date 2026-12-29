@@ -630,8 +630,7 @@ namespace EMTG
 
         void MGAnDSMs_phase::calcbounds_burnindex_sum_constraint()
         {
-            this->Flowerbounds->push_back(-1.0e-13);
-            this->Fupperbounds->push_back(1.0e-13);
+            this->append_zero_equality_bounds(*this->myOptions);
             this->Fdescriptions->push_back(this->prefix + "burn index sum constraint");
 
             //forward dependencies

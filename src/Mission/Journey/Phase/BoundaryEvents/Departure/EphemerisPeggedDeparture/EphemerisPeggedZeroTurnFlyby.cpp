@@ -72,8 +72,7 @@ namespace EMTG
             this->Gindices_Vinfinity_match.resize(3);
             for (size_t Vindex = 0; Vindex < 3; ++Vindex)
             {
-                Flowerbounds->push_back(-math::SMALL);
-                Fupperbounds->push_back(math::SMALL);
+                this->append_zero_equality_bounds(*this->myOptions);
                 Fdescriptions->push_back(prefix + "flyby v-infinity " + this->stateNames[3 + Vindex] + " match");
                 
                 this->create_sparsity_entry(Fdescriptions->size() - 1,

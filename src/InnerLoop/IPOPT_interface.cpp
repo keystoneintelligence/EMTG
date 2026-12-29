@@ -363,6 +363,31 @@ namespace EMTG
 
             if (myOptions.get_SolverMode() == NLPMode::Optimize)
             {
+                // Unit bound multipliers can drive an already matched trajectory
+                // away from its equality manifold on the first Newton step.
+                // Initialize the dual variables gently when all equations are
+                // satisfied. This is independent of primal bound feasibility.
+                bool hasEquations = false;
+                bool equationsSatisfied = true;
+                const double tolerance = myOptions.get_feasibility_tolerance();
+                for (size_t row = 1; row < nF; ++row)
+                {
+                    if (Flowerbounds[row] != Fupperbounds[row])
+                        continue;
+                    hasEquations = true;
+                    if (std::abs((F[row] _GETVALUE) - Flowerbounds[row]) > tolerance)
+                    {
+                        equationsSatisfied = false;
+                        break;
+                    }
+                }
+                // Set both paths on every slide. IPOPT also accepts an explicit
+                // ipopt.opt override when it initializes the solve.
+                const double multiplier = hasEquations && equationsSatisfied
+                    ? std::clamp(tolerance, std::numeric_limits<double>::epsilon(), 1.0) : 1.0;
+                if (!AddIpoptNumOption(myIPOPT, mutable_string("bound_mult_init_val"), multiplier))
+                    throw FatalNLPError("IPOPT rejected option 'bound_mult_init_val'.");
+
                 // A one-percent push can move a flight time by days. Keep a
                 // small, positive interior margin for feasible starts and
                 // restore IPOPT's usual margin for restoration from infeasibility.

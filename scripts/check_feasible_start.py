@@ -54,6 +54,12 @@ def main(executable, root, full_solve):
                + (ROOT / 'tests/fixtures/feasible_earth_mars.emtgopt').read_text(encoding='utf8'))
     seed, _ = run(executable, root, 'input', options.replace('run_inner_loop 3', 'run_inner_loop 0'))
     check(math.isclose(seed['mass'], 941.714856039, abs_tol=1e-6), 'unexpected starting trajectory')
+    # Trial evaluation retains the legacy bands. Expect exactly ten
+    # model equations to acquire IPOPT bounds, with every other byte
+    # (including the recomputed state and residuals) unchanged.
+    band = b',-1e-13,1e-13,'
+    check(seed['xf'].count(band) == 10, 'unexpected trial equation bounds')
+    seed['xf'] = seed['xf'].replace(band, b',0,0,')
     for name, mode, skip in [('direct', 3, 0), ('seeded', 1, 0), ('skip-first', 1, 1)]:
         # Force an infeasible solver return without depending on the local
         # optimum chosen on a particular platform.
