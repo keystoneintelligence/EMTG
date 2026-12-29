@@ -289,7 +289,12 @@ namespace EMTG
 
         void FBLTphase::calcbounds_phase_main()
         {
-            //base class - MGALTphase does not have anything special
+            // Place the coast value above the feasibility tolerance while
+            // limiting changes to the norm away from the origin.
+            if (myJourneyOptions->force_unit_magnitude_control == ControlMagnitudeType::UpToUnitMagnitude
+                && myOptions->NLP_solver_type == 2 && myOptions->NLP_solver_mode == NLPMode::Optimize
+                && (myOptions->run_inner_loop == InnerLoopSolverType::NLP || myOptions->run_inner_loop == InnerLoopSolverType::MBH))
+                controlLimitOffset = std::min(myOptions->NLP_feasibility_tolerance, 1.0e-6);
             TwoPointShootingLowThrustPhase::calcbounds_phase_main();
         }//end calcbounds_phase_main()
 

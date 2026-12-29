@@ -194,7 +194,7 @@ namespace EMTG
                 {
                     this->Fupperbounds->push_back(1.0);
                 }
-                this->Fdescriptions->push_back(prefix + "step " + std::to_string(step) + " control magnitude");
+                this->Fdescriptions->push_back(prefix + "step " + std::to_string(step) + (controlLimitOffset > 0.0 ? " regularized control magnitude" : " control magnitude"));
 
                 //sparsity pattern
                 this->create_sparsity_entry_vector(Fdescriptions->size() - 1,
@@ -506,12 +506,26 @@ namespace EMTG
                 }//end loop over controls
 
                 //control magnitude constraint
-                this->throttle[step] = sqrt(  this->ControlVector[step](0) * this->ControlVector[step](0)
-                                            + this->ControlVector[step](1) * this->ControlVector[step](1)
-                                            + this->ControlVector[step](2) * this->ControlVector[step](2)
-                                            + 1.0e-25);
-                F[Findex++] = this->throttle[step];
-
+                const auto& u = this->ControlVector[step];
+                const doubleType squared = u(0) * u(0) + u(1) * u(1) + u(2) * u(2);
+                // Keep the physical throttle for propagation and reporting.
+                // sqrt((u.u + a)/(1 + a)) <= 1 describes the same unit ball
+                // and has a bounded derivative at an unpowered segment.
+                this->throttle[step] = sqrt(squared + 1.0e-25);
+                const doubleType limit = controlLimitOffset > 0.0
+                    ? sqrt((squared + controlLimitOffset) / (1.0 + controlLimitOffset))
+                    : this->throttle[step];
+                F[Findex++] = limit;
+                if (needG)
+                {
+                    const double denominator = (1.0 + controlLimitOffset) * (limit _GETVALUE);
+                    // An optional fourth command does not enter the norm.
+                    for (size_t axis = 0; axis < 3; ++axis)
+                    {
+                        const size_t g = G_indices_control_magnitude_constraints_wrt_Control[step][axis];
+                        G[g] = X_scale_factors->at(jGvar->at(g)) * ((u(axis) _GETVALUE) / denominator);
+                    }
+                }
 
                 //if requested by the user, force the control in all steps to be the same as the first step
                 if (this->myJourneyOptions->force_fixed_inertial_control && step > 0)
@@ -528,21 +542,6 @@ namespace EMTG
                 }//end fixed control vector constraint
             }//end loop over steps
 
-            //derivatives
-            if (needG)
-            {
-                for (size_t step = 0; step < this->num_timesteps; ++step)
-                {
-                    for (size_t controlIndex = 0; controlIndex < this->num_controls; ++controlIndex)
-                    {
-                        size_t Gindex = this->G_indices_control_magnitude_constraints_wrt_Control[step][controlIndex];
-                        size_t Xindex = this->jGvar->operator[](Gindex);
-
-                        G[Gindex] = this->X_scale_factors->operator[](Xindex)
-                            * (this->ControlVector[step](controlIndex) / this->throttle[step]) _GETVALUE;
-                    }//end loop over controls
-                }//end loop over steps
-            }//end derivatives
         }//end process_control()
 
         void TwoPointShootingLowThrustPhase::
