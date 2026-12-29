@@ -215,7 +215,9 @@ def restricted_launches(exe, root, source):
     wrap = 'RLA_bounds 300 390\n' + asymmetric
     fixed = 'RLA_bounds 35 35\n' + source.replace('DLA_bounds -28.5 28.5', 'DLA_bounds 10 10')
     point = (1.1, .45, .33, 1.6)
-    derivatives(exe, root, wrap, 'slow-sector', (3e-10, -2e-10, 1e-10, 4e-10),
+    # Keep both sector partials well away from cancellation. An IPOPT
+    # scale/unscale round trip can shift a tiny component by a few ulps of L.
+    derivatives(exe, root, wrap, 'slow-sector', (3e-10, 2e-10, 1e-10, 4e-10),
                 objective=25, launch_rows=4)
     derivatives(exe, root, wrap, 'impulse', point, objective=25, launch_rows=4)
     derivatives(exe, root, 'include_initial_impulse_in_cost 1\n' + fixed,
