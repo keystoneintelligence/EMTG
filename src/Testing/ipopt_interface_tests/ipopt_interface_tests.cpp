@@ -280,6 +280,26 @@ namespace
             require(!MapIPOPTStatus(code, false, false, false).fatalError, "unexpected fatal IPOPT error");
     }
 
+    void test_implied_bounds_require_an_equation()
+    {
+        using namespace EMTG::Solvers;
+        AnalyticProblem problem;
+        NLPoptions options = default_options();
+        const auto check = [&]() {
+            require_throws([&]() { IPOPT_interface solver(&problem, options); },
+                "requires an equality");
+        };
+        problem.boundsImpliedByEqualities = { { 0, 0 } }; // objective
+        check();
+        problem.boundsImpliedByEqualities = { { 2, 1 } }; // invalid variable
+        check();
+        problem.boundsImpliedByEqualities = { { 0, 2 } }; // invalid row
+        check();
+        problem.boundsImpliedByEqualities = { { 0, 1 } };
+        problem.Fupperbounds[1] += 1.0; // interval
+        check();
+    }
+
     void test_factory_selection_and_errors()
     {
         using namespace EMTG::Solvers;
@@ -1012,6 +1032,7 @@ int main(int argc, char* argv[])
 
         test_tolerance_defaults_and_overrides();
         test_status_mapping();
+        test_implied_bounds_require_an_equation();
         test_factory_selection_and_errors();
         test_solver_modes();
         test_scaled_constrained_solve_and_cache();

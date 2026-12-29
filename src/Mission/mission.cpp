@@ -199,6 +199,7 @@ namespace EMTG
         this->Fupperbounds.push_back(math::LARGE);
         this->Fdescriptions.push_back("objective function");
 
+        boundsImpliedByEqualities.clear();
         //call the calcbounds() function for each journey
         for (size_t journeyIndex = 0; journeyIndex < number_of_journeys; ++journeyIndex)
         {
@@ -218,6 +219,10 @@ namespace EMTG
                 Adescriptions,
                 A,
                 synodic_periods);
+
+            auto& journey = Journeys[journeyIndex];
+            for (size_t phase = 0; phase < journey.getNumberOfPhases(); ++phase)
+                journey.getPhase(phase)->appendBoundsImpliedByEqualities(boundsImpliedByEqualities);
         }
 
         //one final constraint, if applicable, for total time bounds. Plus we need to collect all the time variables so that we can write out the mission flight time

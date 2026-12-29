@@ -1,4 +1,4 @@
-"""Check both IPOPT dual tolerances and structural fuel elimination on a real FBLT."""
+"""Check both IPOPT dual tolerances and solver-only bound removal on a real FBLT."""
 from pathlib import Path
 import csv
 import re
@@ -28,11 +28,13 @@ def asteroid(universe):
 def check(executable, root):
     prepare(root / 'u')
     case = asteroid(root / 'u')
-    for name, extra, consumes in [('unused', '', False), ('attitude', 'trackACS 1\nACS_kg_per_day 0.1\n', True),
-                                  ('maneuver', 'TCM_post_launch 0.02\n', True)]:
+    for name, extra, retain_bounds in [('unused', '', False), ('attitude', 'trackACS 1\nACS_kg_per_day 0.1\n', True),
+                                  ('maneuver', 'TCM_post_launch 0.02\n', True),
+                                  ('feasibility', 'NLP_solver_mode 0\n', True)]:
         directory = root / name
         log = run(executable, directory, extra + case, 'max_iter 0\nprint_user_options yes\n')
-        for key in ('dual_inf_tol', 'acceptable_dual_inf_tol'):
+        dual_limits = ('dual_inf_tol', 'acceptable_dual_inf_tol') if name != 'feasibility' else ()
+        for key in dual_limits:
             value = re.search(rf'^\s*{key}\s*=\s*(\S+)', log, re.M)
             if not value or float(value[1]) != 1e-5:
                 raise AssertionError(log)
@@ -40,12 +42,29 @@ def check(executable, root):
             rows = list(csv.reader(stream))
         tank, = [r for r in rows if len(r) == 6 and r[1].endswith(': virtual chemical fuel')]
         balance, = [r for r in rows if len(r) == 5 and r[1].endswith('match point virtual chemical fuel')]
-        if consumes:
-            if float(tank[3]) <= 0 or float(balance[2]) != 0 or float(balance[3]) != 0:
-                raise AssertionError((tank, balance))
-        elif (float(tank[2]) != 0 or float(tank[3]) != 0 or float(tank[-1]) != 0
-              or float(balance[2]) > -1e19 or float(balance[3]) < 1e19 or float(balance[-1]) != 0):
+        # The physical mission always has the original box and exact equation.
+        if ([float(tank[i]) for i in (2, 3)] != [0, 2500] or
+                [float(balance[i]) for i in (2, 3)] != [0, 0]):
             raise AssertionError((tank, balance))
+        # Only the IPOPT Optimize box disappears, never the equation.
+        for pattern, count in [(r'Total number of variables\.+', 129),
+                               (r'variables with lower and upper bounds', 129 if retain_bounds else 128),
+                               (r'Total number of equality constraints\.+', 9)]:
+            if not re.search(pattern + rf':\s+{count}\b', log):
+                raise AssertionError((name, pattern, log))
+
+    # A nonzero tank seed must still be driven to zero by the equality.
+    shifted, count = re.subn(r'(: virtual chemical fuel,).*', r'\g<1>100.0', case)
+    if count != 1:
+        raise AssertionError('missing virtual tank')
+    directory = root / 'shifted'
+    log = run(executable, directory, shifted, 'max_iter 5\n')
+    report, = directory.glob('*.emtg')
+    vector = re.search(r'^Decision Vector:,(.+)', report.read_text(encoding='utf8'), re.M)
+    if not vector or not (abs(float(vector[1].split(',')[int(tank[0])])) < 2.5e-5):
+        raise AssertionError(log)
+    if 'EXIT: Maximum Number of Iterations Exceeded' not in log:
+        raise AssertionError(log)
 
 
 if __name__ == '__main__':

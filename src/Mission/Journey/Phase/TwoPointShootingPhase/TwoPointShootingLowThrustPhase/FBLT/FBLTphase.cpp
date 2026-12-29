@@ -291,25 +291,17 @@ namespace EMTG
         {
             //base class - MGALTphase does not have anything special
             TwoPointShootingLowThrustPhase::calcbounds_phase_main();
-
-            // No chemical consumption is possible in this phase without
-            // an initial correction or attitude-control propellant. The
-            // fuel equation would repeat the active zero lower bound.
-            // Keep the tank and row slots for accounting and replay, but
-            // let IPOPT eliminate the fixed variable and unbounded row.
-            if (!this->hasInitialTCM && !this->myOptions->trackACS
-                && this->myOptions->NLP_solver_type == 2
-                && this->myOptions->NLP_solver_mode == NLPMode::Optimize
-                && (this->myOptions->run_inner_loop == InnerLoopSolverType::NLP
-                    || this->myOptions->run_inner_loop == InnerLoopSolverType::MBH))
-            {
-                const size_t fuel = this->jGvar->at(this->Gindex_dVirtualChemicalFuelConstraint_dVirtualChemicalFuel);
-                const size_t balance = this->Findices_match_point_constraints.at(7);
-                this->Xupperbounds->at(fuel) = 0.0;
-                this->Flowerbounds->at(balance) = -math::LARGE;
-                this->Fupperbounds->at(balance) = math::LARGE;
-            }
         }//end calcbounds_phase_main()
+
+        void FBLTphase::appendBoundsImpliedByEqualities(std::vector<std::pair<size_t, size_t>>& pairs) const
+        {
+            // Without ACS or an initial correction this match equation is
+            // exactly virtual fuel / maximum mass = 0. Retaining a second
+            // active lower bound makes its multiplier non-unique.
+            if (!hasInitialTCM && !myOptions->trackACS)
+                pairs.emplace_back(jGvar->at(Gindex_dVirtualChemicalFuelConstraint_dVirtualChemicalFuel),
+                                   Findices_match_point_constraints.at(7));
+        }
 
          //******************************************process methods
         void FBLTphase::process_phase(const std::vector<doubleType>& X,

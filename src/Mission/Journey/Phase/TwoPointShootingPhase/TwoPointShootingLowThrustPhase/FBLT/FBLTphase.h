@@ -51,6 +51,8 @@ namespace EMTG
 
             virtual ~FBLTphase();
 
+            void appendBoundsImpliedByEqualities(std::vector<std::pair<size_t, size_t>>& pairs) const override;
+
             //clone
             virtual FBLTphase* clone() const { return new FBLTphase(*this); }
 
