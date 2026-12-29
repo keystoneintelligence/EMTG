@@ -128,7 +128,7 @@ namespace EMTG
             std::array<size_t, 4> speedGradient;
             std::array<size_t, 2> sectorGradient;
 
-            // Two-term linear rows for declination limits and fixed rays.
+            // Normalized two-term rows for declination limits and fixed rays.
             struct DirectionRow
             {
                 size_t first, second;

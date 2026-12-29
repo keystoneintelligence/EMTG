@@ -13,8 +13,9 @@ km/s when all the following conditions hold.
   has a positive maximum speed. The angle intervals are ordered.
 - The run is a direct optimization or seeded basin hopping in Optimize mode
   with an unfrozen launch. It has a complete seed in the usual speed,
-  right ascension and declination coordinates. A nonzero speed retains its
-  direction and must lie inside both angular intervals.
+  right ascension and declination coordinates. An out-of-range direction
+  at tiny nonzero speed converts to the same physical vector. Its direction
+  constraints remain active and the solver can correct the violation.
 - Speed is at most the square root of double precision machine epsilon
   times the smaller of the maximum speed and the local velocity scale.
 
@@ -65,7 +66,7 @@ a and M in their respective columns. This also applies to spherical burns.
 - For symmetric nonzero bounds of +/-d, retain the cone
   `(z^2 - sin(d)^2 C3) / (C3 + eps L^2) <= 0`. The vertical component
   has bounds +/-L sin(d). A full sphere needs no cone.
-- Otherwise impose `sin(low) s <= z <= sin(high) s`, scaled by L.
+- Otherwise impose `sin(low) s <= z <= sin(high) s`.
   A fixed angle gives one equality. At a prescribed pole the three
   independent equalities are x = y = 0 and z = +/-s. There is no azimuth
   constraint or additional norm equality in that case.
@@ -78,8 +79,12 @@ a and M in their respective columns. This also applies to spherical burns.
   nonnegative forward projection to exclude the opposite ray.
 
 Angles are undefined at zero speed. The cone and sector gradients vanish
-there. The linear limits control component error in units of L, so angular
-uncertainty grows as speed approaches zero. Reported angles are for
+there. For each linear direction residual involving components a and b,
+divide by `sqrt(a^2 + b^2 + eps L^2)`. Use z and s for declination,
+x and y for azimuth, and the constrained component and s at a pole.
+The denominator stays positive at zero, keeps the sign of the residual
+and makes small violations more visible. At sufficiently low speed
+the regularization and feasibility tolerance still limit angular accuracy. Reported angles are for
 display only.
 
 ## Files and replay

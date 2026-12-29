@@ -98,6 +98,10 @@ def derivatives(exe, root, source, tag, point, objective=3, launch_rows=2):
     log, labels, vector, values = run(exe, root / tag, options, probe=True)
     require(labels == XYZ, labels)
     gradient, jacobian = solver_derivatives(log)
+    if tag == 'slow-sector':
+        # The derivative checker runs at the input, before the interior
+        # push moves the auxiliary speed. Read input values at that point.
+        _, _, vector, values = run(exe, root / (tag + '-input'), options, evaluate=True)
     with (root / tag / 'XFfile.csv').open(encoding='utf8') as stream:
         rows = list(csv.reader(stream))
     if len(point) == 4:
@@ -110,12 +114,12 @@ def derivatives(exe, root, source, tag, point, objective=3, launch_rows=2):
         require(float(link_row[-3]) == float(link_row[-2]) == 0.0, 'speed linkage must be an equality')
         c3 = sum(x*x for x in point[:3])
         link = (c3 - speed**2) / (min(1., LIMIT) * math.sqrt(c3 + speed**2 + sys.float_info.epsilon**2 * 10))
-        require(abs(link) > 1e-3 and math.isclose(values[1], link, abs_tol=1e-12), 'speed linkage')
+        require((speed < 1e-8 or abs(link) > 1e-3) and math.isclose(values[1], link, abs_tol=1e-12), 'speed linkage')
         impulse = speed if objective == 25 else speed + math.hypot(*vector[-4:-1])
         require(math.isclose(values[0], impulse, abs_tol=1e-12), f'{tag} impulse cost in km/s')
     # Resolve the regularized cone at speeds below sqrt(epsilon) times
     # the launch speed limit. The other rows need a larger step.
-    step = 1e-12 if tag == 'slow' else 1e-6
+    step = {'slow': 1e-12, 'slow-sector': 1e-14}.get(tag, 1e-6)
     for j in range(1, len(point) + 1):
         scale = float(rows[j+1][-2])
 
@@ -129,7 +133,7 @@ def derivatives(exe, root, source, tag, point, objective=3, launch_rows=2):
         plus, minus = sample(1), sample(-1)
         require(len(plus) == len(minus) == 13 + launch_rows, 'wrong launch row count')
         for i, (p, m) in enumerate(zip(plus, minus)):
-            if tag == 'slow' and i != 2:
+            if (tag == 'slow' and i != 2) or (tag == 'slow-sector' and i not in (2, 3, 4)):
                 continue
             analytic = jacobian[i, j] if i else gradient[j]
             numeric = (p - m) / (2 * step)
@@ -165,6 +169,45 @@ def zero_paths(exe, root, source, tag, directions, variables):
     check_replay(exe, root, source, f'{tag}-0', variables)
 
 
+def out_of_sector_starts(exe, root, source):
+    # This is the nonzero Earth-Mars stress-test vector, with a declination
+    # outside the Falcon 9 range. Converting must not rotate or erase it.
+    speed = 3.3951732372e-10
+    angle = 0.7255965062392402
+    sector = 'RLA_bounds 0 90\n' + source
+    asym = source.replace('DLA_bounds -28.5 28.5', 'DLA_bounds -10 20')
+    fixed = 'RLA_bounds 35 35\n' + source
+    cases = [
+        ('north-cone', source, 13.372331710677258, angle, 2),
+        ('south-cone', source, 0., -angle, 2),
+        ('azimuth', sector, math.pi, 0., 3),
+        ('asymmetric', asym, .2, angle, 3),
+        ('asymmetric-south', asym, .2, -angle, 2),
+        ('fixed-angle', fixed, math.radians(125), 0., 3),
+    ]
+    for tag, options, ra, dec, constraint in cases:
+        h = speed * math.cos(dec)
+        xyz = (h * math.cos(ra), h * math.sin(ra), speed * math.sin(dec))
+        seed = launch(options, (speed, ra, dec))
+        _, labels, vector, f = run(exe, root / tag, seed)
+        require(labels == XYZ, f'{tag} kept singular launch angles')
+        require(all(math.isclose(v, a, abs_tol=2e-15) for v, a in zip(vector[1:4], xyz)),
+                f'{tag} changed the physical launch vector')
+        _, _, _, initial = run(exe, root / (tag + '-trial'), launch(options, xyz, XYZ), evaluate=True)
+        require(abs(initial[constraint]) > 1e-8 and (tag == 'fixed-angle' or initial[constraint] > 0),
+                f'{tag} hid the invalid direction')
+        # Both runs must include the same iteration-zero interior push.
+        # A plain trial evaluation would leave the flight time at its bound.
+        _, _, _, replay = run(exe, root / (tag + '-xyz'), launch(options, xyz, XYZ))
+        require(len(replay) == len(f) and all(math.isclose(x, y, abs_tol=5e-9)
+                for x, y in zip(f, replay)), f'{tag} disagrees with explicit Cartesian replay')
+        _, labels, _, _ = run(exe, root / (tag + '-legacy'), seed, evaluate=True)
+        require(labels == POLAR, f'{tag} changed legacy trial evaluation')
+
+    _, labels, _, _ = run(exe, root / 'outside-fast', launch(source, (1., 0., angle)))
+    require(labels == POLAR, 'ordinary launch switched coordinates')
+
+
 def restricted_launches(exe, root, source):
     # One point away from both the origin and the linkage surface exercises
     # all derivatives, including both DLA planes and both fixed RLA rows.
@@ -172,6 +215,8 @@ def restricted_launches(exe, root, source):
     wrap = 'RLA_bounds 300 390\n' + asymmetric
     fixed = 'RLA_bounds 35 35\n' + source.replace('DLA_bounds -28.5 28.5', 'DLA_bounds 10 10')
     point = (1.1, .45, .33, 1.6)
+    derivatives(exe, root, wrap, 'slow-sector', (3e-10, -2e-10, 1e-10, 4e-10),
+                objective=25, launch_rows=4)
     derivatives(exe, root, wrap, 'impulse', point, objective=25, launch_rows=4)
     derivatives(exe, root, 'include_initial_impulse_in_cost 1\n' + fixed,
                 'deltav', point, objective=0, launch_rows=4)
@@ -299,6 +344,10 @@ def biprop_launch(exe, root, source):
         # Compare the full cost and trajectory derivatives with physical
         # centered differences, varying speed independently of direction.
         gradient, jacobian = solver_derivatives(log)
+    if tag == 'slow-sector':
+        # The derivative checker runs at the input, before the interior
+        # push moves the auxiliary speed. Read input values at that point.
+        _, _, vector, values = run(exe, root / (tag + '-input'), options, evaluate=True)
         h = 1e-6
         for name, value in settings.items():
             j, scale = columns[name]
@@ -361,6 +410,7 @@ def main(exe, root):
 
     _, labels, _, _ = run(exe, root / 'legacy', launch(source, (1., .4, .3)))
     require(labels == POLAR, 'unexpected conversion of ordinary nonzero polar launch')
+    out_of_sector_starts(exe, root, source)
     restricted_launches(exe, root, source)
     biprop_launch(exe, root, source)
     print('Launch bounds, zero-speed invariance and trajectory replay passed')

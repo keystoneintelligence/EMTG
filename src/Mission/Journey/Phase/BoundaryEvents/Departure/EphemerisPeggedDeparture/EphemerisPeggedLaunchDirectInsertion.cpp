@@ -356,8 +356,10 @@ namespace EMTG
                 // every nonzero vector, including the direction of tiny inputs.
                 const double threshold = std::sqrt(std::numeric_limits<double>::epsilon())
                     * std::min(speedLimit, (*X_scale_factors)[Xindex_velocity]);
-                if (!supported || speed < 0.0 || speed > threshold
-                    || (speed > 0.0 && (dec < minDec || dec > maxDec || ra < minRa || ra > maxRa)))
+                // A direction outside the launch sector is still a well-defined
+                // seed. Keep the vector intact and let the Cartesian direction
+                // constraints report the violation, just as on explicit replay.
+                if (!supported || speed < 0.0 || speed > threshold)
                     return false;
 
                 // Only the mission's private, assembled trialX needs conversion.
@@ -416,14 +418,13 @@ namespace EMTG
             }
 
             const size_t x = Xindex_velocity, y = x + 1, z = x + 2;
-            auto linear = [&](const std::string& label, size_t first, double a, size_t second, double b,
+            auto addDirection = [&](const std::string& label, size_t first, double a, size_t second, double b,
                               bool equality = false)
             {
                 const size_t row = addRow(label, equality);
-                DirectionRow limit{ first, second, a / speedLimit, b / speedLimit, SIZE_MAX, SIZE_MAX };
+                DirectionRow limit{ first, second, a, b, SIZE_MAX, SIZE_MAX };
                 create_sparsity_entry(row, first, limit.gradFirst);
-                if (b != 0.0)
-                    create_sparsity_entry(row, second, limit.gradSecond);
+                create_sparsity_entry(row, second, limit.gradSecond);
                 directionRows.push_back(limit);
             };
             if (minDec == -maxDec && maxDec > 0.0)
@@ -438,23 +439,23 @@ namespace EMTG
             else
             {
                 if (minDec != maxDec && minDec > -math::PI / 2.0)
-                    linear("minimum launch declination", z, -1.0, Xindex_speed, std::sin(minDec));
+                    addDirection("minimum launch declination", z, -1.0, Xindex_speed, std::sin(minDec));
                 if (minDec == maxDec || maxDec < math::PI / 2.0)
-                    linear("maximum launch declination", z, 1.0, Xindex_speed, -std::sin(maxDec), minDec == maxDec);
+                    addDirection("maximum launch declination", z, 1.0, Xindex_speed, -std::sin(maxDec), minDec == maxDec);
             }
 
             if (fixedPole)
             {
                 // z = +/-speed already fixes the sign. Enforce x = y = 0
                 // directly instead of adding a dependent norm equality.
-                linear("polar launch x", x, 1.0, y, 0.0, true);
-                linear("polar launch y", y, 1.0, x, 0.0, true);
+                addDirection("polar launch x", x, 1.0, Xindex_speed, 0.0, true);
+                addDirection("polar launch y", y, 1.0, Xindex_speed, 0.0, true);
             }
             else if (raWidth == 0.0)
             {
                 // Select the forward ray on the fixed line.
-                linear("fixed launch right ascension", x, -std::sin(raCenter), y, std::cos(raCenter), true);
-                linear("launch forward ray", x, -std::cos(raCenter), y, -std::sin(raCenter));
+                addDirection("fixed launch right ascension", x, -std::sin(raCenter), y, std::cos(raCenter), true);
+                addDirection("launch forward ray", x, -std::cos(raCenter), y, -std::sin(raCenter));
             }
             else if (raWidth < math::TwoPI)
             {
@@ -545,12 +546,22 @@ namespace EMTG
             }
             for (const auto& row : directionRows)
             {
-                F[Findex++] = row.a * X[row.first] + row.b * X[row.second];
+                // A component divided by the maximum launch speed can hide
+                // a large angular violation on a slow launch. Normalize each
+                // plane by its local speed, regularized at the chart threshold.
+                const auto& x = X[row.first];
+                const auto& y = X[row.second];
+                const doubleType norm2 = x * x + y * y + resolution;
+                const doubleType norm = sqrt(norm2);
+                const doubleType plane = (row.a * x + row.b * y) / norm;
+                F[Findex++] = plane;
                 if (needG)
                 {
-                    G[row.gradFirst] = row.a * (*X_scale_factors)[row.first];
-                    if (row.gradSecond != SIZE_MAX)
-                        G[row.gradSecond] = row.b * (*X_scale_factors)[row.second];
+                    const double radial = (plane _GETVALUE) / (norm2 _GETVALUE);
+                    G[row.gradFirst] = (*X_scale_factors)[row.first]
+                        * (row.a / (norm _GETVALUE) - (x _GETVALUE) * radial);
+                    G[row.gradSecond] = (*X_scale_factors)[row.second]
+                        * (row.b / (norm _GETVALUE) - (y _GETVALUE) * radial);
                 }
             }
 
