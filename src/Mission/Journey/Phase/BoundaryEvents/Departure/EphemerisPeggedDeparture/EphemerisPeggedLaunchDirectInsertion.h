@@ -22,6 +22,8 @@
 #include "EphemerisPeggedDeparture.h"
 #include "LaunchVehicle.h"
 
+#include <array>
+
 namespace EMTG
 {
     namespace BoundaryEvents
@@ -49,7 +51,7 @@ namespace EMTG
 
             math::Matrix<doubleType> get_periapse_state() { return math::Matrix<doubleType>(6, 1, 0.0); };//TODO: eventually I might use this to derive a periapse state?
 
-            size_t getXindex_of_initial_impulse() const override { return this->Xindex_C3; }
+            size_t getXindex_of_initial_impulse() const override { return useCartesian ? SIZE_MAX : Xindex_velocity; }
 
             //process
             void process_event(const std::vector<doubleType>& X,
@@ -66,6 +68,12 @@ namespace EMTG
             void calcbounds_event_left_side(std::vector<size_t> timeVariables);
 
             void calcbounds_event_main() {}; //stub - all of the interesting stuff happens in calcbounds_event_left_side()
+
+            bool configure_launch_coordinates();
+            void calcbounds_cartesian_launch();
+            void process_cartesian_launch(const std::vector<doubleType>& X,
+                std::vector<doubleType>& F, size_t& Findex, std::vector<double>& G, bool needG);
+            void process_spherical_launch(const doubleType& vinf_out, bool needG);
 
             void calcbounds_virtual_propellant_constraints(); 
             
@@ -108,7 +116,12 @@ namespace EMTG
             doubleType RLA;
             doubleType DLA;
             size_t Xindex_InitialMassMultiplier;
-            size_t Xindex_C3 = SIZE_MAX;
+            // Three consecutive columns. Either speed, RLA, DLA or Cartesian V-infinity.
+            size_t Xindex_velocity = SIZE_MAX;
+            bool useCartesian = false;
+            double maxC3 = 0.0;
+            double maxSinDlaSquared = 1.0;
+            std::array<size_t, 3> massDerivatives, c3Gradient, dlaGradient;
             size_t Xindex_RLA;
             size_t Xindex_DLA;
             size_t dIndex_C3_vx;
@@ -123,7 +136,6 @@ namespace EMTG
             size_t dIndex_InitialMassMultiplier_mass;
 
             //derivative entries
-            double dm_dVinfinityOut;
             doubleType InitialMassMultiplier;
             doubleType MassBeforeMultiplier;
 

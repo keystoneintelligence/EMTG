@@ -33,6 +33,7 @@ scripts/*
 !scripts/windows-environment.ps1
 !scripts/qualify-windows.ps1
 !scripts/summarize-qualification.py
+!scripts/check_cartesian_launch.py
 !scripts/check-cpu-portability.py
 #EMTG-config.cmake
 *.debug
