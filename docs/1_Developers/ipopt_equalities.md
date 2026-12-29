@@ -23,3 +23,21 @@ The Earth-Mars tests in `scripts/check_ipopt_feasible_start.py` and
 `scripts/check_feasible_start.py` check the solver's row counts, a narrow
 flight-time interval, multiplier selection, the raw solver endpoint and
 restoration of a better feasible input for direct and seeded runs.
+
+## Stationarity and redundant fuel balances
+
+Optimize mode sets both IPOPT dual feasibility limits to the configured
+NLP optimality tolerance. This checks the unscaled dual residual at both
+normal and acceptable exits. Large bound and equation multipliers can
+otherwise reduce the overall error while the Lagrangian gradient remains
+large. A tiny search direction alone is a failed solver exit. A feasible
+incumbent may still be reported separately. Explicit ipopt.opt settings
+take precedence. Use quiet_NLP 0 to inspect the primal, dual and overall
+errors and IPOPT termination.
+
+For FBLT without an initial correction maneuver or ACS consumption, the
+virtual chemical fuel is fixed at zero in IPOPT Optimize mode. Its
+match row is unconstrained so it cannot duplicate that bound. The row
+and column are retained in the mission output for replay and accounting.
+Trials, FilamentFinder and phases that can consume chemical fuel retain
+the original formulation.

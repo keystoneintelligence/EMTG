@@ -252,6 +252,9 @@ namespace
         using namespace EMTG::Solvers;
         require(MapIPOPTStatus(Solve_Succeeded, false, false, false).status == NLPSolveStatus::Converged,
             "Solve_Succeeded mapping");
+        const auto stalled = MapIPOPTStatus(Search_Direction_Becomes_Too_Small, false, false, false);
+        require(stalled.status == NLPSolveStatus::Failed && !stalled.solverAcceptedPoint,
+            "IPOPT stagnation must not imply stationarity");
         require(MapIPOPTStatus(Solved_To_Acceptable_Level, false, false, false).status == NLPSolveStatus::Acceptable,
             "acceptable mapping");
         require(MapIPOPTStatus(Maximum_Iterations_Exceeded, false, false, false).status == NLPSolveStatus::MaxIterations,

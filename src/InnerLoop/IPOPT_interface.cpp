@@ -42,8 +42,10 @@ namespace EMTG
             case Solve_Succeeded:
                 return { NLPSolveStatus::Converged, true };
             case Solved_To_Acceptable_Level:
-            case Search_Direction_Becomes_Too_Small:
                 return { NLPSolveStatus::Acceptable, true };
+            case Search_Direction_Becomes_Too_Small:
+                // Stagnation alone gives no certificate of stationarity.
+                return { NLPSolveStatus::Failed, false };
             case Feasible_Point_Found:
                 return { NLPSolveStatus::FeasiblePoint, true };
             case Maximum_Iterations_Exceeded:
@@ -268,6 +270,15 @@ namespace EMTG
                     requireOption(AddIpoptNumOption(myIPOPT, mutable_string("mu_init"), epsilon), "mu_init");
                     requireOption(AddIpoptNumOption(myIPOPT, mutable_string("bound_mult_init_val"), epsilon), "bound_mult_init_val");
                     requireOption(AddIpoptIntOption(myIPOPT, mutable_string("limited_memory_max_history"), 30), "limited_memory_max_history");
+                }
+                // The overall NLP error is divided by a multiplier-dependent
+                // scale. A large cancelling multiplier pair can mask a large
+                // stationarity residual even when the physical point is feasible.
+                // Apply the unscaled dual limit to both Optimize exit paths.
+                if (myOptions.get_SolverMode() == NLPMode::Optimize)
+                {
+                    requireOption(AddIpoptNumOption(myIPOPT, mutable_string("dual_inf_tol"), tol), "dual_inf_tol");
+                    requireOption(AddIpoptNumOption(myIPOPT, mutable_string("acceptable_dual_inf_tol"), tol), "acceptable_dual_inf_tol");
                 }
                 requireOption(AddIpoptNumOption(myIPOPT, mutable_string("tol"), tol), "tol");
                 requireOption(AddIpoptNumOption(this->myIPOPT, mutable_string("constr_viol_tol"), this->myOptions.get_feasibility_tolerance()), "constr_viol_tol");
