@@ -138,6 +138,17 @@ limit, and maximum run time are applied to either backend.
   mode supports goal stopping on the original mission objective.
 - IPOPT uses its limited-memory Hessian approximation. EMTG does not provide
   exact second derivatives.
+- For each Optimize solve, EMTG checks the evaluated physical start against
+  both mission constraints and decision bounds. When both violations are
+  within `NLP_feasibility_tolerance`, EMTG requests `bound_push` and
+  `bound_frac` of `1e-6`. This keeps IPOPT's first interior point near a
+  feasible trajectory, including a flight time at its upper bound. Infeasible
+  starts use the usual `0.01` for both settings, even on a later MBH slide
+  using the same solver. Feasible point and FilamentFinder modes retain
+  their own initialization. Explicit settings in `ipopt.opt` take precedence.
+  This reduces initial displacement. The starting point can still move
+  outside the feasibility tolerance, and the objective can change during
+  optimization.
 - IPOPT reads `ipopt.opt` from the process working directory. If it rejects
   an option, EMTG reports `Invalid_Option` and exits with solver error code
   `4`, even when the starting point is feasible. Direct NLP and basin hopping
@@ -148,7 +159,7 @@ limit, and maximum run time are applied to either backend.
   iterations and `NLP_max_step` have no exact IPOPT equivalent and are not
   applied by the IPOPT adapter.
 - When IPOPT converges or EMTG accepts another solver exit, including a goal
-  stop, EMTG keeps the exit point and checks its constraint and variable-bound
+  stop, the IPOPT adapter keeps the exit point and checks its constraint and variable-bound
   violations. An earlier iterate can have a lower objective by using some of
   the feasibility tolerance while failing stationarity.
 - With `enable_NLP_chaperone 1`, a recoverable unsuccessful solve can return
@@ -163,6 +174,38 @@ limit, and maximum run time are applied to either backend.
 IPOPT and SNOPT need not return identical decision vectors. Cross-solver
 regressions should compare mission feasibility, objective envelopes, event
 sequence, time of flight, propellant/final mass, and other physical outputs.
+
+## Selecting the mission result
+
+For Optimize mode, direct NLP and seeded MBH compare the returned trajectory
+against the original physical input. An input qualifies only when a fresh
+evaluation supplies every objective and constraint value, all entries are finite,
+and both the constraint and scaled decision-bound violations are within
+`NLP_feasibility_tolerance`. This check includes a seed whose first MBH slide
+was skipped. It adds a value-only input evaluation once per mission.
+
+EMTG publishes the input if the solver produced no usable feasible candidate
+or the input has a strictly smaller signed `F[0]`. Maximization objectives
+already include the negative sign. A tie keeps the solver's candidate. The
+comparison excludes random hops, arbitrary intermediate iterates, FeasiblePoint
+and FilamentFinder. Solver initialization errors still stop the run.
+
+When the input wins, the console and the `.emtg` report identify the feasible
+initial guess. Attempt zero at time zero means that this point predates the
+search. The first-solve fields still describe the NLP result. The input may
+be nonstationary even if IPOPT converged on a different trajectory. IPOPT's
+status, endpoint and multipliers remain paired. EMTG evaluates the selected
+trajectory again to restore event data, the mass budget and the function
+vector before writing the mission and `XFfile.csv`.
+
+The Earth-Mars regression forces a bound adjustment and an iteration stop to
+exercise result selection independently of the solver's normal initialization.
+To also run the full optimization from the same 941.715 kg starting point,
+use the following command with the path to your executable.
+
+```text
+python scripts/check_feasible_start.py path/to/EMTGv9 --full-solve
+```
 
 ## Tests
 

@@ -97,7 +97,7 @@ int main(int argc, char* argv[])
         {
             options.parse_mission(options_file_name);
         }
-        catch (std::exception error)
+        catch (const std::exception& error)
         {
             std::cout << error.what() << std::endl;
             std::cout << "Aborting program run." << std::endl;
@@ -171,7 +171,7 @@ int main(int argc, char* argv[])
 #ifdef SPLINE_EPHEM
             TheUniverse.push_back(EMTG::Astrodynamics::universe(j, options.universe_folder + "//" + options.Journeys[j].journey_central_body + ".emtg_universe", options, &SplineUniverse));
 #else
-            TheUniverse.push_back(EMTG::Astrodynamics::universe<GSAD::adouble>(j, options.universe_folder + "//" + options.Journeys[j].journey_central_body + ".emtg_universe", options));
+            TheUniverse.push_back(EMTG::Astrodynamics::universe(j, options.universe_folder + "//" + options.Journeys[j].journey_central_body + ".emtg_universe", options));
 #endif
             std::stringstream universenamestream;
 
@@ -663,7 +663,7 @@ int main(int argc, char* argv[])
 
         return 0;
     }
-    catch (std::exception exception)
+    catch (const std::exception& exception)
     {
         std::cout << "EMTG testbed failed with error:" << std::endl;
         std::cout << exception.what() << std::endl;

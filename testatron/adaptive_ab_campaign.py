@@ -188,7 +188,11 @@ def parse_run_output(result: RunResult, mission_name: str) -> RunResult:
         result.time_to_first_feasible_seconds = float(
             mission.timeToCompletionOfBestSolutionAttempt
         ) if hasattr(mission, "timeToCompletionOfBestSolutionAttempt") else None
-        result.feasible = bool(mission.first_nlp_solve_feasible) and not is_failure_output
+        result.feasible = not is_failure_output and (
+            mission.retained_initial_guess
+            or mission.solution_attempt_index_that_produced_best_feasible_solution > 0
+            or bool(mission.first_nlp_solve_feasible)
+        )
         if result.feasible:
             result.solution_family = solution_family_signature(mission)
         else:

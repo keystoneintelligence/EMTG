@@ -1,6 +1,7 @@
 #include "GSAD_2B.h"
 #include "doubleType.h"
 #include "EMTG_Matrix.h"
+#include "../../Astrodynamics/EphemerisDerivative.h"
 
 #include <cmath>
 #include <iostream>
@@ -23,6 +24,38 @@ namespace
     {
         if (!condition)
             throw std::runtime_error(label);
+    }
+
+    void check_ephemeris_epoch_chain_rule()
+    {
+        GSAD::adouble epoch = 54000.0 * 86400.0;
+        epoch.setDerivative(2, 86400.0);
+        epoch.setDerivative(17, -0.5);
+        const double sample[12] = { 1, 2, 3, 4, 5, 6, 4, 5, 6, -0.2, 0.3, -0.4 };
+        GSAD::adouble state[12];
+        for (auto& component : state)
+        {
+            component = -42.0;
+            component.setDerivative(99, 1.0);
+        }
+
+        using EMTG::Astrodynamics::EphemerisDerivative::assign_ad_state;
+        assign_ad_state(epoch, sample, false, state);
+        for (int i = 0; i < 6; ++i)
+        {
+            check_true("state value", state[i].getValue() == sample[i]);
+            check_true("scaled epoch", state[i].getDerivative(2) == 86400.0 * sample[i + 6]);
+            check_true("signed epoch", state[i].getDerivative(17) == -0.5 * sample[i + 6]);
+            check_true("stale derivative", state[i].getDerivative(99) == 0.0);
+            check_true("short state buffer", state[i + 6].getValue() == -42.0);
+        }
+
+        assign_ad_state(GSAD::adouble(1.0), sample, true, state);
+        for (int i = 0; i < 12; ++i)
+        {
+            check_true("unscaled state and rates", state[i].getValue() == sample[i]);
+            check_true("constant epoch", state[i].getDerivativeVector().empty());
+        }
     }
 
     double composite_function(const double x, const double y)
@@ -107,12 +140,25 @@ int main()
 {
     try
     {
+        check_ephemeris_epoch_chain_rule();
+
         GSAD::adouble x = 1.2;
         GSAD::adouble y = -0.7;
         x.setDerivative(0, 1.0);
         x.setDerivative(5, 2.0);
         y.setDerivative(0, 3.0);
         y.setDerivative(2, 4.0);
+
+        const size_t steps = 4;
+        auto active = steps ? x : 0.0;
+        auto inactive = steps ? 1 : y;
+        check_true("conditional retains derivative", active.getDerivative(5) == 2.0);
+        check_true("conditional promotes constant", inactive.getDerivativeVector().empty());
+        check_close("explicit value", static_cast<double>(active), 1.2, 0.0);
+        check_close("step count", (x * steps).getDerivative(5), 8.0, 0.0);
+        check_close("polynomial order", (steps * x).getDerivative(5), 8.0, 0.0);
+        check_close("step size", (x / steps).getDerivative(5), 0.5, 0.0);
+        check_close("reciprocal", (steps / x).getDerivative(5), -8.0 / (1.2 * 1.2), 1.0e-12);
 
         GSAD::adouble z = x * y + sin(x) / exp(y) - sqrt(x + 2.0) + pow(x, 3.0);
         const double expected_value = composite_function(x.getValue(), y.getValue());

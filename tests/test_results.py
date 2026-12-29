@@ -33,3 +33,49 @@ def test_inventory_has_explicit_missing_context_and_per_journey_frames(tmp_path)
     assert missing['sha256'] is None
     assert missing['journeys'] == []
     assert missing['units'] == {}
+
+
+@pytest.mark.parametrize("retained, best, first, feasible", [
+    (True, 0, 0, True),
+    (True, 0, 1, True),
+    (False, 0, 0, False),
+    (False, 0, 1, True),
+    (False, 2, 0, True),
+])
+def test_result_source_keeps_solver_statistics_separate(tmp_path, monkeypatch, retained, best, first, feasible):
+    from PyEMTG.Results import EMTGResultParser
+    monkeypatch.syspath_prepend(str(ROOT / "testatron"))
+    from adaptive_ab_campaign import RunResult, parse_run_output
+
+    source = "Mission result source: feasible initial guess (before solution attempts)\n" if retained else ""
+    report = (
+        f"J = -0.18834\n{source}"
+        "Number of solution attempts: 2\n"
+        f"Solution attempt that produced a feasible solution with the best objective value: {best}\n"
+        "Time to completion of solution attempt that produced a feasible solution (seconds): 0\n"
+        f"Was first NLP solve feasible: {first}\n"
+        "Objective function value from first NLP solve: -0.14788\n"
+    )
+    path = tmp_path / "case.emtg"
+    path.write_text(report, encoding="utf8")
+    parser = EMTGResultParser()
+    result = parser.parse(path)
+    assert result.complete and result.feasible is feasible
+    assert result.objective == -0.18834
+    assert result.metrics["optimizer_retained_initial_guess"] is retained
+    assert result.metrics["optimizer_best_feasible_attempt"] == best
+    assert result.metrics["optimizer_first_nlp_feasible"] == bool(first)
+    assert result.metrics["optimizer_first_nlp_objective"] == -0.14788
+    assert result.metrics["optimizer_time_to_best_seconds"] == 0
+    assert not parser.parse(path, failure_file=True).feasible
+
+    def campaign():
+        run = RunResult("fixed", 1, 0, 0, 1.0, str(tmp_path), "case.emtgopt")
+        return parse_run_output(run, "case")
+
+    parsed = campaign()
+    assert parsed.feasible is feasible
+    assert parsed.failure_category == (None if feasible else "reported_infeasible")
+    failure = path.rename(tmp_path / "FAILURE_case.emtg")
+    assert not parser.parse(failure).feasible
+    assert campaign().failure_category == "infeasible_output"

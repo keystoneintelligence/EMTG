@@ -24,6 +24,29 @@ The `ci-fast` preset enables `EMTG_PORTABLE_TESTBED_ONLY`, which intentionally a
 
 GitHub also runs direct compile smoke jobs for `adouble` and `missionoptions` so parser-adjacent code gets checked before the broader CTest lane.
 
+## Launch declination limits
+
+For an ephemeris-pegged launch or a periapse launch the departure
+declination must satisfy both `DLA_bounds` and the selected launch vehicle's
+interval. Both input files use degrees. The trial vector and `XFfile.csv`
+use radians. A common endpoint fixes the angle. Disjoint intervals stop
+mission setup. `Fixed_Initial_Mass` and `Depart_With_Spacecraft_Thrusters`
+use only the mission limits. Later direct insertions remain independent
+of the original launch vehicle.
+
+Older trajectories may now violate the hardware limits. Recheck them in
+trial-vector mode before using them as seeds. Freezing decision variables
+can only narrow their physical intervals. EMTG snaps values just outside
+a bound within the scaled feasibility tolerance to that bound and rejects
+larger violations on a frozen journey.
+
+Run `ctest --preset ipopt-only -R launch_vehicle_declination -V` to check
+the Falcon 9 RTLS limits on a SPICE Earth-Mars transfer, asymmetric vehicle
+limits, invalid and frozen inputs, and the periapse B-plane angle. The
+transfer starts near the lower vehicle limit at a nonzero departure speed.
+The test removes the explicit mission restriction and checks the bounds
+in the native report, then restarts IPOPT with a small initial bound push.
+
 ## Testatron Unit Sweep
 
 Run the fast executable smoke lane through EMTG and Comparatron:
@@ -39,6 +62,18 @@ Run the checked-in unit regression cases through EMTG and Comparatron:
 cd testatron
 python testatron.py -u -e path\to\EMTGv9.exe -p ..\PyEMTG
 ```
+
+## Automatic differentiation on Earth–Mars
+
+With the IPOPT-only build dependencies and Python 3 available, use a separate build directory for the instrumented mission library.
+
+```sh
+cmake --preset ipopt-only -B _local/ad-tests -DRUN_MISSION_TESTBED=ON -DUSE_AD_INSTRUMENTATION=ON
+cmake --build _local/ad-tests --target mission_testbed adouble_tests
+ctest --test-dir _local/ad-tests -R '^EMTG[.](adouble_tests|mission_testbed)$' --output-on-failure
+```
+
+The default mission test stages the checksum-verified ephemeris and compares the analytic Jacobian with forward-mode automatic differentiation at a fixed Earth–Mars trial. It exercises both SPICE derivative settings and SplineEphem when enabled. The test checks the launch window as well as the launch epoch and flight time derivatives. It rejects missing Jacobian entries. It does not run the optimizer. Set `EMTG_TESTBED_DEFAULT_OPTIONS` to a custom options file to run the driver directly on a different mission.
 
 ## Full And Nightly
 

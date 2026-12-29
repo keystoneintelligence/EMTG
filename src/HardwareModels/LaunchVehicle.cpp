@@ -17,8 +17,12 @@
 // governing permissions and limitations under the License.
 
 #include "LaunchVehicle.h"
+#include "EMTG_math.h"
 
+#include <algorithm>
+#include <cmath>
 #include <iostream>
+#include <stdexcept>
 
 namespace EMTG
 {
@@ -41,6 +45,32 @@ namespace EMTG
         {
             this->name = launchvehicleoptions.getName();
             this->myOptions = launchvehicleoptions;
+        }
+
+        std::pair<double, double> LaunchVehicle::getLaunchDLABoundsRadians(const std::vector<double>& missionBoundsDegrees) const
+        {
+            if (missionBoundsDegrees.size() != 2 || !std::isfinite(missionBoundsDegrees[0])
+                || !std::isfinite(missionBoundsDegrees[1]) || missionBoundsDegrees[0] > missionBoundsDegrees[1])
+                throw std::invalid_argument("DLA_bounds must contain two finite, ordered values in degrees.");
+
+            const double lower = missionBoundsDegrees[0] * math::deg2rad;
+            const double upper = missionBoundsDegrees[1] * math::deg2rad;
+            if (this->name == "Fixed_Initial_Mass" || this->name == "Depart_With_Spacecraft_Thrusters")
+                return {lower, upper};
+
+            // LaunchVehicleOptions converts the library's degrees to radians when reading it.
+            const double vehicleLower = this->myOptions.getDLA_lowerbound();
+            const double vehicleUpper = this->myOptions.getDLA_upperbound();
+            if (!std::isfinite(vehicleLower) || !std::isfinite(vehicleUpper) || vehicleLower > vehicleUpper)
+                throw std::invalid_argument("Invalid DLA bounds for launch vehicle " + this->name
+                                            + ". Expected finite, ordered limits.");
+            if (lower > vehicleUpper || upper < vehicleLower)
+                throw std::invalid_argument("DLA_bounds [" + std::to_string(missionBoundsDegrees[0]) + ", "
+                                            + std::to_string(missionBoundsDegrees[1]) + "] do not overlap "
+                                            + this->name + " limits [" + std::to_string(vehicleLower / math::deg2rad)
+                                            + ", " + std::to_string(vehicleUpper / math::deg2rad) + "] degrees.");
+
+            return {std::max(lower, vehicleLower), std::min(upper, vehicleUpper)};
         }
 
         //method to compute performance and performance derivative
