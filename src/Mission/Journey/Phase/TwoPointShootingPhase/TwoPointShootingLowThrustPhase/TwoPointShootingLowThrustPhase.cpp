@@ -512,12 +512,13 @@ namespace EMTG
                 // Extend sqrt(s) below the cutoff using its quadratic Taylor
                 // polynomial there. Value, slope and curvature match at the
                 // join. The unit boundary and every ordinary burn are unchanged.
-                this->throttle[step] = sqrt(squared + 1.0e-25);
+                const doubleType regularizedSquared = squared + 1.0e-25;
+                this->throttle[step] = sqrt(regularizedSquared);
                 double denominator = this->throttle[step] _GETVALUE;
-                if (squared < controlLimitOffset)
+                if (regularizedSquared < controlLimitOffset)
                 {
                     const double radius = std::sqrt(controlLimitOffset);
-                    const doubleType q = squared / controlLimitOffset;
+                    const doubleType q = regularizedSquared / controlLimitOffset;
                     F[Findex++] = radius * (0.375 + q * (0.75 - 0.125 * q));
                     denominator = radius / (1.5 - 0.5 * (q _GETVALUE));
                 }

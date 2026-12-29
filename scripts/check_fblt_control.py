@@ -29,7 +29,11 @@ def asteroid(universe):
 def check(executable, root):
     prepare(root / 'u')
     case = asteroid(root / 'u').replace('num_timesteps 40', 'num_timesteps 20')
-    controls = [(0., 0., 0.), (1e-8, -2e-8, 3e-8), (.3, -.4, 0.), (.6, .8, 0.), (.8, .8, 0.), (3.2e-7, 0., 0.)]
+    radius = 1e-10
+    join = math.sqrt(radius**2 - 1e-25)
+    # Dyadic controls round-trip exactly through IPOPT's scaled [0, 1] box.
+    controls = [(0., 0., 0.), (2**-36, -2**-35, 2**-34), (.3, -.4, 0.), (.6, .8, 0.),
+                (.8, .8, 0.), (join, 0., 0.), (2**-28, 0., 0.)]
     for step, control in enumerate(controls):
         for axis, value in zip('xyz', control):
             case, count = re.subn(rf'(step {step} u_{axis},).*', rf'\g<1>{value}', case)
@@ -46,19 +50,22 @@ def check(executable, root):
         row, = [r for r in rows if len(r) == 5 and r[1].endswith(f'step {step} regularized control magnitude')]
 
         def limit(u):
-            r2 = sum(v*v for v in u)
-            if r2 >= (3.2e-7)**2:
+            r2 = sum(v*v for v in u) + 1e-25
+            if r2 >= radius**2:
                 return math.sqrt(r2)
-            q = r2 / (3.2e-7)**2
-            return 3.2e-7 * (.375 + q * (.75 - .125 * q))
+            q = r2 / radius**2
+            return radius * (.375 + q * (.75 - .125 * q))
 
         if (float(row[2]) != 0 or float(row[3]) != 1 or
-                not math.isclose(float(row[-1]), limit(control), abs_tol=1e-11)):
+                not math.isclose(float(row[-1]), limit(control), abs_tol=3e-16)):
             raise AssertionError(row)
+        original = math.sqrt(sum(v*v for v in control) + 1e-25)
+        if abs(float(row[-1]) - original) > 1e-10:
+            raise AssertionError('Smoothing exceeded its feasibility budget')
         for k, axis in enumerate('xyz'):
             col, = [int(r[0]) for r in rows if len(r) == 6 and r[1].endswith(f'step {step} u_{axis}')]
             plus, minus = list(control), list(control)
-            h = 1e-11 if step in (0, 1, 5) else 1e-8
+            h = 1e-14 if step in (0, 1, 5, 6) else 1e-8
             plus[k] += h
             minus[k] -= h
             numerical = (limit(plus) - limit(minus)) / (2 * h)

@@ -289,14 +289,14 @@ namespace EMTG
 
         void FBLTphase::calcbounds_phase_main()
         {
-            // The extension is 3/8 of the radius at zero. Keep the lower
-            // bound slack at twelve feasibility tolerances, subject to a
-            // small cap for loose solves. Ordinary burns stay unchanged.
+            // Restrict smoothing to numerical coasts. The maximum change in
+            // the limit is at most 3/8 of the radius. Budget less than 1%
+            // of feasibility tolerance, even for a very loose solve.
             if (myJourneyOptions->force_unit_magnitude_control == ControlMagnitudeType::UpToUnitMagnitude
                 && myOptions->NLP_solver_type == 2 && myOptions->NLP_solver_mode == NLPMode::Optimize
                 && (myOptions->run_inner_loop == InnerLoopSolverType::NLP || myOptions->run_inner_loop == InnerLoopSolverType::MBH))
             {
-                const double radius = std::min(32.0 * myOptions->NLP_feasibility_tolerance, 1.0e-3);
+                const double radius = std::min(0.01 * myOptions->NLP_feasibility_tolerance, 1.0e-8);
                 controlLimitOffset = radius * radius;
             }
             TwoPointShootingLowThrustPhase::calcbounds_phase_main();
