@@ -346,10 +346,6 @@ def biprop_launch(exe, root, source):
         # Compare the full cost and trajectory derivatives with physical
         # centered differences, varying speed independently of direction.
         gradient, jacobian = solver_derivatives(log)
-    if tag == 'slow-sector':
-        # The derivative checker runs at the input, before the interior
-        # push moves the auxiliary speed. Read input values at that point.
-        _, _, vector, values = run(exe, root / (tag + '-input'), options, evaluate=True)
         h = 1e-6
         for name, value in settings.items():
             j, scale = columns[name]
