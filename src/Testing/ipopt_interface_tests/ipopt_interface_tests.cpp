@@ -612,6 +612,41 @@ namespace
         }
     }
 
+    void test_bound_push_follows_this_seed()
+    {
+        using namespace EMTG::Solvers;
+        AnalyticProblem problem;
+        auto options = default_options();
+        // Inspect IPOPT's actual initial point, with no later steps or recovery.
+        options.set_iteration_limit(0);
+        options.set_enable_NLP_chaperone(false);
+        IPOPT_interface solver(&problem, options);
+        auto check = [](IPOPT_interface& nlp, double x, double y, bool scaled, double expectedX)
+        {
+            if (scaled)
+                nlp.setX0_scaled({ (x - 10.0) / 2.0, (y + 3.0) / 4.0 });
+            else
+                nlp.setX0_unscaled({ x, y });
+            nlp.run_NLP(scaled);
+            require_close(nlp.getX_unscaled()[0] _GETVALUE, expectedX, 1.e-10, "initial bound push");
+            require(nlp.getLastSolveReturnCode() == Maximum_Iterations_Exceeded
+                && !nlp.getLastSolveWasAcceptable(), "initialization changed solver status");
+        };
+
+        // x spans [0,2] in solver coordinates. Exercise each end and reuse
+        // one adapter as MBH does, alternating feasible and infeasible starts.
+        check(solver, 10.0, 4.0, false, 10.0 + 2.e-6);
+        check(solver, 10.0, 3.0, true, 10.02); // equality violated
+        check(solver, 14.0, 0.0, true, 14.0 - 4.e-6);
+        check(solver, 9.99, 4.01, false, 10.02); // equality holds, bound violated
+        check(solver, 10.0, 4.0, true, 10.0 + 2.e-6);
+        check(solver, 12.0, 2.0, false, 12.0); // interior seed
+
+        options.set_SolverMode(EMTG::NLPMode::FeasiblePoint);
+        IPOPT_interface feasibilityOnly(&problem, options);
+        check(feasibilityOnly, 10.0, 4.0, false, 10.02);
+    }
+
     void test_chaperone_recovers_seed_on_iteration_limit()
     {
         using namespace EMTG::Solvers;
@@ -981,6 +1016,7 @@ int main(int argc, char* argv[])
         test_feasibility_rejects_reduced_vectors();
         test_exact_feasibility_reporting();
         test_chaperone_preserves_converged_point();
+        test_bound_push_follows_this_seed();
         test_chaperone_recovers_seed_on_iteration_limit();
         test_mission_result_selection();
         test_chaperone_preserves_physical_seed_precision();

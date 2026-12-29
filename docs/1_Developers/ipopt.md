@@ -138,6 +138,17 @@ limit, and maximum run time are applied to either backend.
   mode supports goal stopping on the original mission objective.
 - IPOPT uses its limited-memory Hessian approximation. EMTG does not provide
   exact second derivatives.
+- For each Optimize solve, EMTG checks the evaluated physical start against
+  both mission constraints and decision bounds. When both violations are
+  within `NLP_feasibility_tolerance`, EMTG requests `bound_push` and
+  `bound_frac` of `1e-6`. This keeps IPOPT's first interior point near a
+  feasible trajectory, including a flight time at its upper bound. Infeasible
+  starts use the usual `0.01` for both settings, even on a later MBH slide
+  using the same solver. Feasible point and FilamentFinder modes retain
+  their own initialization. Explicit settings in `ipopt.opt` take precedence.
+  This reduces initial displacement. The starting point can still move
+  outside the feasibility tolerance, and the objective can change during
+  optimization.
 - IPOPT reads `ipopt.opt` from the process working directory. If it rejects
   an option, EMTG reports `Invalid_Option` and exits with solver error code
   `4`, even when the starting point is feasible. Direct NLP and basin hopping
