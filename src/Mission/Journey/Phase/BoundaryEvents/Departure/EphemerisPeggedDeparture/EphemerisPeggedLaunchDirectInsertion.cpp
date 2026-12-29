@@ -290,22 +290,29 @@ namespace EMTG
             const bool optimize = myOptions->NLP_solver_mode == NLPMode::Optimize
                 && (myOptions->run_inner_loop == InnerLoopSolverType::NLP
                     || (myOptions->run_inner_loop == InnerLoopSolverType::MBH && myOptions->seed_MBH));
-            const double speedLimit = (*Xupperbounds)[Xindex_velocity];
-            const double decLimit = (*Xupperbounds)[Xindex_DLA];
-            const bool supported = !hasBipropManeuver
-                && myOptions->objective_type != ObjectiveFunctionType::MINIMIZE_INITIAL_IMPULSE
-                && !(myOptions->objective_type == ObjectiveFunctionType::MINIMIZE_DELTAV
-                    && myOptions->include_initial_impulse_in_cost)
-                && (*Xlowerbounds)[Xindex_velocity] == 0.0 && speedLimit > 0.0
-                && (*Xupperbounds)[Xindex_RLA] - (*Xlowerbounds)[Xindex_RLA] >= math::TwoPI
-                && decLimit > 0.0 && (*Xlowerbounds)[Xindex_DLA] == -decLimit;
+            speedLimit = (*Xupperbounds)[Xindex_velocity];
+            minDec = (*Xlowerbounds)[Xindex_DLA];
+            maxDec = (*Xupperbounds)[Xindex_DLA];
+            fixedPole = minDec == maxDec && std::abs(maxDec) == math::PI / 2.0;
+            const double minRa = (*Xlowerbounds)[Xindex_RLA];
+            const double maxRa = (*Xupperbounds)[Xindex_RLA];
+            raWidth = maxRa - minRa;
+            raCenter = minRa + 0.5 * raWidth;
+            const bool supported = (*Xlowerbounds)[Xindex_velocity] == 0.0 && speedLimit > 0.0
+                && minDec <= maxDec && minRa <= maxRa;
 
             // Match by full event name, as in Mission::construct_initial_guess.
             const std::array<std::string, 3> components = {
                 prefix + "V_infinity_out_x", prefix + "V_infinity_out_y", prefix + "V_infinity_out_z" };
             auto& seed = myOptions->trialX;
             std::array<size_t, 3> spherical;
+            const std::string speedName = prefix + "V_infinity_out_speed";
+            const auto speedCount = std::count_if(seed.begin(), seed.end(),
+                [&](const auto& entry) { return std::get<0>(entry) == speedName; });
+            if (speedCount > 1)
+                throw std::invalid_argument(prefix + "Repeated Cartesian launch speed.");
             std::array<size_t, 3> cartesianCount{};
+            std::array<double, 3> v{};
             for (size_t i = 0; i < 3; ++i)
             {
                 spherical[i] = seed.size();
@@ -315,17 +322,20 @@ namespace EMTG
                     if (name == (*Xdescriptions)[Xindex_velocity + i])
                         spherical[i] = j;
                     if (name == components[i])
+                    {
                         ++cartesianCount[i];
+                        v[i] = std::get<1>(seed[j]);
+                    }
                 }
             }
 
-            if (cartesianCount[0] || cartesianCount[1] || cartesianCount[2])
+            if (speedCount || cartesianCount[0] || cartesianCount[1] || cartesianCount[2])
             {
                 // An exported Cartesian decision vector can be evaluated or
                 // optimized again even after convergence to a nonzero speed.
                 if (!supported || myJourneyOptions->freeze_decision_variables
                     || (!optimize && myOptions->run_inner_loop != InnerLoopSolverType::RUN_TRIALX))
-                    throw std::invalid_argument(prefix + "Cartesian launch incompatible with these bounds, objective or solver mode.");
+                    throw std::invalid_argument(prefix + "Cartesian launch incompatible with these bounds or solver mode.");
                 for (size_t i = 0; i < 3; ++i)
                     if (spherical[i] != seed.size() || cartesianCount[i] != 1)
                         throw std::invalid_argument(prefix + "Expected exactly three Cartesian launch components and no spherical coordinates.");
@@ -347,35 +357,41 @@ namespace EMTG
                 // every nonzero vector, including the direction of tiny inputs.
                 const double threshold = std::sqrt(std::numeric_limits<double>::epsilon())
                     * std::min(speedLimit, (*X_scale_factors)[Xindex_velocity]);
-                if (speed < 0.0 || speed > threshold || (speed > 0.0 && std::abs(dec) > decLimit))
+                if (!supported || speed < 0.0 || speed > threshold
+                    || (speed > 0.0 && (dec < minDec || dec > maxDec || ra < minRa || ra > maxRa)))
                     return false;
-                if (!supported)
-                {
-                    // A scalar impulse cost or a restricted sector needs the polar
-                    // chart. At exactly zero the two angles have no physical effect.
-                    if (speed == 0.0 && (*Xlowerbounds)[Xindex_velocity] == 0.0)
-                        for (size_t i = 1; i < 3; ++i)
-                        {
-                            const size_t k = Xindex_velocity + i;
-                            std::get<1>(seed[spherical[i]]) = 0.5 * ((*Xlowerbounds)[k] + (*Xupperbounds)[k]);
-                        }
-                    return false;
-                }
 
                 // Only the mission's private, assembled trialX needs conversion.
                 const double horizontal = speed * std::cos(dec);
-                const double v[] = { horizontal * std::cos(ra), horizontal * std::sin(ra), speed * std::sin(dec) };
+                v = { horizontal * std::cos(ra), horizontal * std::sin(ra), speed * std::sin(dec) };
                 for (size_t i = 0; i < 3; ++i)
                     seed[spherical[i]] = { components[i], speed == 0.0 ? 0.0 : v[i] };
             }
 
-            maxC3 = speedLimit * speedLimit;
-            maxSinDlaSquared = std::sin(decLimit) * std::sin(decLimit);
+            // A physical speed is required by scalar costs, the rocket equation
+            // and one-sided declination limits. Preserve it on explicit replay.
+            const bool symmetric = minDec == -maxDec && maxDec > 0.0;
+            if (speedCount || !symmetric || hasBipropManeuver
+                || myOptions->objective_type == ObjectiveFunctionType::MINIMIZE_INITIAL_IMPULSE
+                || (myOptions->objective_type == ObjectiveFunctionType::MINIMIZE_DELTAV
+                    && myOptions->include_initial_impulse_in_cost))
+            {
+                Xindex_speed = Xdescriptions->size();
+                Xdescriptions->push_back(speedName);
+                Xlowerbounds->push_back(0.0);
+                Xupperbounds->push_back(speedLimit);
+                X_scale_factors->push_back(speedLimit);
+                if (!speedCount)
+                    seed.emplace_back(speedName, std::hypot(v[0], v[1], v[2]));
+            }
+            if (symmetric)
+                maxSinDlaSquared = std::sin(maxDec) * std::sin(maxDec);
+
             for (size_t i = 0; i < 3; ++i)
             {
                 const size_t k = Xindex_velocity + i;
                 (*Xdescriptions)[k] = components[i];
-                const double limit = i == 2 ? speedLimit * std::sin(decLimit) : speedLimit;
+                const double limit = i == 2 && symmetric ? speedLimit * std::sin(maxDec) : speedLimit;
                 (*Xlowerbounds)[k] = -limit;
                 (*Xupperbounds)[k] = limit;
                 (*X_scale_factors)[k] = limit;
@@ -385,19 +401,73 @@ namespace EMTG
 
         void EphemerisPeggedLaunchDirectInsertion::calcbounds_cartesian_launch()
         {
-            // Both limits are smooth in Cartesian components, including
-            // at the origin. Neither requires a unit direction.
-            auto addLimit = [&](const std::string& label, std::array<size_t, 3>& gradient)
+            auto addRow = [&](const std::string& label, bool equality = false)
             {
-                Flowerbounds->push_back(-math::LARGE);
+                Flowerbounds->push_back(equality ? 0.0 : -math::LARGE);
                 Fupperbounds->push_back(0.0);
                 Fdescriptions->push_back(prefix + label);
-                for (size_t i = 0; i < 3; ++i)
-                    create_sparsity_entry(Fdescriptions->size() - 1, Xindex_velocity + i, gradient[i]);
+                return Fdescriptions->size() - 1;
             };
-            addLimit("launch C3 limit", c3Gradient);
-            if (maxSinDlaSquared < 1.0)
-                addLimit("launch declination cone", dlaGradient);
+            if (!fixedPole)
+            {
+                const bool scalar = Xindex_speed != SIZE_MAX;
+                const size_t speedRow = addRow(scalar ? "launch speed consistency" : "launch C3 limit", scalar);
+                for (size_t i = 0; i < (scalar ? 4u : 3u); ++i)
+                    create_sparsity_entry(speedRow, Xindex_velocity + i, speedGradient[i]);
+            }
+
+            const size_t x = Xindex_velocity, y = x + 1, z = x + 2;
+            auto linear = [&](const std::string& label, size_t first, double a, size_t second, double b,
+                              bool equality = false)
+            {
+                const size_t row = addRow(label, equality);
+                DirectionRow limit{ first, second, a / speedLimit, b / speedLimit, SIZE_MAX, SIZE_MAX };
+                create_sparsity_entry(row, first, limit.gradFirst);
+                if (b != 0.0)
+                    create_sparsity_entry(row, second, limit.gradSecond);
+                directionRows.push_back(limit);
+            };
+            if (minDec == -maxDec && maxDec > 0.0)
+            {
+                if (maxSinDlaSquared < 1.0)
+                {
+                    const size_t row = addRow("launch declination cone");
+                    for (size_t i = 0; i < 3; ++i)
+                        create_sparsity_entry(row, x + i, dlaGradient[i]);
+                }
+            }
+            else
+            {
+                if (minDec != maxDec && minDec > -math::PI / 2.0)
+                    linear("minimum launch declination", z, -1.0, Xindex_speed, std::sin(minDec));
+                if (minDec == maxDec || maxDec < math::PI / 2.0)
+                    linear("maximum launch declination", z, 1.0, Xindex_speed, -std::sin(maxDec), minDec == maxDec);
+            }
+
+            if (fixedPole)
+            {
+                // z = +/-speed already fixes the sign. Enforce x = y = 0
+                // directly instead of adding a dependent norm equality.
+                linear("polar launch x", x, 1.0, y, 0.0, true);
+                linear("polar launch y", y, 1.0, x, 0.0, true);
+            }
+            else if (raWidth == 0.0)
+            {
+                // Select the forward ray on the fixed line.
+                linear("fixed launch right ascension", x, -std::sin(raCenter), y, std::cos(raCenter), true);
+                linear("launch forward ray", x, -std::cos(raCenter), y, -std::sin(raCenter));
+            }
+            else if (raWidth < math::TwoPI)
+            {
+                const size_t row = addRow("launch right ascension sector");
+                create_sparsity_entry(row, x, sectorGradient[0]);
+                create_sparsity_entry(row, y, sectorGradient[1]);
+            }
+            if (hasBipropManeuver)
+            {
+                dIndex_C3_mass = Derivatives_of_StateBeforeEvent.size();
+                Derivatives_of_StateBeforeEvent.emplace_back(Xindex_speed, 6, 0.0);
+            }
 
             for (size_t i = 0; i < 3; ++i)
             {
@@ -417,12 +487,45 @@ namespace EMTG
             const auto& vy = X[Xindex_velocity + 1];
             const auto& vz = X[Xindex_velocity + 2];
             C3 = vx * vx + vy * vy + vz * vz;
-            F[Findex++] = C3 / maxC3 - 1.0;
+            const double maxC3 = speedLimit * speedLimit;
+            const double resolution = std::numeric_limits<double>::epsilon() * maxC3;
+            if (Xindex_speed == SIZE_MAX)
+            {
+                F[Findex++] = C3 / maxC3 - 1.0;
+                if (needG)
+                    for (size_t i = 0; i < 3; ++i)
+                    {
+                        const size_t k = Xindex_velocity + i;
+                        G[speedGradient[i]] = 2.0 * (X[k] _GETVALUE) * (*X_scale_factors)[k] / maxC3;
+                    }
+            }
+            else if (!fixedPole)
+            {
+                // Keep scalar costs and propellant in km/s. Normalize the exact
+                // quadratic equality. Above roundoff its magnitude bounds the
+                // speed error in km/s, even for a large launch speed limit.
+                const auto& speed = X[Xindex_speed];
+                const doubleType residual = C3 - speed * speed;
+                const double roundoff = std::numeric_limits<double>::epsilon() * speedLimit;
+                const doubleType sum = C3 + speed * speed + roundoff * roundoff;
+                const doubleType norm = std::min(1.0, speedLimit) * sqrt(sum);
+                F[Findex++] = residual / norm;
+                if (needG)
+                {
+                    const double ratio = (residual _GETVALUE) / (sum _GETVALUE);
+                    for (size_t i = 0; i < 4; ++i)
+                    {
+                        const size_t k = Xindex_velocity + i;
+                        G[speedGradient[i]] = ((i == 3 ? -2.0 : 2.0) - ratio)
+                            * (X[k] _GETVALUE) * (*X_scale_factors)[k] / (norm _GETVALUE);
+                    }
+                }
+            }
             // Normalize the cone by squared speed to resolve angular
             // violations even for slow launches.
             // The same squared relative resolution as chart selection keeps
             // the denominator positive and the gradient finite at zero.
-            const doubleType denominator = C3 + std::numeric_limits<double>::epsilon() * maxC3;
+            const doubleType denominator = C3 + resolution;
             doubleType cone = 0.0;
             if (maxSinDlaSquared < 1.0)
             {
@@ -434,19 +537,58 @@ namespace EMTG
             {
                 const size_t k = Xindex_velocity + i;
                 state_before_event(3 + i) += X[k];
-                if (needG)
+                if (needG && maxSinDlaSquared < 1.0)
                 {
                     const double dC3 = 2.0 * (X[k] _GETVALUE) * (*X_scale_factors)[k];
-                    G[c3Gradient[i]] = dC3 / maxC3;
-                    if (maxSinDlaSquared < 1.0)
-                        G[dlaGradient[i]] = dC3 * ((i == 2 ? 1.0 : 0.0) - maxSinDlaSquared - (cone _GETVALUE))
-                            / (denominator _GETVALUE);
+                    G[dlaGradient[i]] = dC3 * ((i == 2 ? 1.0 : 0.0) - maxSinDlaSquared - (cone _GETVALUE))
+                        / (denominator _GETVALUE);
                 }
+            }
+            for (const auto& row : directionRows)
+            {
+                F[Findex++] = row.a * X[row.first] + row.b * X[row.second];
+                if (needG)
+                {
+                    G[row.gradFirst] = row.a * (*X_scale_factors)[row.first];
+                    if (row.gradSecond != SIZE_MAX)
+                        G[row.gradSecond] = row.b * (*X_scale_factors)[row.second];
+                }
+            }
+
+            if (!fixedPole && raWidth > 0.0 && raWidth < math::TwoPI)
+            {
+                // The dot product with the sector midpoint works for sectors
+                // wider than pi and across the atan2 branch cut. Multiplication
+                // by horizontal speed makes the residual C1 on the polar axis.
+                const doubleType h2 = vx * vx + vy * vy;
+                doubleType sector = 0.0;
+                if ((h2 _GETVALUE) > 0.0)
+                {
+                    const double axis[] = { std::cos(raCenter), std::sin(raCenter) };
+                    const double edge = std::cos(0.5 * raWidth);
+                    const doubleType h = sqrt(h2);
+                    const doubleType projection = axis[0] * vx + axis[1] * vy;
+                    sector = (edge * h2 - projection * h) / (h2 + resolution);
+                    if (needG)
+                    {
+                        const double radial = 2.0 * (edge - (sector _GETVALUE)) - (projection _GETVALUE) / (h _GETVALUE);
+                        for (size_t i = 0; i < 2; ++i)
+                        {
+                            const size_t k = Xindex_velocity + i;
+                            G[sectorGradient[i]] = (radial * (X[k] _GETVALUE) - axis[i] * (h _GETVALUE))
+                                * (*X_scale_factors)[k] / ((h2 _GETVALUE) + resolution);
+                        }
+                    }
+                }
+                else if (needG)
+                    G[sectorGradient[0]] = G[sectorGradient[1]] = 0.0;
+                F[Findex++] = sector;
             }
 
             // Report angles only. Do not differentiate atan2 at the origin or poles.
             const double horizontal = std::hypot(vx _GETVALUE, vy _GETVALUE);
-            RLA = horizontal == 0.0 ? 0.0 : std::atan2(vy _GETVALUE, vx _GETVALUE);
+            const double angle = horizontal == 0.0 ? raCenter : std::atan2(vy _GETVALUE, vx _GETVALUE);
+            RLA = raWidth >= math::TwoPI ? angle : raCenter + std::remainder(angle - raCenter, math::TwoPI);
             DLA = (C3 _GETVALUE) == 0.0 ? 0.0 : std::atan2(vz _GETVALUE, horizontal);
         }
 
@@ -455,42 +597,23 @@ namespace EMTG
             //call the base class propellant tank calcbounds
             BoundaryEventBase::calcbounds_virtual_propellant_constraints();
 
-            //specialty derivative entries for this phase type - burn with departure stage
-            //derivatives of virtual chemical fuel with respect to initial mass and v-infinity, in that order
-            this->create_sparsity_entry(this->Findex_VirtualChemicalFuelConstraint,
-                this->X_index_of_first_decision_variable_in_this_event,
-                true,
-                "mass",
-                this->Gindices_dVirtualChemicalFuel_dLeftMass);
-
-            this->create_sparsity_entry(this->Findex_VirtualChemicalFuelConstraint,
-                this->X_index_of_first_decision_variable_in_this_event,
-                true,
-                "magnitude of outgoing velocity asymptote",
-                this->Gindices_dVirtualChemicalFuel_dVinfinity);
-
-            //derivatives of virtual chemical oxidizer with respect to initial mass and v-infinity, in that order
-            this->create_sparsity_entry(this->Findex_VirtualChemicalOxidizerConstraint,
-                this->X_index_of_first_decision_variable_in_this_event,
-                true,
-                "mass",
-                this->Gindices_dVirtualChemicalOxidizer_dLeftMass);
-
-            this->create_sparsity_entry(this->Findex_VirtualChemicalOxidizerConstraint,
-                this->X_index_of_first_decision_variable_in_this_event,
-                true,
-                "magnitude of outgoing velocity asymptote",
-                this->Gindices_dVirtualChemicalOxidizer_dVinfinity);
+            const size_t mass = std::get<0>(Derivatives_of_StateBeforeEvent[dIndex_mass_wrt_encodedMass]);
+            const size_t impulse = getXindex_of_initial_impulse();
+            create_sparsity_entry(Findex_VirtualChemicalFuelConstraint, mass, Gindices_dVirtualChemicalFuel_dLeftMass);
+            create_sparsity_entry(Findex_VirtualChemicalOxidizerConstraint, mass, Gindices_dVirtualChemicalOxidizer_dLeftMass);
+            create_sparsity_entry(Findex_VirtualChemicalFuelConstraint, impulse, Gindices_dVirtualChemicalFuel_dVinfinity);
+            create_sparsity_entry(Findex_VirtualChemicalOxidizerConstraint, impulse, Gindices_dVirtualChemicalOxidizer_dVinfinity);
+            if (isFirstEventInMission && myOptions->allow_initial_mass_to_vary)
+            {
+                create_sparsity_entry(Findex_VirtualChemicalFuelConstraint, Xindex_InitialMassMultiplier, fuelMultiplierGradient);
+                create_sparsity_entry(Findex_VirtualChemicalOxidizerConstraint, Xindex_InitialMassMultiplier, oxidizerMultiplierGradient);
+            }
         }//end calcbounds_virtual_propellant_constraint
 
         void EphemerisPeggedLaunchDirectInsertion::calcbounds_deltav_contribution()
         {
             //add derivative with respect to launch v-infinity
-            this->create_sparsity_entry(0,
-                this->X_index_of_first_decision_variable_in_this_event,
-                true,
-                "magnitude of outgoing velocity asymptote",
-                this->Gindex_dDeltav_dVinfinity);
+            create_sparsity_entry(0, getXindex_of_initial_impulse(), Gindex_dDeltav_dVinfinity);
         }//end calcbounds_virtual_deltav_constraint
 
         //******************************************process methods
@@ -602,6 +725,8 @@ namespace EMTG
             {
                 process_cartesian_launch(X, F, Findex, G, needG);
                 Xindex += 3;
+                if (Xindex_speed != SIZE_MAX)
+                    vinf_out = X[Xindex++];
             }
             else
             {
@@ -676,15 +801,15 @@ namespace EMTG
 
                     std::get<2>(this->Derivatives_of_StateBeforeEvent[this->dIndex_C3_mass]) = this->mySpacecraft->getdSpacecraftMassThisManeuver_ddeltav();
 
-                    std::get<2>(this->Derivatives_of_StateBeforeEvent[this->dIndex_mass_wrt_encodedMass]) = (this->state_before_event(6)
-                        / (this->state_before_event(6) + this->chemical_oxidizer_used + this->chemical_fuel_used)) _GETVALUE;
+                    std::get<2>(Derivatives_of_StateBeforeEvent[dIndex_mass_wrt_encodedMass]) =
+                        (InitialMassMultiplier _GETVALUE) * mySpacecraft->get_dMassAfterManeuver_dMassAtManeuver();
                 }
                 else if (!useCartesian)
                     std::get<2>(this->Derivatives_of_StateBeforeEvent[this->dIndex_C3_mass]) = 0.0;
 
-                if (this->isFirstEventInMission && this->myOptions->allow_initial_mass_to_vary)
-                    std::get<2>(this->Derivatives_of_StateBeforeEvent[this->dIndex_InitialMassMultiplier_mass]) = (this->MassBeforeMultiplier 
-                        * this->state_before_event(6) / (this->state_before_event(6) + this->chemical_fuel_used + this->chemical_oxidizer_used) )_GETVALUE;
+                if (isFirstEventInMission && myOptions->allow_initial_mass_to_vary)
+                    std::get<2>(Derivatives_of_StateBeforeEvent[dIndex_InitialMassMultiplier_mass]) =
+                        (MassBeforeMultiplier _GETVALUE) * (hasBipropManeuver ? mySpacecraft->get_dMassAfterManeuver_dMassAtManeuver() : 1.0);
             }
         }//process_event_left_side()
 
@@ -730,38 +855,24 @@ namespace EMTG
 
             if (needG)
             {
-                size_t Gindex, Xindex;
-                double Gentry;
-
-                //derivatives with respect to mass
-                Gindex = this->Gindices_dVirtualChemicalFuel_dLeftMass;
-                Xindex = this->jGvar->operator[](Gindex);
-                if (this->isFirstEventInMission && this->myOptions->allow_initial_mass_to_vary)
-                    Gentry = (this->chemical_fuel_used * this->MassBeforeMultiplier / (this->state_before_event(6) + this->chemical_fuel_used + this->chemical_oxidizer_used)) _GETVALUE;
-                else
-                    Gentry = (this->chemical_fuel_used / (this->state_before_event(6) + this->chemical_oxidizer_used + this->chemical_fuel_used)) _GETVALUE;
-                G[Gindex] = this->X_scale_factors->operator[](Xindex) * -Gentry
-                    * this->myUniverse->continuity_constraint_scale_factors(6);
-
-                Gindex = this->Gindices_dVirtualChemicalOxidizer_dLeftMass;
-                Xindex = this->jGvar->operator[](Gindex);
-                if (this->isFirstEventInMission && this->myOptions->allow_initial_mass_to_vary)
-                    Gentry = (this->chemical_oxidizer_used * this->MassBeforeMultiplier / (this->state_before_event(6) + this->chemical_fuel_used + this->chemical_oxidizer_used)) _GETVALUE;
-                else
-                    Gentry = (this->chemical_oxidizer_used / (this->state_before_event(6) + this->chemical_oxidizer_used + this->chemical_fuel_used)) _GETVALUE;
-                G[Gindex] = this->X_scale_factors->operator[](Xindex) * -Gentry
-                    * this->myUniverse->continuity_constraint_scale_factors(6);
-
-                //derivatives with respect to v-infinity
-                Gindex = this->Gindices_dVirtualChemicalFuel_dVinfinity;
-                Xindex = this->jGvar->operator[](Gindex);
-                G[Gindex] = this->X_scale_factors->operator[](Xindex) * this->dChemicalFuel_dVinfinity
-                    * this->myUniverse->continuity_constraint_scale_factors(6);
-
-                Gindex = this->Gindices_dVirtualChemicalOxidizer_dVinfinity;
-                Xindex = this->jGvar->operator[](Gindex);
-                G[Gindex] = this->X_scale_factors->operator[](Xindex) * this->dChemicalOxidizer_dVinfinity
-                    * this->myUniverse->continuity_constraint_scale_factors(6);
+                // Pre-burn mass is the product M * a. The virtual rows
+                // subtract consumption and have separate columns for M and a.
+                const auto setDerivative = [&](size_t index, double derivative)
+                {
+                    G[index] = (*X_scale_factors)[(*jGvar)[index]] * derivative
+                        * myUniverse->continuity_constraint_scale_factors(6);
+                };
+                const double fuel = mySpacecraft->get_dFuelConsumedThisManeuver_dMassAtManeuver();
+                const double oxidizer = mySpacecraft->get_dOxidizerConsumedThisManeuver_dMassAtManeuver();
+                setDerivative(Gindices_dVirtualChemicalFuel_dLeftMass, -fuel * (InitialMassMultiplier _GETVALUE));
+                setDerivative(Gindices_dVirtualChemicalOxidizer_dLeftMass, -oxidizer * (InitialMassMultiplier _GETVALUE));
+                if (isFirstEventInMission && myOptions->allow_initial_mass_to_vary)
+                {
+                    setDerivative(fuelMultiplierGradient, -fuel * (MassBeforeMultiplier _GETVALUE));
+                    setDerivative(oxidizerMultiplierGradient, -oxidizer * (MassBeforeMultiplier _GETVALUE));
+                }
+                setDerivative(Gindices_dVirtualChemicalFuel_dVinfinity, dChemicalFuel_dVinfinity);
+                setDerivative(Gindices_dVirtualChemicalOxidizer_dVinfinity, dChemicalOxidizer_dVinfinity);
             }
         }//end process_virtual_propellant_constraints
 
@@ -773,7 +884,9 @@ namespace EMTG
             const bool& needG)
         {
             //add the event delta-v
-            if ((this->C3 _GETVALUE) == 0.0)
+            if (Xindex_speed != SIZE_MAX)
+                this->EventDeterministicDeltav = X[Xindex_speed];
+            else if ((this->C3 _GETVALUE) == 0.0)
                 this->EventDeterministicDeltav = 0.0;
             else
                 this->EventDeterministicDeltav = sqrt(this->C3);
