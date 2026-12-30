@@ -55,25 +55,37 @@ def case_options(case, universe):
     return text
 
 
+def field(source, pattern, cast=float):
+    values = re.findall('^' + pattern, source, re.M)
+    if len(values) != 1:
+        raise ValueError(f'Expected a single {pattern}')
+    value = cast(values[0])
+    if cast is float and not math.isfinite(value):
+        raise ValueError(f'Nonfinite {pattern}')
+    return value
+
+
+def case_spec(case):
+    name, mode, budget = CASES[case]
+    return mode, budget, 2 if name == 'earth-return' else 1
+
+
 def metrics(case, log, report):
+    mode, budget, journeys = case_spec(case)
+    values = mission_metrics(log, report.read_text(encoding='utf8'), mode=mode, budget=budget,
+                             journeys=journeys)
+    if report.name.startswith('FAILURE_') == bool(values['feasible']):
+        raise ValueError('Report filename disagrees with feasibility')
+    return {'case': case, **values}
+
+
+def mission_metrics(log, text, *, mode, budget, journeys):
     """Keep the raw, unscaled IPOPT endpoint separate from the published result."""
     if ('Completed loading SPICE kernels' not in log or 'EMTG run complete.' not in log
             or 'SPICE failed' in log or 'Initial guess missing value' in log):
         raise ValueError('Incomplete mission or trial vector')
-    text = report.read_text(encoding='utf8')
-    name, mode, budget = CASES[case]
-    journeys = 2 if name == 'earth-return' else 1
     if re.findall(r'^Journey: (\d+)$', text, re.M) != [str(i) for i in range(journeys)]:
         raise ValueError('Unexpected journey count or order')
-
-    def field(source, pattern, cast=float):
-        values = re.findall('^' + pattern, source, re.M)
-        if len(values) != 1:
-            raise ValueError(f'Expected a single {pattern}')
-        value = cast(values[0])
-        if cast is float and not math.isfinite(value):
-            raise ValueError(f'Nonfinite {pattern}')
-        return value
 
     def unscaled(label):
         return field(log, re.escape(label) + r'\.*:\s+\S+\s+(\S+)')
@@ -85,9 +97,7 @@ def metrics(case, log, report):
     retained = 'Mission result source: feasible initial guess' in text
     first = field(text, r'Was first NLP solve feasible: ([01])', int)
     feasible = bool(first or retained)
-    if report.name.startswith('FAILURE_') == feasible:
-        raise ValueError('Report filename disagrees with feasibility')
-    return dict(case=case, mode='Optimize' if mode else 'FeasiblePoint', journeys=journeys,
+    return dict(mode='Optimize' if mode else 'FeasiblePoint', journeys=journeys,
                 ipopt_status=status, iterations=iterations, budget=budget,
                 ipopt_objective=unscaled('Objective'), ipopt_primal=unscaled('Constraint violation'),
                 ipopt_dual=unscaled('Dual infeasibility'), first_solve_feasible=first,

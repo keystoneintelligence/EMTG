@@ -15,11 +15,13 @@ import re
 import subprocess
 import time
 
+import benchmark_low_thrust as low_thrust
 from prepare_test_ephemeris import prepare
 
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_CASES = ('mars', 'mars-tight', 'mars-offset', 'mars-offset-legal', 'mars-time', 'asteroid-reduced')
+DEFAULT_CASES = ('mars', 'mars-tight', 'mars-offset', 'mars-offset-legal', 'mars-time',
+                 'asteroid-reduced', *low_thrust.CASES)
 METHODS = {
     'emtg': (0, 'none'),
     'scalatron': (1, 'user-scaling (Scalatron PJRN)'),
@@ -29,6 +31,10 @@ METHODS = {
 
 def case_options(case, universe):
     """Generate the common input once per case. Each run changes just the method."""
+    if case in low_thrust.CASES:
+        return low_thrust.case_options(case, universe)
+    if case not in DEFAULT_CASES and case != 'asteroid-full':
+        raise ValueError(f'Unknown case {case}')
     if case.startswith('mars'):
         hardware = ROOT / 'HardwareModels'
         source = ROOT / 'tests/fixtures/filament_earth_mars.emtgopt'
@@ -78,43 +84,27 @@ def case_options(case, universe):
     return prefix + text
 
 
-def metrics(log, report, method):
+def metrics(case, log, report, method):
     """Keep IPOPT termination distinct from EMTG's own final feasibility check."""
     actual = re.findall(r'^IPOPT scaling method: (.+)$', log, re.M)
     if actual != [METHODS[method][1]]:
         raise ValueError(f'Expected one {method} solve, got {actual!r}')
 
-    def read(text, pattern, cast=float):
-        match = re.search('^' + pattern, text, re.M)
-        if not match:
-            raise ValueError(f'Missing metric {pattern}')
-        value = cast(match[1])
-        if cast is float and not math.isfinite(value):
-            raise ValueError(f'Nonfinite metric {pattern}')
-        return value
-
-    first_feasible = read(report, r'Was first NLP solve feasible: ([01])', int)
-    # A failed solver attempt can still publish a feasible input. Older
-    # direct-NLP reports have no source marker and publish the attempt itself.
-    retained = 'Mission result source: feasible initial guess (before solution attempts)' in report.splitlines()
+    if case in low_thrust.CASES:
+        mode, budget, journeys = low_thrust.case_spec(case)
+    else:
+        mode, journeys = 1, 1
+        budget = {'asteroid-reduced': 300, 'asteroid-full': 5000}.get(case, 2000)
+    values = low_thrust.mission_metrics(log, report, mode=mode, budget=budget, journeys=journeys)
     return {
-        'ipopt_status': read(log, r'EXIT: (.+)', str),
-        'iterations': read(log, r'Number of Iterations\.*:\s+(\d+)', int),
-        'objective_evals': read(log, r'Number of objective function evaluations\s+=\s+(\d+)', int),
-        'gradient_evals': read(log, r'Number of objective gradient evaluations\s+=\s+(\d+)', int),
-        'ipopt_s': read(log, r'Total seconds in IPOPT\s+=\s+(\S+)'),
-        'feasible': int(first_feasible or retained),
-        'first_solve_feasible': first_feasible,
-        'retained_initial_guess': int(retained),
-        'constraint_violation': abs(read(report, r'with violation (\S+)')),
-        'bound_violation': abs(read(report, r'with unhappiness (\S+)')),
-        'objective': read(report, r'J = (\S+)'),
-        'mass_kg': read(report, r'Spacecraft: Final mass including propellant margin \(kg\): (\S+)'),
-        'flight_years': read(report, r'Flight time \(y\): (\S+)'),
+        **values,
+        'objective_evals': low_thrust.field(log, r'Number of objective function evaluations\s+=\s+(\d+)', int),
+        'gradient_evals': low_thrust.field(log, r'Number of objective gradient evaluations\s+=\s+(\d+)', int),
+        'ipopt_s': low_thrust.field(log, r'Total seconds in IPOPT\s+=\s+(\S+)'),
     }
 
 
-def run(executable, directory, options, method):
+def run(executable, directory, case, options, method):
     # A new cwd prevents inheritance of ipopt.opt and stale solution files.
     directory.mkdir(parents=True)
     (directory / 'case.emtgopt').write_text(
@@ -122,17 +112,15 @@ def run(executable, directory, options, method):
     log_path = directory / 'run.log'
     start = time.perf_counter()
     with log_path.open('wb') as stream:
-        result = subprocess.run(
+        subprocess.run(
             [executable, '--output-dir', directory, 'case.emtgopt'], cwd=directory,
             env=dict(os.environ, OPENBLAS_NUM_THREADS='1', OMP_NUM_THREADS='1'),
             stdout=stream, stderr=subprocess.STDOUT, timeout=1200, check=True)
     elapsed = time.perf_counter() - start
     log = log_path.read_text(encoding='utf8', errors='replace')
-    if 'SPICE failed' in log or 'Completed loading SPICE kernels' not in log or 'EMTG run complete.' not in log:
-        raise ValueError(f'Incomplete mission in {result.args}')
     # FAILURE_ reports count, including valid runs that hit iteration limits.
     report, = directory.glob('*.emtg')
-    values = metrics(log, report.read_text(encoding='utf8', errors='replace'), method)
+    values = metrics(case, log, report.read_text(encoding='utf8', errors='replace'), method)
     if report.name.startswith('FAILURE_') == bool(values['feasible']):
         raise ValueError('Report filename disagrees with EMTG feasibility')
     return {**values, 'wall_s': round(elapsed, 4)}
@@ -156,7 +144,7 @@ def main():
         for method in METHODS:
             row = {'case': case, 'method': method, 'error': ''}
             try:
-                row.update(run(executable, output / case / method, options, method))
+                row.update(run(executable, output / case / method, case, options, method))
             except (ValueError, subprocess.SubprocessError, OSError) as exc:
                 row['error'] = str(exc)
             rows.append(row)

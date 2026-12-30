@@ -6,7 +6,8 @@ import subprocess
 import sys
 import tempfile
 
-from benchmark_ipopt_scaling import case_options, prepare
+from benchmark_ipopt_scaling import METHODS, case_options, prepare, run
+from benchmark_low_thrust import check_result
 
 
 def check(executable, directory, options, expected):
@@ -63,6 +64,13 @@ def main():
             ('native', 'IPOPT_scaling_method 2', 'gradient-based'),
         ):
             check(executable, root / name, setting + '\n' + options, expected)
+
+        # Exercise each scaling method on both parallel shooting and a staged
+        # transfer. Check physical recovery independently of retained seeds.
+        for case in ('mars-psbi-mass', 'earth-return-feasible'):
+            common = case_options(case, root / 'u')
+            for method in METHODS:
+                check_result(run(executable, root / case / method, case, common, method))
 
 
 if __name__ == '__main__':

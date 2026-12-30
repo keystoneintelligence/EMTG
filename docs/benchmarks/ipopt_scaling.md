@@ -1,11 +1,73 @@
 # Scalatron and native IPOPT scaling on EMTG missions
 
-**Keep Scalatron experimental and opt-in.** With both additional solver
-changes the tighter mass case converged and both offset cases reached
-941.715 kg. Minimum flight time regressed and all three methods still
-exhausted the reduced asteroid budget.
+## Expanded suite after #47
 
-## Results with #40 and #41
+**Keep Scalatron opt-in and hold #32 for the staged regression.** The
+[48-run CSV](ipopt_scaling_expanded.csv) uses the solver at `f22d5894`
+(master `0ab0ed9c` plus #32 at `1bfc8892`). It excludes the separate mass-floor
+correction in #48. EMTG and PJRN each converged on 14 of 16 starts. Native
+IPOPT gradient scaling converged on 13. The failures occurred on different
+missions. All 41 successful runs reproduced their decision vectors, mass
+and feasibility on trial evaluation with the unmodified master executable.
+The seven failures also replayed as failures.
+
+The [ten additional workloads](../1_Developers/low_thrust_benchmarks.md)
+use the original low-thrust trial vectors and the public two-stage spacecraft
+for the Earth–Mars–Earth return. Within each three-way comparison, the
+scaling method is the only input difference. Recovery cells give iterations.
+Mass cells give kg and iterations. A limit cell gives the raw constraint
+violation at the common 500-iteration cap. The original six workloads
+reproduced the table in the next section, including the reduced asteroid
+failure. All ten additional EMTG-only decision and constraint vectors
+matched the pre-Scalatron baseline exactly.
+
+| Workload | EMTG only | Scalatron PJRN | IPOPT gradient-based |
+| --- | ---: | ---: | ---: |
+| FBLT recovery | 9 | 8 | 9 |
+| MGALT recovery | 9 | 8 | 9 |
+| PSBI recovery | 8 | 7 | 8 |
+| PSFB recovery | 8 | 7 | 8 |
+| Staged return recovery | 10 | 42 | 10 |
+| FBLT mass | 1544.740 / 128 | 1544.711 / 116 | 1544.740 / 128 |
+| MGALT mass | Limit 7.20e-8 | 1548.060 / 335 | Limit 7.20e-8 |
+| PSBI mass | 1161.382 / 102 | 1161.380 / 59 | 1161.382 / 102 |
+| PSFB mass | 1161.380 / 106 | 1161.381 / 39 | 1161.380 / 106 |
+| Staged return mass | 741.978 / 127 | Limit 8.55e3 | 741.978 / 127 |
+
+### Staged return investigation
+
+All 63 PJRN constraint factors echoed by IPOPT agreed with the assembled
+initial Jacobian and slack rule. Turning scaling off in IPOPT restored
+the 127-iteration result. With PJRN, the third step reduced the launch
+mass multiplier from 0.8656 to 0.00866. Propagation reached the one-gram
+mass floor. The violation jumped from 0.506 to 2066. A direct repeat
+reproduced the failure. Increasing the limit to 2000 also failed.
+
+On that iterate, both master and #32 propagated a constant floored mass
+with a nonzero mass derivative. The correction in #48 was tested in a
+temporary combined build. Of 18 MGALT and PSBI runs, 17 retained identical
+decision and constraint vectors. Staged PJRN still failed at 500 with
+violation 0.244. In a separate 2000-step diagnostic it converged at 588
+with 973.594 kg, primal violation 3.82e-9 and dual residual 7.21e-4.
+Master reproduced that trajectory in trial mode. The fixed-budget table
+keeps the original failure.
+
+### Other controls
+
+- In the FBLT mass comparison the difference was 29 grams. PJRN restarted
+  from the EMTG result reached 1544.782 kg. Both restarts from the PJRN
+  result retained the input. Local termination depends on the starting point.
+- For minimum time the original start produced 321.56 days for all methods.
+  The same 90- and 365-day starts using the multistart tool from #44 reached
+  85.03 days with each method.
+- The reduced asteroid failed at 300 iterations for all methods. In separate
+  800-step runs with the chaperone enabled, all methods reached the limit
+  and published coarse-grid feasible incumbents. All three failed the #45
+  integration-step check on halving the seven-day step. Match errors rose
+  to 5.78e-6 for EMTG and native scaling, and 3.54e-6 for PJRN. No asteroid
+  mass from those runs qualifies as a converged solution.
+
+## Historical results with #40 and #41
 
 These [18 runs](ipopt_scaling_equalities_cartesian.csv) combine master
 at `4367b96d` (including #38), the explicit equations in #40 (`0d543f79`),
@@ -114,23 +176,10 @@ the default method.
 
 ## Reproduce
 
-For the latest results, combine the four revisions above. For the
-historical comparison the recorded build combined master at `6739fe66` with the following
-independent commits and the Scalatron changes in this branch. To reproduce
-before all four changes land, combine these commits in a temporary checkout
-of master, then merge the Scalatron branch into that checkout.
-
-| Change | Tested commit |
-|---|---|
-| Feasible initialization (#34) | `92d0ea77` |
-| Feasible input retention (#35) | `27f7f98a` |
-| Launch vehicle declination (#36) | `5d55c409` |
-| Zero-speed launch coordinates (#37) | `a3ccf1db` |
-
-Build the resulting tree in Release mode with IPOPT. For the earlier
-control use the same dependent commits with Scalatron at `c976e484`.
-That benchmark runner predates the +20 degree case. From the source
-root run the following command with a new output directory.
+Build this branch in Release mode with IPOPT. From the source root run
+the following command with a new output directory. The default suite runs
+all 16 cases in each of the three scaling modes. The historical comparisons
+above use older revisions and smaller case lists.
 
 ```sh
 python scripts/benchmark_ipopt_scaling.py _local/builds/ipopt-only/bin/EMTGv9 --output _local/scaling-comparison
@@ -139,8 +188,8 @@ python scripts/benchmark_ipopt_scaling.py _local/builds/ipopt-only/bin/EMTGv9 --
 The runner prepares the checksum-verified SPICE subset, isolates working
 directories and saves inputs, logs and reports. Use repeated `--case`
 arguments to limit the workload. Each case uses direct NLP with the
-chaperone off. The CSV records IPOPT termination and first-solve feasibility
-separately from any retained input, published mass and feasibility. Function
+chaperone off. The CSV records IPOPT termination, unscaled primal and dual residuals and
+first-solve feasibility separately from retained inputs and mission outputs. Function
 counts are IPOPT's and omit seed preparation. Timing is illustrative.
 
 - `mars` uses [the Earth-Mars transfer](../../tests/fixtures/filament_earth_mars.emtgopt)
@@ -155,7 +204,7 @@ counts are IPOPT's and omit seed preparation. Timing is illustrative.
   1e-5. The optional `--case asteroid-full` restores the original dynamics
   and budget. It was excluded from this comparison.
 
-Both comparisons ran on Windows x64, MinGW GCC 15.1, IPOPT 3.14.11 and MUMPS 5.8.2
+The expanded suite ran on Windows x64, MinGW GCC 15.1, IPOPT 3.14.11 and MUMPS 5.8.2
 with one OpenBLAS and OpenMP thread. In the historical comparison all five Scalatron Mars runs repeated
 with matching results. An independent two-body propagation and rocket
 equation check on 25 feasible Mars outputs including repeat and restart
