@@ -125,6 +125,11 @@ namespace EMTG {
 
 		void TimeDomainSpacecraftEOM::propulsionEOM(math::Matrix<doubleType> & state_dot, const math::Matrix<doubleType> & control)
 		{
+            // ballisticEOM has already set the coast rates. Avoid the
+            // undefined automatic derivative of sqrt at zero thrust.
+            if (control(0) == 0.0 && control(1) == 0.0 && control(2) == 0.0)
+                return;
+
 			// General propellant equation
 			doubleType throttle = sqrt(control(0) * control(0)
 				                     + control(1) * control(1)
