@@ -179,10 +179,22 @@ if(BUILD_TESTING)
                 COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/scripts/check_spice_derivatives.py"
                     $<TARGET_FILE:EMTGv9>)
             set_tests_properties(EMTG.cli.spice_epoch_derivatives PROPERTIES LABELS "cli;ipopt;spice;regression")
+            add_test(NAME EMTG.cli.impulse_mass_floor
+                COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/scripts/check_impulse_mass_floor.py"
+                    $<TARGET_FILE:EMTGv9>)
+            set_tests_properties(EMTG.cli.impulse_mass_floor PROPERTIES LABELS "cli;ipopt;spice;regression")
+            add_test(NAME EMTG.cli.initial_correction_fuel
+                COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/scripts/check_initial_correction_fuel.py"
+                    $<TARGET_FILE:EMTGv9>)
+            set_tests_properties(EMTG.cli.initial_correction_fuel PROPERTIES LABELS "cli;ipopt;spice;regression")
             add_test(NAME EMTG.cli.low_thrust_benchmark
                 COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/scripts/benchmark_low_thrust.py"
                     $<TARGET_FILE:EMTGv9> --check)
             set_tests_properties(EMTG.cli.low_thrust_benchmark PROPERTIES LABELS "cli;ipopt;spice;regression" TIMEOUT 240)
+            add_test(NAME EMTG.cli.integrated_flow
+                COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/scripts/check_integrated_flow.py"
+                    $<TARGET_FILE:EMTGv9>)
+            set_tests_properties(EMTG.cli.integrated_flow PROPERTIES LABELS "cli;ipopt;spice;regression")
             add_test(NAME EMTG.cli.asteroid_refinement
                 COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/scripts/check_asteroid_refinement.py"
                     $<TARGET_FILE:EMTGv9>)

@@ -87,7 +87,9 @@ namespace EMTG
             }
 
             spacecraft_state_plus(6) = spacecraft_state_minus(6) - this->electric_propellant_used - this->ACS_fuel_used;
-            spacecraft_state_plus(6) = spacecraft_state_plus(6) > 1.0e-3 ? spacecraft_state_plus(6) : 1.0e-3;
+            const bool aboveMassFloor = spacecraft_state_plus(6) > minimumMass;
+            if (!aboveMassFloor)
+                spacecraft_state_plus(6) = minimumMass;
             spacecraft_state_plus(7) = spacecraft_state_minus(7);
 
             //Step 7: tank states
@@ -187,6 +189,8 @@ namespace EMTG
 
                     this->dElectricPropellant_dThrottleComponents(controlIndex) = -this->dMassAfterManeuver_dThrottleComponents(controlIndex);
                 }
+
+                apply_mass_floor_derivatives(aboveMassFloor, MTM, this->dMassAfterManeuver_dThrottleComponents);
             }//end derivatives
 
         }//end ForwardBoundedImpulseManeuver()

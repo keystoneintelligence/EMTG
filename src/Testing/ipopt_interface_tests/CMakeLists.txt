@@ -1,6 +1,6 @@
 # Match the production emtg library even when the separate mission testbed uses AD.
 remove_definitions(-DAD_INSTRUMENTATION)
-add_executable(ipopt_interface_tests ipopt_interface_tests.cpp mbh_evaluation_failures.cpp)
+add_executable(ipopt_interface_tests ipopt_interface_tests.cpp mbh_evaluation_failures.cpp hyperbolic_kepler.cpp)
 emtg_configure_executable(ipopt_interface_tests)
 set_property(TARGET ipopt_interface_tests PROPERTY CXX_STANDARD 17)
 target_compile_definitions(ipopt_interface_tests PRIVATE BOOST_ALL_NO_LIB)
@@ -18,6 +18,8 @@ endif()
 if(BUILD_TESTING)
     add_test(NAME EMTG.ipopt_scaling COMMAND ipopt_interface_tests --scaling)
     set_tests_properties(EMTG.ipopt_scaling PROPERTIES LABELS "ipopt;solver;scaling;regression")
+    add_test(NAME EMTG.hyperbolic_kepler COMMAND ipopt_interface_tests --hyperbolic-kepler)
+    set_tests_properties(EMTG.hyperbolic_kepler PROPERTIES LABELS "ipopt;propagation;regression")
     add_test(NAME EMTG.mbh_evaluation_failures COMMAND ipopt_interface_tests --mbh-failures)
     set_tests_properties(EMTG.mbh_evaluation_failures PROPERTIES LABELS "ipopt;solver;mbh;regression")
     add_test(NAME EMTG.ipopt_filament_finder COMMAND ipopt_interface_tests --filament)
@@ -45,6 +47,10 @@ if(BUILD_TESTING)
         WORKING_DIRECTORY "${invalid_options_dir}" LABELS "ipopt;solver;testbed")
 
     if(Python3_Interpreter_FOUND)
+        add_test(NAME EMTG.cli.acs_mass
+            COMMAND "${Python3_EXECUTABLE}" -B "${EMTG_SOURCE_DIR}/scripts/check_acs_mass.py"
+                $<TARGET_FILE:EMTGv9>)
+        set_tests_properties(EMTG.cli.acs_mass PROPERTIES LABELS "cli;ipopt;spice;regression")
         add_test(NAME EMTG.cli.ipopt_stationarity
             COMMAND "${Python3_EXECUTABLE}" -B "${EMTG_SOURCE_DIR}/scripts/check_ipopt_stationarity.py"
                 $<TARGET_FILE:EMTGv9>)

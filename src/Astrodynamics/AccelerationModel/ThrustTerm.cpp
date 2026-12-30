@@ -149,13 +149,18 @@ namespace EMTG
             // because the power model takes distance from the Sun in AUs as an input
             this->dPdr_sun = (this->dPdr_sun) / this->acceleration_model->my_options->AU;
 
-            const double epsilon = 1.0e-25; // leak parameter to avoid divide by zero if thruster is off
-            this->acceleration_model->control_norm = sqrt(this->u_x * this->u_x + this->u_y * this->u_y + this->u_z * this->u_z + epsilon);
-            doubleType one_over_u_norm_plus_epsilon = 1.0 / this->acceleration_model->control_norm;
-            double du_normdux = (u_x * one_over_u_norm_plus_epsilon) _GETVALUE;
-            double du_normduy = (u_y * one_over_u_norm_plus_epsilon) _GETVALUE;
-            double du_normduz = (u_z * one_over_u_norm_plus_epsilon) _GETVALUE;
-
+            // TimeDomainSpacecraftEOM consumes propellant in proportion to
+            // the Euclidean norm. The smoothed control constraint has a
+            // different derivative near coast. Use the symmetric subgradient
+            // only at exactly zero, where the flow norm has no unique slope.
+            const doubleType squaredThrottle = u_x * u_x + u_y * u_y + u_z * u_z;
+            this->acceleration_model->control_norm = (squaredThrottle _GETVALUE) == 0.0
+                ? doubleType(0.0) : sqrt(squaredThrottle);
+            const double throttle = this->acceleration_model->control_norm _GETVALUE;
+            const double inverseThrottle = throttle == 0.0 ? 0.0 : 1.0 / throttle;
+            const double du_normdux = (u_x _GETVALUE) * inverseThrottle;
+            const double du_normduy = (u_y _GETVALUE) * inverseThrottle;
+            const double du_normduz = (u_z _GETVALUE) * inverseThrottle;
 
             // NOTE: dTdP includes the multiplication by the duty cycle!
             doubleType D_dTdP_dPdr_over_msc = (this->dTdP) * (this->dPdr_sun) / this->acceleration_model->spacecraft_mass; 
@@ -222,6 +227,18 @@ namespace EMTG
 
             if (this->control_law == ThrustControlLaw::CartesianUnit)
             {
+                // A parallel shooting step with an engine command reserves
+                // column 13 for it and the last column for propagation time.
+                if (this->acceleration_model->control.get_n() == 4 && this->acceleration_model->fx.get_m() == 15)
+                {
+                    const double dAcceleration = this->dTdu_command / (this->acceleration_model->spacecraft_mass _GETVALUE);
+                    for (size_t axis = 0; axis < 3; ++axis)
+                        this->acceleration_model->fx(3 + axis, 13) += this->acceleration_model->control(axis) _GETVALUE * dAcceleration;
+                    const double dFlow = this->acceleration_model->control_norm _GETVALUE * this->dmdotdu_command;
+                    this->acceleration_model->fx(6, 13) -= dFlow;
+                    this->acceleration_model->fx(9, 13) += dFlow;
+                }
+
                 // A24 dadu
                 doubleType D_thrust_over_msc = max_thrust / this->acceleration_model->spacecraft_mass;
                 this->acceleration_model->fx(3, 10) += (D_thrust_over_msc)_GETVALUE;

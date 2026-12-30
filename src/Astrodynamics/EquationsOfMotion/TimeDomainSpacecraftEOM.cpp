@@ -113,28 +113,28 @@ namespace EMTG {
             state_dot(3) = acceleration(0); // xddot
             state_dot(4) = acceleration(1); // yddot
             state_dot(5) = acceleration(2); // zddot
-            state_dot(6) = 0.0;//mdot
 
             // Virtual chemical fuel equation
             // Even during a ballistic arc, we want to track ACS if applicable
             state_dot(8) = (this->spacecraft_acceleration_model->my_options->trackACS ?
                             this->spacecraft_acceleration_model->my_options->ACS_kg_per_day / 86400.0 : 0.0);
-            //virtual electric propellant / oxidizer
-            //state_dot(9) = 0.0;
+            state_dot(6) = -state_dot(8);
         }
 
 		void TimeDomainSpacecraftEOM::propulsionEOM(math::Matrix<doubleType> & state_dot, const math::Matrix<doubleType> & control)
 		{
+            // ballisticEOM has already set the coast rates. Avoid the
+            // undefined automatic derivative of sqrt at zero thrust.
+            if (control(0) == 0.0 && control(1) == 0.0 && control(2) == 0.0)
+                return;
+
 			// General propellant equation
 			doubleType throttle = sqrt(control(0) * control(0)
 				                     + control(1) * control(1)
 				                     + control(2) * control(2));
-			state_dot(6) = -throttle * this->spacecraft_acceleration_model->getThrusterMaxMassFlowRate();
-			// TODO: verify that this is in the maxMassFlowRate 
-			//       * this->spacecraft_acceleration_model->getDutyCycle();			
-
 			// Virtual electric tank propellant / chemical oxidizer
 			state_dot(9) = throttle * this->spacecraft_acceleration_model->getThrusterMaxMassFlowRate();
+			state_dot(6) -= state_dot(9);
 		}
     } // end Astrodynamics namespace
 } // end EMTG namespace

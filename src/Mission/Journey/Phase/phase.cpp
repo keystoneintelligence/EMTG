@@ -1074,7 +1074,13 @@ namespace EMTG
 
                 this->state_after_initial_TCM(6) -= this->chemical_fuel_used;
 
-                this->TCMTM(6, 6) = (this->state_after_initial_TCM(6) / this->state_at_beginning_of_phase(6) )_GETVALUE;
+                // The monopropellant burn transfers departure mass into the
+                // virtual chemical tank. Both changes depend on the same mass.
+                this->TCMTM(6, 6) = this->mySpacecraft->get_dMassAfterManeuver_dMassAtManeuver();
+                if (this->numStatesToPropagate > 8)
+                {
+                    this->TCMTM(8, 6) = this->mySpacecraft->get_dFuelConsumedThisManeuver_dMassAtManeuver();
+                }
             }
         }//end process_phase_left_boundary()
 

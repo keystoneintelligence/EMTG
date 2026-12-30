@@ -71,6 +71,8 @@ namespace EMTG
             inline void set_MTM(math::Matrix<double>& MTM) { this->MTM_pointer = &MTM; }
             inline void set_AccelerationModel(Astrodynamics::SpacecraftAccelerationModel* phaseSpacecraftAccelerationModel) { this->mySpacecraftAccelerationModel = phaseSpacecraftAccelerationModel; }
 
+            double get_dT_du_command() const { return this->dT_du_command; }
+            double get_dmdot_du_command() const { return this->dmdot_du_command; }
             inline doubleType get_dvmax() const { return this->dvmax; }
             inline math::Matrix<double> get_dChemicalFuel_dThrottleComponents() const { return this->dChemicalFuel_dThrottleComponents; }
             inline math::Matrix<double> get_dElectricPropellant_dThrottleComponents() const { return this->dElectricPropellant_dThrottleComponents; }
@@ -82,8 +84,25 @@ namespace EMTG
 
             //fields
 
-            //pointers to things in the phase
         protected:
+            static constexpr double minimumMass = 1.0e-3; // kg
+
+            // Both propagation directions select the constant branch at equality.
+            // Tank derivatives still track the requested propellant. The transition
+            // matrix is reused, so restore the mass diagonal off the floor.
+            static void apply_mass_floor_derivatives(bool aboveMassFloor, math::Matrix<double>& MTM,
+                                                     math::Matrix<double>& massWrtControl)
+            {
+                if (aboveMassFloor)
+                    MTM(6, 6) = 1.0;
+                else
+                {
+                    for (size_t column = 0; column < MTM.get_m(); ++column)
+                        MTM(6, column) = 0.0;
+                    massWrtControl.assign_zeros();
+                }
+            }
+
             size_t journeyIndex;
             size_t phaseIndex;
             size_t stageIndex;

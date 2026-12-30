@@ -97,6 +97,9 @@ namespace EMTG
                 ? this->myJourneyOptions->number_of_steps
                 : this->myOptions->num_timesteps;
 
+            if (this->hasInitialTCM)
+                this->TCMTM.resize(14, 14, math::identity);
+
             this->state_after_initial_coast.resize(10, 1, 0.0);
             this->state_before_terminal_coast.resize(10, 1, 0.0);
 
@@ -769,6 +772,8 @@ namespace EMTG
                     }
 
                     //Step 3.2.1.2: chain!
+                    if (this->hasInitialTCM)
+                        dBoundaryState_dDecisionVariable = this->TCMTM * dBoundaryState_dDecisionVariable;
                     if (this->hasInitialCoast)
                         dStateAfterInitialCoast_dDecisionVariable = this->STM_Augmented_initial_coast * dBoundaryState_dDecisionVariable;
                     else
@@ -804,6 +809,8 @@ namespace EMTG
                     }
 
                     //Step 3.2.2.2: chain!
+                    if (this->hasInitialTCM)
+                        dBoundaryState_dDecisionVariable = this->TCMTM * dBoundaryState_dDecisionVariable;
                     if (this->hasInitialCoast)
                         dStateAfterInitialCoast_dDecisionVariable = this->STM_Augmented_initial_coast * dBoundaryState_dDecisionVariable;
                     else

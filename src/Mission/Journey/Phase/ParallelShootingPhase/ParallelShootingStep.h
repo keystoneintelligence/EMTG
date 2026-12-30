@@ -324,6 +324,10 @@ namespace EMTG
             //control
             bool isVSI;
             size_t num_controls;
+            // Ten propagated states, three thrust axes, optional engine
+            // command and a separate final column for flight time.
+            size_t flightTimeColumn() const { return 10 + this->num_controls; }
+            size_t stepSTMSize() const { return this->flightTimeColumn() + 1; }
             std::vector< std::vector<size_t> > G_indices_control_magnitude_constraint_wrt_Control;
             std::vector< math::Matrix<doubleType> > ControlVector;
             std::vector<doubleType> throttle;

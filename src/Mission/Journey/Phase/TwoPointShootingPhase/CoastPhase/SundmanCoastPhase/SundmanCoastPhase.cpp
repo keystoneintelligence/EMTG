@@ -165,31 +165,38 @@ namespace EMTG
 
             //derivative truth table
 
-            //unless SRP is enabled, only mass affects mass
-            if (!this->myOptions->perturb_SRP)
+            // With ACS, both mass and chemical consumption depend on the
+            // elapsed time, which in Sundman coordinates depends on the orbit.
+            if (!this->myOptions->trackACS)
             {
-                //only mass variables affect mass constraints
+                //unless SRP is enabled, only mass affects mass
+                if (!this->myOptions->perturb_SRP)
+                {
+                    //only mass variables affect mass constraints
+                    for (size_t stateIndex = 0; stateIndex < 6; ++stateIndex)
+                    {
+                        this->TruthTable_Forward_MatchConstraints_Derivative_wrt_EncodedStates[6][stateIndex] = false;
+                        this->TruthTable_Backward_MatchConstraints_Derivative_wrt_EncodedStates[6][stateIndex] = false;
+                    }
+                    this->TruthTable_Forward_MatchConstraints_Derivative_wrt_EncodedStates[6][7] = false; //epoch
+                    this->TruthTable_Backward_MatchConstraints_Derivative_wrt_EncodedStates[6][7] = false; //epoch
+                }
+
+                //always true - propellant tanks are only affected by themselves and mass
                 for (size_t stateIndex = 0; stateIndex < 6; ++stateIndex)
                 {
-                    this->TruthTable_Forward_MatchConstraints_Derivative_wrt_EncodedStates[6][stateIndex] = false;
-                    this->TruthTable_Backward_MatchConstraints_Derivative_wrt_EncodedStates[6][stateIndex] = false;
+                    this->TruthTable_Forward_MatchConstraints_Derivative_wrt_EncodedStates[7][stateIndex] = false; //fuel mass wrt state
+                    this->TruthTable_Backward_MatchConstraints_Derivative_wrt_EncodedStates[7][stateIndex] = false; //fuel mass wrt state
                 }
-                this->TruthTable_Forward_MatchConstraints_Derivative_wrt_EncodedStates[6][7] = false; //epoch
-                this->TruthTable_Backward_MatchConstraints_Derivative_wrt_EncodedStates[6][7] = false; //epoch
+                //backward propellant tanks are not affected by mass
+                this->TruthTable_Backward_MatchConstraints_Derivative_wrt_EncodedStates[7][6] = false; //fuel mass wrt mass
+
+                this->TruthTable_Forward_MatchConstraints_Derivative_wrt_EncodedStates[7][7] = false; //fuel mass wrt epoch
+                this->TruthTable_Backward_MatchConstraints_Derivative_wrt_EncodedStates[7][7] = false; //fuel mass wrt epoch
             }
 
-            //always true - propellant tanks are only affected by themselves and mass
-            for (size_t stateIndex = 0; stateIndex < 6; ++stateIndex)
-            {
-                this->TruthTable_Forward_MatchConstraints_Derivative_wrt_EncodedStates[7][stateIndex] = false; //fuel mass wrt state
-                this->TruthTable_Backward_MatchConstraints_Derivative_wrt_EncodedStates[7][stateIndex] = false; //fuel mass wrt state
-            }
-            //backward propellant tanks are not affected by mass
-            this->TruthTable_Backward_MatchConstraints_Derivative_wrt_EncodedStates[7][6] = false; //fuel mass wrt mass
+            // The virtual chemical tank does not affect the trajectory.
 
-            this->TruthTable_Forward_MatchConstraints_Derivative_wrt_EncodedStates[7][7] = false; //fuel mass wrt epoch
-            this->TruthTable_Backward_MatchConstraints_Derivative_wrt_EncodedStates[7][7] = false; //fuel mass wrt epoch
-            //always true - propellant tank states do not affect anything but themselves
             for (size_t constraintIndex = 0; constraintIndex < 7; ++constraintIndex)
             {
                 this->TruthTable_Forward_MatchConstraints_Derivative_wrt_EncodedStates[constraintIndex][8] = false; //other states wrt fuel mass

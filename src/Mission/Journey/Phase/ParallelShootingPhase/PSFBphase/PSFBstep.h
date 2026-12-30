@@ -113,6 +113,7 @@ namespace EMTG
             Astrodynamics::SpacecraftAccelerationModel* mySpacecraftAccelerationModel;
             Astrodynamics::TimeDomainSpacecraftEOM myEOM;
             Integration::IntegrationScheme* myIntegrationScheme;  
+            double dThrustSubstep_dPhaseFlightTime;
             size_t total_number_of_states_to_integrate;
         };
 

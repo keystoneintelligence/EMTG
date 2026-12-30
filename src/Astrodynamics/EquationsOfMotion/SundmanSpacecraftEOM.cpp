@@ -75,6 +75,7 @@ namespace EMTG {
             this->velocity(1) = state_dot(1);
             this->velocity(2) = state_dot(2);
             this->mass_flow_rate = state_dot(6);
+            this->chemical_flow_rate = state_dot(8);
 
             //this->computeSundmanConstantTA(state);
             //this->computeSundmanConstantGA(state);
@@ -115,6 +116,7 @@ namespace EMTG {
             this->velocity(1) = state_dot(1);
             this->velocity(2) = state_dot(2);
             this->mass_flow_rate = state_dot(6);
+            this->chemical_flow_rate = state_dot(8);
 
             //this->computeSundmanConstantTA(state);
             //this->computeSundmanConstantGA(state);
@@ -238,10 +240,11 @@ namespace EMTG {
                 thing1(7, j) = this->dsundman_constantdState(j);
             }
 
-            // electric propellant / oxidizer row
+            // Apply the time transformation to each tank rate separately.
             for (size_t j = 0; j < 6; ++j)
             {
-                thing1(9, j) = (-this->mass_flow_rate * this->dsundman_constantdState(j)) _GETVALUE;
+                thing1(8, j) = (this->chemical_flow_rate * this->dsundman_constantdState(j)) _GETVALUE;
+                thing1(9, j) = (-(this->mass_flow_rate + this->chemical_flow_rate) * this->dsundman_constantdState(j)) _GETVALUE;
             }
 
             this->state_propagation_matrix = this->spacecraft_acceleration_model->getfx() * this->sundman_transform _GETVALUE;
