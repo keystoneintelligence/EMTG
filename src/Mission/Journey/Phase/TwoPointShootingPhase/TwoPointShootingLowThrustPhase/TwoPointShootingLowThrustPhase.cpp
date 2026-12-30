@@ -194,7 +194,7 @@ namespace EMTG
                 {
                     this->Fupperbounds->push_back(1.0);
                 }
-                this->Fdescriptions->push_back(prefix + "step " + std::to_string(step) + (controlLimitOffset > 0.0 ? " regularized control magnitude" : " control magnitude"));
+                this->Fdescriptions->push_back(prefix + "step " + std::to_string(step) + " control magnitude");
 
                 //sparsity pattern
                 this->create_sparsity_entry_vector(Fdescriptions->size() - 1,
@@ -506,34 +506,12 @@ namespace EMTG
                 }//end loop over controls
 
                 //control magnitude constraint
-                const auto& u = this->ControlVector[step];
-                const doubleType squared = u(0) * u(0) + u(1) * u(1) + u(2) * u(2);
-                // Keep physical throttle for propagation and reporting.
-                // Extend sqrt(s) below the cutoff using its quadratic Taylor
-                // polynomial there. Value, slope and curvature match at the
-                // join. The unit boundary and every ordinary burn are unchanged.
-                const doubleType regularizedSquared = squared + 1.0e-25;
-                this->throttle[step] = sqrt(regularizedSquared);
-                double denominator = this->throttle[step] _GETVALUE;
-                if (regularizedSquared < controlLimitOffset)
-                {
-                    const double radius = std::sqrt(controlLimitOffset);
-                    const doubleType q = regularizedSquared / controlLimitOffset;
-                    F[Findex++] = radius * (0.375 + q * (0.75 - 0.125 * q));
-                    denominator = radius / (1.5 - 0.5 * (q _GETVALUE));
-                }
-                else
-                    F[Findex++] = this->throttle[step];
+                this->throttle[step] = sqrt(  this->ControlVector[step](0) * this->ControlVector[step](0)
+                                            + this->ControlVector[step](1) * this->ControlVector[step](1)
+                                            + this->ControlVector[step](2) * this->ControlVector[step](2)
+                                            + 1.0e-25);
+                F[Findex++] = this->throttle[step];
 
-                if (needG)
-                {
-                    // An optional fourth command does not enter the norm.
-                    for (size_t axis = 0; axis < 3; ++axis)
-                    {
-                        const size_t g = G_indices_control_magnitude_constraints_wrt_Control[step][axis];
-                        G[g] = X_scale_factors->at(jGvar->at(g)) * ((u(axis) _GETVALUE) / denominator);
-                    }
-                }
 
                 //if requested by the user, force the control in all steps to be the same as the first step
                 if (this->myJourneyOptions->force_fixed_inertial_control && step > 0)
@@ -550,6 +528,23 @@ namespace EMTG
                 }//end fixed control vector constraint
             }//end loop over steps
 
+            //derivatives
+            if (needG)
+            {
+                for (size_t step = 0; step < this->num_timesteps; ++step)
+                {
+                    // The optional engine command is independent of the three thrust components.
+                    const auto& magnitudeIndices = this->G_indices_control_magnitude_constraints_wrt_Control[step];
+                    for (size_t controlIndex = 0; controlIndex < magnitudeIndices.size(); ++controlIndex)
+                    {
+                        const size_t Gindex = magnitudeIndices.at(controlIndex);
+                        size_t Xindex = this->jGvar->operator[](Gindex);
+
+                        G[Gindex] = this->X_scale_factors->operator[](Xindex)
+                            * (this->ControlVector[step](controlIndex) / this->throttle[step]) _GETVALUE;
+                    }//end loop over controls
+                }//end loop over steps
+            }//end derivatives
         }//end process_control()
 
         void TwoPointShootingLowThrustPhase::

@@ -119,8 +119,6 @@ namespace EMTG
             std::vector< math::Matrix<doubleType> > ControlVector;
             std::vector<doubleType> throttle;
             size_t num_controls; //3 normally, but 4 for VSI systems
-            // Free-throttle FBLT solves can use the smooth unit ball.
-            double controlLimitOffset = 0.0;
             bool isVSI;
             std::vector<size_t> TruthTable_MatchConstraints_Derivative_wrt_Control;
 
