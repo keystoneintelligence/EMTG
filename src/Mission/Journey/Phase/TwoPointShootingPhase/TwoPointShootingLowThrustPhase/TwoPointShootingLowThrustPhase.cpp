@@ -533,9 +533,11 @@ namespace EMTG
             {
                 for (size_t step = 0; step < this->num_timesteps; ++step)
                 {
-                    for (size_t controlIndex = 0; controlIndex < this->num_controls; ++controlIndex)
+                    // The optional engine command is independent of the three thrust components.
+                    const auto& magnitudeIndices = this->G_indices_control_magnitude_constraints_wrt_Control[step];
+                    for (size_t controlIndex = 0; controlIndex < magnitudeIndices.size(); ++controlIndex)
                     {
-                        size_t Gindex = this->G_indices_control_magnitude_constraints_wrt_Control[step][controlIndex];
+                        const size_t Gindex = magnitudeIndices.at(controlIndex);
                         size_t Xindex = this->jGvar->operator[](Gindex);
 
                         G[Gindex] = this->X_scale_factors->operator[](Xindex)
