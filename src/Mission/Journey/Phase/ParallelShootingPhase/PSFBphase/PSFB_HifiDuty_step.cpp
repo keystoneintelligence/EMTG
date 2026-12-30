@@ -89,6 +89,7 @@ namespace EMTG
                 this->StepDutyCycle += 1.0e-10;
 
             this->dStepTime_dPhaseFlightTime = this->StepDutyCycle / this->myPhase->get_num_steps() / this->num_interior_control_points; //for the thrust arc
+            this->dThrustSubstep_dPhaseFlightTime = this->dStepTime_dPhaseFlightTime;
             this->dStepTime_dPhaseFlightTime_Coast = (1.0 - this->StepDutyCycle) / this->myPhase->get_num_steps(); //for the coast arc
         }//end initialize
         
@@ -110,15 +111,15 @@ namespace EMTG
             //base class
             this->PSFBstep::configure_propagator();
 
-            this->ThrustSTM.resize(this->num_interior_control_points, math::Matrix<double>(14, 14, math::identity));
-            this->ThrustAugmentedSTM.resize(this->num_interior_control_points, math::Matrix<double>(14, 14, math::identity));
+            this->ThrustSTM.resize(this->num_interior_control_points, math::Matrix<double>(stepSTMSize(), math::identity));
+            this->ThrustAugmentedSTM.resize(this->num_interior_control_points, math::Matrix<double>(stepSTMSize(), math::identity));
             this->ThrustdPropagatedStatedIndependentVariable.resize(this->num_interior_control_points, math::Matrix<double>(10, 2, 0.0));
 
-            this->CoastSTM.resize(14, 14, math::identity);
-            this->CoastAugmentedSTM.resize(14, 14, math::identity);
+            this->CoastSTM.resize(stepSTMSize(), stepSTMSize(), math::identity);
+            this->CoastAugmentedSTM.resize(stepSTMSize(), stepSTMSize(), math::identity);
             this->CoastdPropagatedStatedIndependentVariable.resize(10, 2, 0.0);
 
-            this->CumulativeAugmentedSTM.resize(this->num_interior_control_points + 1, math::Matrix<double>(14, 14, math::identity)); //one extra entry for the coast
+            this->CumulativeAugmentedSTM.resize(this->num_interior_control_points + 1, math::Matrix<double>(stepSTMSize(), math::identity)); //one extra entry for the coast
             
             //reconfigure the thrust propagator
             this->myPropagators.back().setStateRight(this->StateAfterThrustInertial);
@@ -135,20 +136,20 @@ namespace EMTG
                 this->myUniverse,
                 this->Xdescriptions,
                 this->mySpacecraft,
-                14); //STM size
+                stepSTMSize()); //STM size
             this->myCoastSpacecraftAccelerationModel->setDutyCycle(0.0);
 
             //coast EOM
             this->myCoastEOM.setSpacecraftAccelerationModel(this->myCoastSpacecraftAccelerationModel);
 
             //coast integration scheme
-            this->myCoastIntegrationScheme = CreateIntegrationScheme(&this->myCoastEOM, 10, 14);
+            this->myCoastIntegrationScheme = CreateIntegrationScheme(&this->myCoastEOM, 10, stepSTMSize());
             
             //coast propagator
             this->myCoastPropagator = CreatePropagator(this->myOptions,
                 this->myUniverse,
                 10,
-                14,
+                stepSTMSize(),
                 this->StateAfterThrustInertial,
                 this->StateStepRightInertial,
                 this->CoastSTM,
@@ -267,12 +268,11 @@ namespace EMTG
 
                         //Phi_t terms
                         this->ThrustAugmentedSTM[subStepIndex](i, 7) = this->ThrustSTM[subStepIndex](i, 7);
-                        this->ThrustAugmentedSTM[subStepIndex](i, 13) = this->ThrustSTM[subStepIndex](i, 13);
+                        this->ThrustAugmentedSTM[subStepIndex](i, flightTimeColumn()) = this->ThrustSTM[subStepIndex](i, flightTimeColumn());
 
                         //control terms
-                        this->ThrustAugmentedSTM[subStepIndex](i, 10) = this->ThrustSTM[subStepIndex](i, 10);
-                        this->ThrustAugmentedSTM[subStepIndex](i, 11) = this->ThrustSTM[subStepIndex](i, 11);
-                        this->ThrustAugmentedSTM[subStepIndex](i, 12) = this->ThrustSTM[subStepIndex](i, 12);
+                        for (size_t j = 10; j < flightTimeColumn(); ++j)
+                            this->ThrustAugmentedSTM[subStepIndex](i, j) = this->ThrustSTM[subStepIndex](i, j);
                     }
 
                     //tanks
@@ -283,17 +283,16 @@ namespace EMTG
 
                         //Phi_t terms
                         this->ThrustAugmentedSTM[subStepIndex](i, 7) = this->ThrustSTM[subStepIndex](i, 7);
-                        this->ThrustAugmentedSTM[subStepIndex](i, 13) = this->ThrustSTM[subStepIndex](i, 13);
+                        this->ThrustAugmentedSTM[subStepIndex](i, flightTimeColumn()) = this->ThrustSTM[subStepIndex](i, flightTimeColumn());
 
                         //control terms
-                        this->ThrustAugmentedSTM[subStepIndex](i, 10) = this->ThrustSTM[subStepIndex](i, 10);
-                        this->ThrustAugmentedSTM[subStepIndex](i, 11) = this->ThrustSTM[subStepIndex](i, 11);
-                        this->ThrustAugmentedSTM[subStepIndex](i, 12) = this->ThrustSTM[subStepIndex](i, 12);
+                        for (size_t j = 10; j < flightTimeColumn(); ++j)
+                            this->ThrustAugmentedSTM[subStepIndex](i, j) = this->ThrustSTM[subStepIndex](i, j);
                     }
 
 
                     //epoch time with respect to propagation time
-                    this->ThrustAugmentedSTM[subStepIndex](7, 13) = this->dStepTime_dPhaseFlightTime;
+                    this->ThrustAugmentedSTM[subStepIndex](7, flightTimeColumn()) = this->dStepTime_dPhaseFlightTime;
                 }//end STM creation
             }//end loop over substeps
 
@@ -316,7 +315,7 @@ namespace EMTG
 
                     //Phi_t terms
                     this->CoastAugmentedSTM(i, 7) = this->CoastSTM(i, 7);
-                    this->CoastAugmentedSTM(i, 13) = this->CoastSTM(i, 13);
+                    this->CoastAugmentedSTM(i, flightTimeColumn()) = this->CoastSTM(i, flightTimeColumn());
                     
                     //control terms
                     this->CoastAugmentedSTM(i, 10) = 0.0;
@@ -332,7 +331,7 @@ namespace EMTG
 
                     //Phi_t terms
                     this->CoastAugmentedSTM(i, 7) = this->CoastSTM(i, 7);
-                    this->CoastAugmentedSTM(i, 13) = this->CoastSTM(i, 13);
+                    this->CoastAugmentedSTM(i, flightTimeColumn()) = this->CoastSTM(i, flightTimeColumn());
 
                     //control terms
                     this->CoastAugmentedSTM(i, 10) = 0.0;
@@ -341,7 +340,7 @@ namespace EMTG
                 }
                 
                 //epoch time with respect to propagation time
-                this->CoastAugmentedSTM(7, 13) = this->dStepTime_dPhaseFlightTime_Coast;
+                this->CoastAugmentedSTM(7, flightTimeColumn()) = this->dStepTime_dPhaseFlightTime_Coast;
 
                 //Step 5: construct cumulative STM chains
                 //Step 5.1 cumulative thrust STM chains

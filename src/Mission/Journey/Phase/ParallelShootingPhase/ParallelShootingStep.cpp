@@ -555,7 +555,7 @@ namespace EMTG
                     this->Xlowerbounds->push_back(0.0);
                     this->Xupperbounds->push_back(1.0);
                     this->X_scale_factors->push_back(1.0);
-                    this->Xdescriptions->push_back(prefix + "u_" + controlNames[3]);
+                    this->Xdescriptions->push_back(prefix + (this->num_interior_control_points > 1 ? "substep" + std::to_string(subStepIndex) + " " : "") + "u_" + controlNames[3]);
                     this->Xindices_control[subStepIndex][3] = this->Xdescriptions->size() - 1;
 
                     for (size_t stateIndex : {0, 1, 2, 3, 4, 5, 6, 9})//no affect on epoch or chemical fuel
@@ -584,8 +584,8 @@ namespace EMTG
                 }
                 this->Fdescriptions->push_back(prefix + "substep " + std::to_string(subStepIndex) + " control magnitude");
 
-                //sparsity pattern
-                for (size_t controlIndex = 0; controlIndex < this->num_controls; ++controlIndex)
+                // The engine setting is independent of the thrust vector norm.
+                for (size_t controlIndex = 0; controlIndex < 3; ++controlIndex)
                 {
                     this->create_sparsity_entry(this->Fdescriptions->size() - 1,
                         this->Xindices_control[subStepIndex][controlIndex],
@@ -1114,7 +1114,7 @@ namespace EMTG
                 //derivatives
                 if (needG)
                 {
-                    for (size_t controlIndex = 0; controlIndex < this->num_controls; ++controlIndex)
+                    for (size_t controlIndex = 0; controlIndex < 3; ++controlIndex)
                     {
                         size_t Gindex = this->G_indices_control_magnitude_constraint_wrt_Control[subStepIndex][controlIndex];
                         size_t Xindex = this->jGvar->operator[](Gindex);
@@ -1460,7 +1460,7 @@ namespace EMTG
                 if (Xindex == this->Xindex_PhaseFlightTime)
                 {
                     dLeftState_dDecisionVariable(7) = (float)stepIndex / this->myPhase->get_num_steps();
-                    dLeftState_dDecisionVariable(13) = 1.0;
+                    dLeftState_dDecisionVariable(flightTimeColumn()) = 1.0;
                 }
 
                 dRightState_dDecisionVariable = this->CumulativeAugmentedSTM[0] * dLeftState_dDecisionVariable;

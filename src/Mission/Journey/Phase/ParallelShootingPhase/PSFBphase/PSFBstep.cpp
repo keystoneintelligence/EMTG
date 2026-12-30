@@ -104,9 +104,10 @@ namespace EMTG
         //configure propagator
         void PSFBstep::configure_propagator()
         {
-            this->STM.resize(this->num_interior_control_points, math::Matrix<double>(14, 14, math::identity));
-            this->AugmentedSTM.resize(this->num_interior_control_points, math::Matrix<double>(14, 14, math::identity));
-            this->CumulativeAugmentedSTM.resize(this->num_interior_control_points, math::Matrix<double>(14, 14, math::identity));
+            this->dThrustSubstep_dPhaseFlightTime = this->dStepTime_dPhaseFlightTime / this->num_interior_control_points;
+            this->STM.resize(this->num_interior_control_points, math::Matrix<double>(stepSTMSize(), math::identity));
+            this->AugmentedSTM.resize(this->num_interior_control_points, math::Matrix<double>(stepSTMSize(), math::identity));
+            this->CumulativeAugmentedSTM.resize(this->num_interior_control_points, math::Matrix<double>(stepSTMSize(), math::identity));
             this->dPropagatedStatedIndependentVariable.resize(this->num_interior_control_points, math::Matrix<double>(10, 2, 0.0));
 
             //acceleration model object
@@ -115,14 +116,14 @@ namespace EMTG
                 this->myUniverse,
                 this->Xdescriptions,
                 this->mySpacecraft,
-                14); // STM size
+                stepSTMSize()); // STM size
             this->mySpacecraftAccelerationModel->setDutyCycle(this->StepDutyCycle);
 
             //EOM
             this->myEOM.setSpacecraftAccelerationModel(this->mySpacecraftAccelerationModel);
 
             //integration scheme
-            this->myIntegrationScheme = CreateIntegrationScheme(&this->myEOM, 10, 14);
+            this->myIntegrationScheme = CreateIntegrationScheme(&this->myEOM, 10, stepSTMSize());
 
             //propagator
             for (size_t subStepIndex = 0; subStepIndex < this->num_interior_control_points; ++subStepIndex)
@@ -130,14 +131,14 @@ namespace EMTG
                 this->myPropagators.push_back(CreatePropagator(this->myOptions,
                     this->myUniverse,
                     10,
-                    14,
+                    stepSTMSize(),
                     subStepIndex == 0 ? this->StateStepLeftInertial : this->StateAfterSubStepInertial[subStepIndex - 1],
                     subStepIndex == this->num_interior_control_points - 1 ? this->StateStepRightInertial : this->StateAfterSubStepInertial[subStepIndex],
                     this->STM[subStepIndex],
                     this->dPropagatedStatedIndependentVariable[subStepIndex],
                     (Integration::Integrand*) &this->myEOM,
                     this->myIntegrationScheme,
-                    &this->dStepTime_dPhaseFlightTime,
+                    &this->dThrustSubstep_dPhaseFlightTime,
                     this->myJourneyOptions->override_integration_step_size
                     ? this->myJourneyOptions->integration_step_size
                     : this->myOptions->integration_time_step_size));
@@ -169,7 +170,7 @@ namespace EMTG
             const bool& needG)
         {
             this->total_number_of_states_to_integrate = needG
-                ? 10 + 14 * 14
+                ? 10 + stepSTMSize() * stepSTMSize()
                 : 10;
 
             this->process_step_left_state(X, Xindex, F, Findex, G, needG);
@@ -232,12 +233,11 @@ namespace EMTG
 
                         //Phi_t terms
                         this->AugmentedSTM[subStepIndex](i, 7) = this->STM[subStepIndex](i, 7);
-                        this->AugmentedSTM[subStepIndex](i, 13) = this->STM[subStepIndex](i, 13);
+                        this->AugmentedSTM[subStepIndex](i, flightTimeColumn()) = this->STM[subStepIndex](i, flightTimeColumn());
 
                         //control terms
-                        this->AugmentedSTM[subStepIndex](i, 10) = this->STM[subStepIndex](i, 10);
-                        this->AugmentedSTM[subStepIndex](i, 11) = this->STM[subStepIndex](i, 11);
-                        this->AugmentedSTM[subStepIndex](i, 12) = this->STM[subStepIndex](i, 12);
+                        for (size_t j = 10; j < flightTimeColumn(); ++j)
+                            this->AugmentedSTM[subStepIndex](i, j) = this->STM[subStepIndex](i, j);
                     }
 
                     //tanks
@@ -248,17 +248,16 @@ namespace EMTG
 
                         //Phi_t terms
                         this->AugmentedSTM[subStepIndex](i, 7) = this->STM[subStepIndex](i, 7);
-                        this->AugmentedSTM[subStepIndex](i, 13) = this->STM[subStepIndex](i, 13);
+                        this->AugmentedSTM[subStepIndex](i, flightTimeColumn()) = this->STM[subStepIndex](i, flightTimeColumn());
 
                         //control terms
-                        this->AugmentedSTM[subStepIndex](i, 10) = this->STM[subStepIndex](i, 10);
-                        this->AugmentedSTM[subStepIndex](i, 11) = this->STM[subStepIndex](i, 11);
-                        this->AugmentedSTM[subStepIndex](i, 12) = this->STM[subStepIndex](i, 12);
+                        for (size_t j = 10; j < flightTimeColumn(); ++j)
+                            this->AugmentedSTM[subStepIndex](i, j) = this->STM[subStepIndex](i, j);
                     }
 
 
                     //epoch time with respect to propagation time
-                    this->AugmentedSTM[subStepIndex](7, 13) = this->dStepTime_dPhaseFlightTime;
+                    this->AugmentedSTM[subStepIndex](7, flightTimeColumn()) = this->dThrustSubstep_dPhaseFlightTime;
                 }//end STM creation
             }//end loop over substeps
 

@@ -89,7 +89,7 @@ namespace EMTG
 
             //create maneuver object
             this->MTM.resize(11, 11, math::MatrixType::identity);
-            this->augmentedMTM.resize(14, 14, math::MatrixType::identity);
+            this->augmentedMTM.resize(stepSTMSize(), stepSTMSize(), math::MatrixType::identity);
 
             //configure propagator
             this->configure_propagator();
@@ -151,16 +151,16 @@ namespace EMTG
         {
             //we have only one interior control point by definition 
             this->num_interior_control_points = 1;
-            this->STM.resize(this->num_interior_control_points, math::Matrix<double>(14, 14, math::MatrixType::identity));
-            this->AugmentedSTM.resize(this->num_interior_control_points, math::Matrix<double>(14, 14, math::MatrixType::identity));
-            this->CumulativeAugmentedSTM.resize(this->num_interior_control_points, math::Matrix<double>(14, 14, math::MatrixType::identity));
+            this->STM.resize(this->num_interior_control_points, math::Matrix<double>(stepSTMSize(), math::MatrixType::identity));
+            this->AugmentedSTM.resize(this->num_interior_control_points, math::Matrix<double>(stepSTMSize(), math::MatrixType::identity));
+            this->CumulativeAugmentedSTM.resize(this->num_interior_control_points, math::Matrix<double>(stepSTMSize(), math::MatrixType::identity));
             this->dPropagatedStatedIndependentVariable.resize(this->num_interior_control_points, math::Matrix<double>(10, 2, 0.0));
 
             //PSBI-specific stuff
             this->STM1.resize(6, 6, math::MatrixType::identity);
             this->STM2.resize(6, 6, math::MatrixType::identity);
-            this->augmentedSTM1.resize(14, 14, math::MatrixType::identity);
-            this->augmentedSTM2.resize(14, 14, math::MatrixType::identity);
+            this->augmentedSTM1.resize(stepSTMSize(), stepSTMSize(), math::MatrixType::identity);
+            this->augmentedSTM2.resize(stepSTMSize(), stepSTMSize(), math::MatrixType::identity);
             this->dStatedIndependentVariable1.resize(6, 1, 0.0);
             this->dStatedIndependentVariable2.resize(6, 1, 0.0);
             this->dHalfStepTime_dPhaseFlightTime = this->dStepTime_dPhaseFlightTime / 2;
@@ -270,15 +270,15 @@ namespace EMTG
                     }
 
                     //then we need to turn the upper right 6 x 1 into the Phi_t terms developed by Lantoine
-                    this->augmentedSTM1(i, 13) = this->dStatedIndependentVariable1(i);
-                    this->augmentedSTM2(i, 13) = this->dStatedIndependentVariable2(i);
+                    this->augmentedSTM1(i, flightTimeColumn()) = this->dStatedIndependentVariable1(i);
+                    this->augmentedSTM2(i, flightTimeColumn()) = this->dStatedIndependentVariable2(i);
                 }
-                this->augmentedSTM1(7, 13) = this->dHalfStepTime_dPhaseFlightTime;
-                this->augmentedSTM2(7, 13) = this->dHalfStepTime_dPhaseFlightTime;
+                this->augmentedSTM1(7, flightTimeColumn()) = this->dHalfStepTime_dPhaseFlightTime;
+                this->augmentedSTM2(7, flightTimeColumn()) = this->dHalfStepTime_dPhaseFlightTime;
 
                 //Step 4.2: form the augmented MTM
                 //this is like the original MTM, except that:
-                //1. the propagation time entry index is now 13 instead of 10
+                //1. the propagation time entry follows all controls
                 //2. The control entries are now derivative of velocity w.r.t. control instead of velocity w.r.t. velocity
                 
                 //Step 4.2.1: derivatives of velocity
@@ -300,8 +300,20 @@ namespace EMTG
                     //derivative of velocity w.r.t. previous times is drawn from the original MTM
                     this->augmentedMTM(velocityIndex, 7) = this->MTM(velocityIndex, 7);
 
-                    //derivative of velocity w.r.t. phase time of flight is drawn from the original MTM - index change from 10 to 13
-                    this->augmentedMTM(velocityIndex, 13) = this->MTM(velocityIndex, 10);
+                    //derivative of velocity w.r.t. phase time of flight is drawn from the original MTM
+                    this->augmentedMTM(velocityIndex, flightTimeColumn()) = this->MTM(velocityIndex, 10);
+                }
+
+                if (this->isVSI)
+                {
+                    const double dSpeed = (this->StepFlightTime / this->state_before_maneuver(6)) _GETVALUE
+                        * this->myBoundedImpulseManeuver.get_dT_du_command();
+                    const double dFuel = (this->throttle[0] * this->StepFlightTime) _GETVALUE
+                        * this->myBoundedImpulseManeuver.get_dmdot_du_command();
+                    for (size_t axis = 0; axis < 3; ++axis)
+                        this->augmentedMTM(3 + axis, 13) = this->ControlVector[0](axis) _GETVALUE * dSpeed;
+                    this->augmentedMTM(6, 13) = -this->MTM(6, 6) * dFuel;
+                    this->augmentedMTM(9, 13) = dFuel;
                 }
 
                 //Step 4.2.2: derivatives of mass
@@ -318,8 +330,8 @@ namespace EMTG
                 //derivative of mass w.r.t. previous times is drawn from the original MTM
                 this->augmentedMTM(6, 7) = this->MTM(6, 7);
 
-                //derivative of mass w.r.t. phase time of flight is drawn from the original MTM - index change from 10 to 13
-                this->augmentedMTM(6, 13) = this->MTM(6, 10);
+                //derivative of mass w.r.t. phase time of flight is drawn from the original MTM
+                this->augmentedMTM(6, flightTimeColumn()) = this->MTM(6, 10);
 
                 //Step 4.2.3: derivatives of chemical fuel tank
                 //derivative of chemical fuel tank w.r.t. control
@@ -327,8 +339,8 @@ namespace EMTG
                 for (size_t controlIndex : {0, 1, 2})
                     this->augmentedMTM(8, 10 + controlIndex) = dChemicalFuel_dThrottleComponents(controlIndex);
                 
-                //derivative of chemical fuel tank w.r.t. phase time of flight is drawn from the original MTM - index change from 10 to 13
-                this->augmentedMTM(8, 13) = this->MTM(8, 10);
+                //derivative of chemical fuel tank w.r.t. phase time of flight is drawn from the original MTM
+                this->augmentedMTM(8, flightTimeColumn()) = this->MTM(8, 10);
 
                 //Step 4.2.4: derivatives of electric tank
                 //derivative of electric tank w.r.t. control
@@ -343,8 +355,8 @@ namespace EMTG
                 //derivative of electric tank w.r.t. previous times is drawn from the original MTM
                 this->augmentedMTM(9, 7) = this->MTM(9, 7);
 
-                //derivative of electric tank w.r.t. phase time of flight is drawn from the original MTM - index change from 10 to 13
-                this->augmentedMTM(9, 13) = this->MTM(9, 10);
+                //derivative of electric tank w.r.t. phase time of flight is drawn from the original MTM
+                this->augmentedMTM(9, flightTimeColumn()) = this->MTM(9, 10);
             }
 
             //Step 5: construct the cumulative step transition matrix
