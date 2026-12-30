@@ -1,8 +1,43 @@
 # Scalatron and native IPOPT scaling on EMTG missions
 
-## Expanded suite after #47
+## Current results after #50 through #53
 
-**Keep Scalatron opt-in and hold #32 for the staged regression.** The
+The [48-run comparison](ipopt_scaling_after_53.csv) uses commit `1791fcfa`
+with master at `0dbaf216`. The three runs of each mission use the same input
+and budget. The Windows Release build passed all 40 CTests. Earlier benchmark
+sections below describe historical builds.
+
+| Scaling | Optimal exits out of 16 | Iteration limits |
+| --- | ---: | --- |
+| EMTG (default) | 14 | Reduced asteroid, MGALT mass |
+| Scalatron PJRN | 14 | Reduced asteroid, staged return mass |
+| IPOPT gradient | 12 | Reduced asteroid, both offset starts, MGALT mass |
+
+Scalatron remains experimental. On the staged return it reached iteration 500
+with a constraint violation of 0.01238. EMTG and gradient scaling reached
+741.978 kg in 127 iterations. The failed run's reported mass is infeasible.
+On the MGALT mass case only PJRN converged within the same 500-iteration limit.
+
+### Sensitivity to starting flight times
+
+In a separate diagnostic on the same source tree, scaling only inequalities
+reached 1,194.495 kg on the staged return. Its departure C3 fell from 9.185
+to 3.961 km^2/s^2, allowing 467.704 kg more launch mass under the fixture's
+launch curve. It burned 15.187 kg more propellant. The optimized leg times
+changed from 231/626 to 646/354 days. The 452.517 kg increase is consistent
+with this different trajectory. Both solutions passed trial evaluation on
+master. The public two-stage fixture has no active dry mass or tank limits.
+Final intercept mass is specific to that model.
+
+Changing only the initial phase durations also exposed other solutions.
+Full PJRN starting at 900/100 days and default EMTG at 700/300 days reached
+about 1,278 kg. These exploratory starts illustrate local sensitivity.
+They do not establish global optimality or a preferred timing split.
+No diagnostic scaling rule, second solve or timing search runs automatically.
+
+## Historical expanded suite after #47
+
+The
 [48-run CSV](ipopt_scaling_expanded.csv) uses the solver at `f22d5894`
 (master `0ab0ed9c` plus #32 at `1bfc8892`). It excludes the separate mass-floor
 correction in #48. EMTG and PJRN each converged on 14 of 16 starts. Native
