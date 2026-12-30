@@ -1,0 +1,49 @@
+# Feasible Earth-Mars transfer near the time and departure declination limits.
+# Run with the bounded test ephemeris and repository hardware.
+DLA_bounds -28.5 28.5
+mission_name FeasibleMars
+objective_type 2
+launch_window_open_date 53701
+total_flight_time_bounds 0 1000
+mission_type 6
+NLP_solver_type 2
+NLP_solver_mode 1
+quiet_NLP 0
+NLP_feasibility_tolerance 1e-8
+NLP_optimality_tolerance 0.002
+NLP_iteration_limit 2000
+enable_NLP_chaperone 0
+ephemeris_source 1
+SPICE_high_fidelity_derivatives 1
+maximum_mass 5000
+LaunchVehicleKey Falcon_9_FT_(RTLS)
+override_mission_subfolder 1
+forced_mission_subfolder .
+background_mode 1
+run_inner_loop 3
+BEGIN_JOURNEY
+journey_central_body Sun
+destination_list 3 4
+phase_type 6
+initial_impulse_bounds 0 5
+arrival_type 2
+final_velocity 0 10 0
+BEGIN_TRIALX
+p0MGAnDSMsEphemerisPeggedLaunchDirectInsertion: event left state epoch ,54508.479489004436
+p0MGAnDSMsEphemerisPeggedLaunchDirectInsertion: magnitude of outgoing velocity asymptote ,1.5379670379791721
+p0MGAnDSMsEphemerisPeggedLaunchDirectInsertion: RA of departure asymptote ,-15.630517600527064
+p0MGAnDSMsEphemerisPeggedLaunchDirectInsertion: DEC of departure asymptote ,-0.4974188362008622
+p0MGAnDSMs: phase flight time ,999.9999999765968
+p0MGAnDSMsEphemerisPeggedIntercept: event left state mass ,941.7148560390332
+p0MGAnDSMsEphemerisPeggedIntercept: V_infinity_x ,-3.302527955357607
+p0MGAnDSMsEphemerisPeggedIntercept: V_infinity_y ,-3.7402514747755804
+p0MGAnDSMsEphemerisPeggedIntercept: V_infinity_z ,-0.6936417942874513
+p0MGAnDSMs: virtual chemical fuel ,321.6036261713054
+p0MGAnDSMs: virtual chemical oxidizer ,297.4833542084579
+p0MGAnDSMsForwardSubPhase0: burn index ,0.7742382788574795
+p0MGAnDSMsForwardSubPhase0: DSM x component ,-1.5828614814072441
+p0MGAnDSMsForwardSubPhase0: DSM y component ,0.08638754227165535
+p0MGAnDSMsForwardSubPhase0: DSM z component ,-0.032333385139851956
+p0MGAnDSMsBackwardSubPhase0: burn index ,0.2257617211425205
+END_TRIALX
+END_JOURNEY

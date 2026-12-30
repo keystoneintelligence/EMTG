@@ -140,7 +140,8 @@ namespace EMTG
             //RHA
             stateBounds.push_back({ this->myOptions->RLA_bounds[0], this->myOptions->RLA_bounds[1] });
             //DHA
-            stateBounds.push_back({ this->myOptions->DLA_bounds[0], this->myOptions->DLA_bounds[1] });
+            const auto bounds = this->myLaunchVehicle->getLaunchDLABoundsRadians(this->myOptions->DLA_bounds);
+            stateBounds.push_back({ bounds.first / math::deg2rad, bounds.second / math::deg2rad });
             //BRADIUS
             stateBounds.push_back({ math::SMALL, this->myUniverse->r_SOI });
             //BTHETA
@@ -190,15 +191,13 @@ namespace EMTG
             //Step 4: create the launch vehicle mass constraint
             if (this->useLV)
             {
-                this->Flowerbounds->push_back(-math::SMALL);
                 if (this->myOptions->allow_initial_mass_to_vary)
                 {
-                    this->Fupperbounds->push_back(1.0);//allow the initial mass to be UP TO the launcher's capacity
+                    this->Flowerbounds->push_back(-math::SMALL);
+                    this->Fupperbounds->push_back(1.0);
                 }
                 else
-                {
-                    this->Fupperbounds->push_back(math::SMALL);//force the initial mass to match the launcher's capacity
-                }
+                    this->append_zero_equality_bounds(*this->myOptions);
                 this->Fdescriptions->push_back(this->prefix + "spacecraft mass is less than launch vehicle capacity");
 
                 //encoded mass

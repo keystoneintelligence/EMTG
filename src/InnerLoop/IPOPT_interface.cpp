@@ -54,8 +54,10 @@ namespace EMTG
             case Solve_Succeeded:
                 return { NLPSolveStatus::Converged, true };
             case Solved_To_Acceptable_Level:
-            case Search_Direction_Becomes_Too_Small:
                 return { NLPSolveStatus::Acceptable, true };
+            case Search_Direction_Becomes_Too_Small:
+                // Stagnation alone gives no certificate of stationarity.
+                return { NLPSolveStatus::Failed, false };
             case Feasible_Point_Found:
                 return { NLPSolveStatus::FeasiblePoint, true };
             case Maximum_Iterations_Exceeded:
@@ -282,6 +284,15 @@ namespace EMTG
                     requireOption(AddIpoptNumOption(myIPOPT, mutable_string("bound_mult_init_val"), epsilon), "bound_mult_init_val");
                     requireOption(AddIpoptIntOption(myIPOPT, mutable_string("limited_memory_max_history"), 30), "limited_memory_max_history");
                 }
+                // The overall NLP error is divided by a multiplier-dependent
+                // scale. A large cancelling multiplier pair can mask a large
+                // stationarity residual even when the physical point is feasible.
+                // Apply the unscaled dual limit to both Optimize exit paths.
+                if (myOptions.get_SolverMode() == NLPMode::Optimize)
+                {
+                    requireOption(AddIpoptNumOption(myIPOPT, mutable_string("dual_inf_tol"), tol), "dual_inf_tol");
+                    requireOption(AddIpoptNumOption(myIPOPT, mutable_string("acceptable_dual_inf_tol"), tol), "acceptable_dual_inf_tol");
+                }
                 requireOption(AddIpoptNumOption(myIPOPT, mutable_string("tol"), tol), "tol");
                 requireOption(AddIpoptNumOption(this->myIPOPT, mutable_string("constr_viol_tol"), this->myOptions.get_feasibility_tolerance()), "constr_viol_tol");
                 requireOption(AddIpoptNumOption(this->myIPOPT, mutable_string("acceptable_tol"), tol), "acceptable_tol");
@@ -470,10 +481,49 @@ namespace EMTG
                 return fmax(this->normalized_feasibility_metric, this->decision_vector_feasibility_metric);
             };
 
-            // Save this run's evaluated seed before IPOPT can push it off a bound.
+            // Classify the evaluated physical seed before IPOPT moves variables
+            // into the interior. MBH reuses this adapter across different seeds.
+            const double seedViolation = updateFeasibility();
             if (this->myOptions.get_enable_NLP_chaperone())
+                this->save_incumbent(seedViolation);
+
+            if (myOptions.get_SolverMode() == NLPMode::Optimize)
             {
-                this->save_incumbent(updateFeasibility());
+                // Unit bound multipliers can drive an already matched trajectory
+                // away from its equality manifold on the first Newton step.
+                // Initialize the dual variables gently when all equations are
+                // satisfied. This is independent of primal bound feasibility.
+                bool hasEquations = false;
+                bool equationsSatisfied = true;
+                const double tolerance = myOptions.get_feasibility_tolerance();
+                for (size_t row = 1; row < nF; ++row)
+                {
+                    if (Flowerbounds[row] != Fupperbounds[row])
+                        continue;
+                    hasEquations = true;
+                    if (std::abs((F[row] _GETVALUE) - Flowerbounds[row]) > tolerance)
+                    {
+                        equationsSatisfied = false;
+                        break;
+                    }
+                }
+                // Set both paths on every slide. IPOPT also accepts an explicit
+                // ipopt.opt override when it initializes the solve.
+                const double multiplier = hasEquations && equationsSatisfied
+                    ? std::clamp(tolerance, std::numeric_limits<double>::epsilon(), 1.0) : 1.0;
+                if (!AddIpoptNumOption(myIPOPT, mutable_string("bound_mult_init_val"), multiplier))
+                    throw FatalNLPError("IPOPT rejected option 'bound_mult_init_val'.");
+
+                // A one-percent push can move a flight time by days. Keep a
+                // small, positive interior margin for feasible starts and
+                // restore IPOPT's usual margin for restoration from infeasibility.
+                constexpr double feasiblePush = 1.0e-6;
+                constexpr double defaultPush = 0.01;
+                const double push = seedViolation <= myOptions.get_feasibility_tolerance()
+                    ? feasiblePush : defaultPush;
+                for (const char* name : { "bound_push", "bound_frac" })
+                    if (!AddIpoptNumOption(myIPOPT, mutable_string(name), push))
+                        throw FatalNLPError(std::string("IPOPT rejected option '") + name + "'.");
             }
 
             ipnumber finalObjective = 0.0;

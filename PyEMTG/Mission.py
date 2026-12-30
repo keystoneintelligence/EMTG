@@ -39,6 +39,7 @@ class Mission(object):
         self.objective_value = 1.0e+20
         self.objective_value_first_nlp_solve = 1.0e+20
         self.first_nlp_solve_feasible = 0
+        self.retained_initial_guess = False
         self.number_of_solution_attempts = 0
         self.solution_attempt_index_that_produced_best_feasible_solution = 0
         self.timeToCompletionOfBestSolutionAttempt = -1.0
@@ -347,6 +348,8 @@ class Mission(object):
                 
             elif line[0:4] == 'J = ':
                 self.objective_value = float(line.replace('J = ',''))
+            elif lineStripped == "Mission result source: feasible initial guess (before solution attempts)":
+                self.retained_initial_guess = True
             elif "Was first NLP solve feasible" in linecell[0]:
                 self.first_nlp_solve_feasible = float(linecell[1])
             elif "Objective function value from first NLP solve" in linecell[0]:

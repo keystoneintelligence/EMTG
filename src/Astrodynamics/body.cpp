@@ -208,10 +208,9 @@ namespace EMTG
                     if (options.ephemeris_source == 2)
                     {
 #ifdef SPLINE_EPHEM
-                        //TODO some kind of check to see if the SplineEphem universe contains the information that we need
+                        // The spline universe is populated after the bodies are
+                        // constructed. Query its coverage at bound assembly.
                         this->body_ephemeris_source = 2;
-                        this->ephemeris_window_open = this->MySplineUniverse->getEphemerisWindowOpen(this->spice_ID, this->central_body_spice_ID);
-                        this->ephemeris_window_close = this->MySplineUniverse->getEphemerisWindowClose(this->spice_ID, this->central_body_spice_ID);
 #else
                         std::cout << "SplineEphem not available." << std::endl;
                         this->body_ephemeris_source = 1;
@@ -251,7 +250,6 @@ namespace EMTG
         {
 #ifdef AD_INSTRUMENTATION
             double statedouble[12];
-            std::vector<size_t> timevars;
 #endif
 
             switch (body_ephemeris_source)
@@ -261,27 +259,7 @@ namespace EMTG
 
 #ifdef AD_INSTRUMENTATION
                     this->MySplineUniverse->getBody6StateAndDerivative(this->spice_ID, this->central_body_spice_ID, epoch _GETVALUE, statedouble);
-                    timevars = epoch.getDerivativeIndicies();
-                    for (size_t stateindex = 0; stateindex < 6; ++stateindex)
-                    {
-                        state[stateindex].setValue(statedouble[stateindex]);
-                        state[stateindex + 6].setValue(statedouble[stateindex + 6]);
-                        //loop over derivative indices
-                        for (size_t timeindex = 0; timeindex < timevars.size(); ++timeindex)
-                        {
-                            size_t timevar = timevars[timeindex];
-
-                            
-#ifdef STM_TEST_TURN_OFF_SCALING
-							state[stateindex].setDerivative(timevar, statedouble[stateindex + 6]);
-#else
-							double timeScale = epoch.getDerivative(timevar) / this->X_scale_factors->operator[](timevar);
-							state[stateindex].setDerivative(timevar, statedouble[stateindex + 6] * this->X_scale_factors->operator[](timevar) * timeScale);
-#endif
-                            
-                            
-                        }
-                    }
+                    EphemerisDerivative::assign_ad_state(epoch, statedouble, need_deriv, state);
 #else
                     if (need_deriv)
                         this->MySplineUniverse->getBody6StateAndDerivative(this->spice_ID, this->central_body_spice_ID, epoch, state);
@@ -297,14 +275,7 @@ namespace EMTG
                     locate_spice_state(this->spice_ID, this->central_body_spice_ID, epoch _GETVALUE,
                         this->ephemeris_window_open, this->ephemeris_window_close,
                         options.SPICE_high_fidelity_derivatives, true, statedouble);
-                    timevars = epoch.getDerivativeIndicies();
-                    for (size_t i = 0; i < 6; ++i)
-                    {
-                        state[i].setValue(statedouble[i]);
-                        state[i + 6] = statedouble[i + 6];
-                        for (size_t timevar : timevars)
-                            state[i].setDerivative(timevar, statedouble[i + 6]);
-                    }
+                    EphemerisDerivative::assign_ad_state(epoch, statedouble, need_deriv, state);
 #else
                     locate_spice_state(this->spice_ID, this->central_body_spice_ID, epoch _GETVALUE,
                         this->ephemeris_window_open, this->ephemeris_window_close,

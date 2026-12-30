@@ -17,9 +17,29 @@
 // governing permissions and limitations under the License.
 
 #include "sparsey_thing.h"
+#include "EMTG_math.h"
 
 namespace EMTG
 {
+    void sparsey_thing::append_zero_equality_bounds(const missionoptions& options)
+    {
+        // IPOPT introduces a bounded slack for every unequal pair of limits.
+        // Declare equations at their source so a genuine narrow interval
+        // never becomes an equality just because of its width. FilamentFinder
+        // consumes the legacy bands in its own residual objective.
+        if (options.NLP_solver_type == 2 && options.NLP_solver_mode != NLPMode::FilamentFinder
+            && (options.run_inner_loop == InnerLoopSolverType::NLP || options.run_inner_loop == InnerLoopSolverType::MBH))
+        {
+            Flowerbounds->push_back(0.0);
+            Fupperbounds->push_back(0.0);
+        }
+        else
+        {
+            Flowerbounds->push_back(-math::SMALL);
+            Fupperbounds->push_back(math::SMALL);
+        }
+    }
+
     void sparsey_thing::setup_calcbounds(
         std::vector<double>* Xupperbounds,
         std::vector<double>* Xlowerbounds,

@@ -69,8 +69,7 @@ namespace EMTG
             //Step 2: constraint: outgoing velocity V-infinity magnitude must match incoming V-infinity magnitude
             this->Gindices_Vinfinity_magnitude_match.resize(3);
 
-            Flowerbounds->push_back(-math::SMALL);
-            Fupperbounds->push_back(math::SMALL);
+            this->append_zero_equality_bounds(*this->myOptions);
             Fdescriptions->push_back(prefix + "flyby v-infinity magnitude match");
 
             for (size_t Vindex = 0; Vindex < 3; ++Vindex)

@@ -24,6 +24,10 @@
 #include <sstream>
 #include <random>
 #include <memory>
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <optional>
 
 #include "problem.h"
 #include "monotonic_basin_hopping.h"
@@ -56,9 +60,93 @@ namespace EMTG
         this->evaluate(X, this->F, this->G, false);
     }
 
+#ifndef AD_INSTRUMENTATION
+    namespace
+    {
+        struct Candidate
+        {
+            double cost;
+            bool feasible;
+        };
+
+        // The backend owns its accepted point and multipliers. Compare complete
+        // physical mission evaluations only when deciding what EMTG publishes.
+        std::optional<Candidate> evaluate_candidate(problem& mission, const std::vector<double>& x)
+        {
+            const auto finite = [](double value) { return std::isfinite(value); };
+            if (x.size() != mission.total_number_of_NLP_parameters
+                || !std::all_of(x.begin(), x.end(), finite))
+                return std::nullopt;
+
+            auto& f = mission.F;
+            f.assign(mission.total_number_of_constraints, std::numeric_limits<double>::quiet_NaN());
+            try
+            {
+                mission.evaluate(x, f, mission.G, false);
+            }
+            catch (const Solvers::FatalNLPError&)
+            {
+                throw;
+            }
+            catch (const std::exception& error)
+            {
+                std::cout << "Could not evaluate mission candidate. " << error.what() << std::endl;
+                return std::nullopt;
+            }
+            if (f.empty() || f.size() != mission.total_number_of_constraints
+                || !std::all_of(f.begin(), f.end(), finite))
+                return std::nullopt;
+
+            double raw, constraints, distance, bounds;
+            size_t worst_x, worst_f;
+            mission.check_feasibility(x, f, worst_x, worst_f, raw, constraints, distance, bounds);
+            const double tolerance = mission.options.NLP_feasibility_tolerance;
+            return Candidate{f.front(), constraints <= tolerance && bounds <= tolerance};
+        }
+
+        // The input is a candidate once per mission, never an arbitrary earlier
+        // iterate or a random MBH hop. FilamentFinder has its own selection criteria.
+        std::optional<double> feasible_start_cost(problem& mission)
+        {
+            const auto mode = mission.options.NLP_solver_mode;
+            if (mode == NLPMode::Optimize || mode == NLPMode::FeasiblePoint)
+            {
+                const auto start = evaluate_candidate(mission, mission.options.current_trialX);
+                if (start && start->feasible)
+                    return start->cost;
+            }
+            return std::nullopt;
+        }
+
+        bool prefer_start(NLPMode mode, const std::optional<double>& start, const std::optional<Candidate>& result)
+        {
+            if (!start)
+                return false;
+            if (!result || !result->feasible)
+                return true;
+
+            // Any feasible endpoint satisfies FeasiblePoint. Only Optimize
+            // ranks feasible trajectories by signed cost, keeping ties.
+            return mode == NLPMode::Optimize && *start < result->cost;
+        }
+
+        void retain_start(problem& mission, double cost)
+        {
+            mission.retainedInitialGuess = true;
+            mission.Xopt = mission.options.current_trialX;
+            mission.best_cost = cost;
+            mission.indexOfBestSolutionAttempt = 0;
+            mission.timeToCompletionOfBestSolutionAttempt = 0.0;
+            std::cout << "Retaining feasible initial guess with J = " << cost
+                      << ". No solver result improved on this input." << std::endl;
+        }
+    }
+#endif
+
     bool problem::optimize() 
     {
         bool successfully_optimized = false;
+        this->retainedInitialGuess = false;
 
         switch (options.run_inner_loop)
         {
@@ -178,12 +266,26 @@ namespace EMTG
 
                 this->number_of_solutions = solver.run();
 
+                const auto start = options.seed_MBH ? feasible_start_cost(*this) : std::nullopt;
+                if (start)
+                {
+                    // A skipped or unsuccessful first slide can leave no
+                    // feasible solver result to compare with the input.
+                    const auto best = this->number_of_solutions
+                        ? evaluate_candidate(*this, this->Xopt) : std::nullopt;
+                    if (prefer_start(options.NLP_solver_mode, start, best))
+                    {
+                        retain_start(*this, *start);
+                        ++this->number_of_solutions;
+                    }
+                }
+
                 if (this->number_of_solutions > 0)
                     this->what_the_heck_am_I_called(SolutionOutputType::SUCCESS);
                 else
                     this->what_the_heck_am_I_called(SolutionOutputType::FAILURE);
 
-                if (this->number_of_solutions == 0 || solver.getJGlobalIncumbent() > 1.0e+10)
+                if (!start && (this->number_of_solutions == 0 || solver.getJGlobalIncumbent() > 1.0e+10))
                 {
                     this->Xopt = solver.getX_most_feasible(); //we store the unscaled Xcurrent
                     if (this->Xopt.empty())
@@ -265,18 +367,35 @@ namespace EMTG
                 myNLP->setJGlobalIncumbent(EMTG::math::LARGE);
                 myNLP->run_NLP(false);
 
+                const auto start = feasible_start_cost(*this);
                 this->Xopt = myNLP->getX_unscaled();
-                try
+                auto result = evaluate_candidate(*this, this->Xopt);
+                if (result)
                 {
-                    this->evaluate(this->Xopt, this->F, this->G, false);
-                    successfully_optimized = true;
+                    this->firstOptimizationCost = result->cost;
+                    this->firstOptimizationFeasible = result->feasible;
                 }
-                catch (std::exception &error)
+                if (prefer_start(options.NLP_solver_mode, start, result))
                 {
-                    std::cout << error.what() << std::endl;
+                    std::cout << myNLP->getSolverName() << " returned code " << myNLP->getLastSolveReturnCode();
+                    if (result)
+                        std::cout << " with " << (result->feasible ? "feasible" : "infeasible")
+                                  << " J = " << result->cost;
+                    std::cout << std::endl;
+                    retain_start(*this, *start);
+                    // Restore event states, mass accounting and F from the
+                    // selected physical vector before emitting any artifacts.
+                    result = evaluate_candidate(*this, this->Xopt);
+                    if (!result || !result->feasible || result->cost != *start)
+                        return false;
+                }
+                if (!result)
+                {
                     std::cout << "Could not evaluate NLP solution." << std::endl;
                     return false;
                 }
+                successfully_optimized = true;
+                this->best_cost = result->feasible ? result->cost : math::LARGE;
 
                 this->X = this->Xopt;
                 this->output_problem_bounds_and_descriptions(this->options.working_directory + "//" + this->options.mission_name + "_" + this->options.description + "XFfile.csv");
@@ -298,7 +417,6 @@ namespace EMTG
                         decision_variable_infeasibility);
 
                     std::cout << "J = " << this->F[0] << std::endl;
-					this->firstOptimizationCost = this->F[0] _GETVALUE; // first optimization is the only optimization
                     if (normalized_feasibility > options.NLP_feasibility_tolerance || decision_variable_infeasibility > options.NLP_feasibility_tolerance)
                     {
                         this->what_the_heck_am_I_called(SolutionOutputType::FAILURE);
@@ -308,17 +426,18 @@ namespace EMTG
                     {
                         this->what_the_heck_am_I_called(SolutionOutputType::SUCCESS);
                         std::cout << "Acquired feasible point ";
-						this->firstOptimizationFeasible = true; // the first optimization is the only optimization
-						this->indexOfBestSolutionAttempt = 1; // start at 0, change to 1 if feasible
-						clock_t now = clock();
-						this->timeToCompletionOfBestSolutionAttempt = double(now - startTime) / double(CLOCKS_PER_SEC);
+                        if (!this->retainedInitialGuess)
+                        {
+                            this->indexOfBestSolutionAttempt = 1;
+                            this->timeToCompletionOfBestSolutionAttempt = double(clock() - startTime) / double(CLOCKS_PER_SEC);
+                        }
                     }
 
                     std::cout << "with feasibility " << normalized_feasibility << std::endl;
                     std::cout << "Worst constraint is F[" << worst_constraint << "]: " << this->Fdescriptions[worst_constraint] << std::endl;
                     std::cout << "with violation " << feasibility << std::endl;
 
-                    if (decision_variable_infeasibility < options.NLP_feasibility_tolerance)
+                    if (decision_variable_infeasibility <= options.NLP_feasibility_tolerance)
                     {
                         std::cout << "Decision vector is feasible." << std::endl;
                     }

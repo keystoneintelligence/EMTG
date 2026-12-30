@@ -804,8 +804,7 @@ namespace EMTG
             //Step 3: construct the match point constraints for the probe from separation to AEI
             for (size_t constraintIndex = 0; constraintIndex < this->numMatchConstraints_probe; ++constraintIndex)
             {
-                this->Flowerbounds->push_back(-math::SMALL);
-                this->Fupperbounds->push_back(math::SMALL);
+                this->append_zero_equality_bounds(*this->myOptions);
                 this->Fdescriptions->push_back(prefix + "probe separation to AEI match point " + this->matchPointConstraintNames[constraintIndex]);
                 this->Findices_match_point_constraints_probe_separation_to_AEI.push_back(Fdescriptions->size() - 1);
 
@@ -1110,8 +1109,7 @@ namespace EMTG
             //Step 3: construct the match point constraints for the probe from AEI to probe mission end
             for (size_t constraintIndex = 0; constraintIndex < this->numMatchConstraints_probe; ++constraintIndex)
             {
-                this->Flowerbounds->push_back(-math::SMALL);
-                this->Fupperbounds->push_back(math::SMALL);
+                this->append_zero_equality_bounds(*this->myOptions);
                 this->Fdescriptions->push_back(prefix + "probe AEI to end match point " + this->matchPointConstraintNames[constraintIndex]);
                 this->Findices_match_point_constraints_probe_AEI_to_end.push_back(Fdescriptions->size() - 1);
 

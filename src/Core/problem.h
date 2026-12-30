@@ -141,6 +141,10 @@ namespace EMTG
 		// set to true if first NLP solve was feasible. set to false otherwise
 		bool firstOptimizationFeasible;
 
+        // The published result can be the feasible input even when the NLP
+        // converged at a different point. Solver statistics still describe the solve.
+        bool retainedInitialGuess = false;
+
 		// value of cost function achieved by first NLP solve (regardless of whether it was a feasible solution)
 		double firstOptimizationCost;
 
@@ -150,7 +154,7 @@ namespace EMTG
 		size_t numberOfSolutionAttempts;
 
 		// which solution attempt produced a feasible solution with the best value of the cost function?
-		// set to 0 if no feasible solutions were found
+		// set to 0 if no feasible solution was found or the input was retained
 		size_t indexOfBestSolutionAttempt;
 
 		// how long did it take from the start of the run to achieve the feasible solution

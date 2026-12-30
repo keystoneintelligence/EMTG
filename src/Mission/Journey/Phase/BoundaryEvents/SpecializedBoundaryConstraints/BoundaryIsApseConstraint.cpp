@@ -53,8 +53,7 @@ namespace EMTG
             void BoundaryIsApseConstraint::calcbounds()
             {
                 //Step 1: we don't have to parse the constraint because if we got here, it's all the same. So go straight to creating the constraint
-                this->Flowerbounds->push_back(-math::SMALL);
-                this->Fupperbounds->push_back(math::SMALL);
+                this->append_zero_equality_bounds(*this->myOptions);
                 this->Fdescriptions->push_back(prefix + "RdotV = 0");
 
                 //Step 2: sparsity pattern

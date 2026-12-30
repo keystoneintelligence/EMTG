@@ -30,6 +30,7 @@
 #include <set>
 #include <random>
 #include <algorithm>
+#include <cmath>
 
 #include "mission.h"
 #include "interpolator.h"
@@ -1028,9 +1029,14 @@ namespace EMTG
         for (int k = 0; k < 3; ++k)
             outputfile << std::endl;
 
+        if (this->retainedInitialGuess)
+            outputfile << "Mission result source: feasible initial guess (before solution attempts)" << std::endl;
+
 		// number of solutions attempted and which one was best and how long it took to get there
 		outputfile << "Number of solution attempts: " << this->numberOfSolutionAttempts << std::endl;
-		outputfile << "Solution attempt that produced a feasible solution with the best objective value (0 if no feasible solutions): " << this->indexOfBestSolutionAttempt << std::endl;
+        outputfile << "Solution attempt that produced a feasible solution with the best objective value "
+                   << (this->retainedInitialGuess ? "(0 for initial guess): " : "(0 if no feasible solutions): ")
+                   << this->indexOfBestSolutionAttempt << std::endl;
 		outputfile << "Time to completion of solution attempt that produced a feasible solution with the best objective value (seconds) (-1 if no feasible solutions): " << this->timeToCompletionOfBestSolutionAttempt << std::endl;
 
 		//skip 3 lines
@@ -1829,8 +1835,20 @@ namespace EMTG
                     size_t thisJourney = std::stoi(boost::replace_all_copy(DescriptionCell[0], "j", ""));
                     if (this->options.Journeys[thisJourney].freeze_decision_variables)
                     {
-                        this->Xlowerbounds[trialXindex2] = newX[Xindex2] - math::SMALL;
-                        this->Xupperbounds[trialXindex2] = newX[Xindex2] + math::SMALL;
+                        // Freezing can only narrow physical limits, including the launch
+                        // vehicle's DLA. Trial entries may be in a different order from X.
+                        const double lower = this->Xlowerbounds[Xindex2];
+                        const double upper = this->Xupperbounds[Xindex2];
+                        const double tolerance = this->X_scale_factors[Xindex2] * this->options.NLP_feasibility_tolerance;
+                        if (!std::isfinite(newX[Xindex2]) || lower > upper
+                            || newX[Xindex2] < lower - tolerance || newX[Xindex2] > upper + tolerance)
+                            throw std::invalid_argument("Cannot freeze " + this->Xdescriptions[Xindex2]
+                                + " at " + std::to_string(newX[Xindex2]) + " outside ["
+                                + std::to_string(lower) + ", " + std::to_string(upper) + "].");
+
+                        newX[Xindex2] = std::clamp(newX[Xindex2], lower, upper);
+                        this->Xlowerbounds[Xindex2] = std::max(lower, newX[Xindex2] - math::SMALL);
+                        this->Xupperbounds[Xindex2] = std::min(upper, newX[Xindex2] + math::SMALL);
                     }
                 }
                 else if (this->Xdescriptions[Xindex2].find("virtual waypoint error") < 1024)

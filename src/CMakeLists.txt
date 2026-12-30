@@ -179,12 +179,32 @@ if(BUILD_TESTING)
                 COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/scripts/check_spice_derivatives.py"
                     $<TARGET_FILE:EMTGv9>)
             set_tests_properties(EMTG.cli.spice_epoch_derivatives PROPERTIES LABELS "cli;ipopt;spice;regression")
+            add_test(NAME EMTG.cli.low_thrust_benchmark
+                COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/scripts/benchmark_low_thrust.py"
+                    $<TARGET_FILE:EMTGv9> --check)
+            set_tests_properties(EMTG.cli.low_thrust_benchmark PROPERTIES LABELS "cli;ipopt;spice;regression" TIMEOUT 240)
+            add_test(NAME EMTG.cli.asteroid_refinement
+                COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/scripts/check_asteroid_refinement.py"
+                    $<TARGET_FILE:EMTGv9>)
+            set_tests_properties(EMTG.cli.asteroid_refinement PROPERTIES LABELS "cli;ipopt;spice;regression")
+            add_test(NAME EMTG.cli.launch_vehicle_declination
+                COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/scripts/check_launch_declination.py"
+                    $<TARGET_FILE:EMTGv9>)
+            set_tests_properties(EMTG.cli.launch_vehicle_declination PROPERTIES LABELS "cli;ipopt;spice;regression")
             foreach(case IN ITEMS coast earth_mars)
                 add_test(NAME EMTG.cli.filament_${case}
                     COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/scripts/check_filament_finder.py"
                         $<TARGET_FILE:EMTGv9> "${case}")
                 set_tests_properties(EMTG.cli.filament_${case} PROPERTIES LABELS "cli;ipopt;filament;regression")
             endforeach()
+            add_test(NAME EMTG.cli.minimum_time_multistart
+                COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/scripts/check_minimum_time_multistart.py"
+                    $<TARGET_FILE:EMTGv9>)
+            set_tests_properties(EMTG.cli.minimum_time_multistart PROPERTIES LABELS "cli;ipopt;spice;regression")
+            add_test(NAME EMTG.cli.cartesian_launch
+                COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/scripts/check_cartesian_launch.py"
+                    $<TARGET_FILE:EMTGv9>)
+            set_tests_properties(EMTG.cli.cartesian_launch PROPERTIES LABELS "cli;ipopt;spice;regression")
         else()
             message(STATUS "Python 3 unavailable, skipping SPICE and FilamentFinder trajectory tests")
         endif()

@@ -214,8 +214,7 @@ namespace EMTG
                     {
                         //u_i - u_0 = 0.0
                         //implement as nonlinear constraint so that SNOPT can temporarily violate it during the solve
-                        this->Flowerbounds->push_back(-math::SMALL);
-                        this->Fupperbounds->push_back(math::SMALL);
+                        this->append_zero_equality_bounds(*this->myOptions);
                         this->Fdescriptions->push_back(this->prefix + "Step " + std::to_string(step) + " u_" + controlNames[controlIndex] + " must match step 0");
                         this->create_sparsity_entry(this->Fdescriptions->size() - 1, this->Xindex_control[step][controlIndex], step_Gindices_fixed_inertial_control_wrt_this_step_control);
                         this->create_sparsity_entry(this->Fdescriptions->size() - 1, this->Xindex_control[0][controlIndex], step_Gindices_fixed_inertial_control_wrt_first_step_control);
@@ -534,9 +533,11 @@ namespace EMTG
             {
                 for (size_t step = 0; step < this->num_timesteps; ++step)
                 {
-                    for (size_t controlIndex = 0; controlIndex < this->num_controls; ++controlIndex)
+                    // The optional engine command is independent of the three thrust components.
+                    const auto& magnitudeIndices = this->G_indices_control_magnitude_constraints_wrt_Control[step];
+                    for (size_t controlIndex = 0; controlIndex < magnitudeIndices.size(); ++controlIndex)
                     {
-                        size_t Gindex = this->G_indices_control_magnitude_constraints_wrt_Control[step][controlIndex];
+                        const size_t Gindex = magnitudeIndices.at(controlIndex);
                         size_t Xindex = this->jGvar->operator[](Gindex);
 
                         G[Gindex] = this->X_scale_factors->operator[](Xindex)

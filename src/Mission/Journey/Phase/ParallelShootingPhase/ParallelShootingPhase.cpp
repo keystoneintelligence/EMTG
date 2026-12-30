@@ -634,8 +634,7 @@ namespace EMTG
                 {
                     //u_i - u_0 = 0.0
                     //implement as nonlinear constraint so that SNOPT can temporarily violate it during the solve
-                    this->Flowerbounds->push_back(-math::SMALL);
-                    this->Fupperbounds->push_back(math::SMALL);
+                    this->append_zero_equality_bounds(*this->myOptions);
                     this->Fdescriptions->push_back(this->prefix + "Step " + std::to_string(stepIndex) + " u_" + controlNames[controlIndex] + " must match step 0");
                     this->create_sparsity_entry(this->Fdescriptions->size() - 1, Xindex_control_this_step[controlIndex], step_Gindices_fixed_inertial_control_wrt_this_step_control);
                     this->create_sparsity_entry(this->Fdescriptions->size() - 1, Xindex_control_first_step[controlIndex], step_Gindices_fixed_inertial_control_wrt_first_step_control);

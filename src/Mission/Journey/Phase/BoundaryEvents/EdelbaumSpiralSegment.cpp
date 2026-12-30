@@ -164,8 +164,7 @@ namespace EMTG
 
             //Step 7: continuity constraints
             //Step 7.1: time
-            this->Flowerbounds->push_back(-math::SMALL);
-            this->Fupperbounds->push_back(math::SMALL);
+            this->append_zero_equality_bounds(*this->myOptions);
             this->Fdescriptions->push_back(this->prefix + "time continuity");
             this->Findex_SpiralSegmentTime = this->Fdescriptions->size() - 1;
 
@@ -195,8 +194,7 @@ namespace EMTG
                 this->Gindex_SpiralSegmentTime_wrt_SpiralSegmentTime);
 
             //Step 7.2: mass
-            this->Flowerbounds->push_back(-math::SMALL);
-            this->Fupperbounds->push_back(math::SMALL);
+            this->append_zero_equality_bounds(*this->myOptions);
             this->Fdescriptions->push_back(this->prefix + "mass continuity");
             this->Findex_mass_after_segment = this->Fdescriptions->size() - 1;
 
@@ -222,8 +220,7 @@ namespace EMTG
             }
 
             //Step 7.3: electric propellant
-            this->Flowerbounds->push_back(-math::SMALL);
-            this->Fupperbounds->push_back(math::SMALL);
+            this->append_zero_equality_bounds(*this->myOptions);
             this->Fdescriptions->push_back(this->prefix + "virtual electric propellant");
             this->Findex_virtual_electric_propellant = this->Fdescriptions->size() - 1;
             
@@ -242,8 +239,7 @@ namespace EMTG
                 this->Gindex_virtual_electric_propellant_wrt_virtual_electric_propellant);
 
             //Step 7.4: chemical fuel
-            this->Flowerbounds->push_back(-math::SMALL);
-            this->Fupperbounds->push_back(math::SMALL);
+            this->append_zero_equality_bounds(*this->myOptions);
             this->Fdescriptions->push_back(this->prefix + "virtual chemical fuel");
             this->Findex_virtual_chemical_fuel = this->Fdescriptions->size() - 1;
 
