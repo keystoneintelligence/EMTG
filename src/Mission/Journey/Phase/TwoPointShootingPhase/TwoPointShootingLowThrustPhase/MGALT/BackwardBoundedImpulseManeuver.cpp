@@ -76,7 +76,9 @@ namespace EMTG
 
             //Step 4: compute the effective mass, which is the mass BEFORE the maneuver
             spacecraft_state_minus(6) = spacecraft_state_plus(6) + this->electric_propellant_used + this->ACS_fuel_used;
-            spacecraft_state_minus(6) = spacecraft_state_minus(6) > 1.0e-3 ? spacecraft_state_minus(6) : 1.0e-3;
+            const bool aboveMassFloor = spacecraft_state_minus(6) > minimumMass;
+            if (!aboveMassFloor)
+                spacecraft_state_minus(6) = minimumMass;
 
             //Step 5: compute the maximum delta-v for this maneuver
             this->dvmax = max_thrust / spacecraft_state_minus(6) * ThrustStepLength;
@@ -114,6 +116,9 @@ namespace EMTG
                 double dmdP0 = (Throttle * ThrustStepLength * dmdotdP * dPdP0)_GETVALUE;
                 double ddeltamACS_dTOF = (this->myOptions->trackACS ? this->myOptions->ACS_kg_per_day / 86400.0 : 0.0) * dThrustStepLength_dPropagationVariable;
 
+                // The backward impulse uses the reconstructed pre-burn mass
+                // in its denominator. Its sensitivity vanishes at the floor.
+                const double massSlope = aboveMassFloor ? 1.0 : 0.0;
                 //Step 9.1 derivatives of delta-V
                 for (size_t controlIndex = 0; controlIndex < 3; ++controlIndex)
                 {
@@ -122,21 +127,21 @@ namespace EMTG
                     for (size_t Xidx = 0; Xidx < 3; ++Xidx)
                     {
                         MTM(3 + controlIndex, Xidx) = (-c / m * ThrustStepLength * this->dPdr_sun / this->myOptions->AU * this->R_sc_Sun(Xidx) / r
-                            * (dTdP - Throttle * max_thrust * ThrustStepLength / m * dmdotdP)) _GETVALUE
+                            * (dTdP - massSlope * Throttle * max_thrust * ThrustStepLength / m * dmdotdP)) _GETVALUE
                             - this->dNaturalDeltaV_dState(controlIndex, Xidx)_GETVALUE;
                     }
 
                     //now get derivative with respect to mass
-                    MTM(3 + controlIndex, 6) = c * (this->dvmax / m) _GETVALUE
+                    MTM(3 + controlIndex, 6) = massSlope * c * (this->dvmax / m) _GETVALUE
                         - this->dNaturalDeltaV_dState(controlIndex, 6)_GETVALUE;
 
                     //derivative with respect to previous times
-                    MTM(3 + controlIndex, 7) = (-c / (m * m) * ThrustStepLength * (m * dTdt_previous - max_thrust * dmdt_previous) )_GETVALUE
+                    MTM(3 + controlIndex, 7) = (-c / (m * m) * ThrustStepLength * (m * dTdt_previous - massSlope * max_thrust * dmdt_previous) )_GETVALUE
                         - this->dNaturalDeltaV_dPreviousTime(controlIndex)_GETVALUE;
 
                     //derivative with respect to phase flight time
                     MTM(3 + controlIndex, 10) = (-c * max_thrust / m * dThrustStepLength_dPropagationVariable
-                        - c * ThrustStepLength * (1 / (m*m) * (m * dT_dTOF - max_thrust * (dm_dTOF + ddeltamACS_dTOF))))_GETVALUE
+                        - c * ThrustStepLength * (1 / (m*m) * (m * dT_dTOF - massSlope * max_thrust * (dm_dTOF + ddeltamACS_dTOF))))_GETVALUE
                         - this->dNaturalDeltaV_dPropagationTime(controlIndex)_GETVALUE;
 
                     //with respect to chosen P0
@@ -197,6 +202,8 @@ namespace EMTG
 
                     this->dElectricPropellant_dThrottleComponents(controlIndex) = -this->dMassBeforeManeuver_dThrottleComponents(controlIndex);
                 }
+
+                apply_mass_floor_derivatives(aboveMassFloor, MTM, this->dMassBeforeManeuver_dThrottleComponents);
             }//end derivatives
                 
         }//end process_maneuver()

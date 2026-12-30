@@ -82,8 +82,25 @@ namespace EMTG
 
             //fields
 
-            //pointers to things in the phase
         protected:
+            static constexpr double minimumMass = 1.0e-3; // kg
+
+            // Both propagation directions select the constant branch at equality.
+            // Tank derivatives still track the requested propellant. The transition
+            // matrix is reused, so restore the mass diagonal off the floor.
+            static void apply_mass_floor_derivatives(bool aboveMassFloor, math::Matrix<double>& MTM,
+                                                     math::Matrix<double>& massWrtControl)
+            {
+                if (aboveMassFloor)
+                    MTM(6, 6) = 1.0;
+                else
+                {
+                    for (size_t column = 0; column < MTM.get_m(); ++column)
+                        MTM(6, column) = 0.0;
+                    massWrtControl.assign_zeros();
+                }
+            }
+
             size_t journeyIndex;
             size_t phaseIndex;
             size_t stageIndex;
