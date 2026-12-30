@@ -113,11 +113,11 @@ namespace EMTG
         }
 
         // The input is a candidate once per mission, never an arbitrary earlier
-        // iterate or a random MBH hop. FeasiblePoint and FilamentFinder optimize
-        // different criteria, so their outputs must not be ranked by mission F[0].
+        // iterate or a random MBH hop. FilamentFinder has its own selection criteria.
         std::optional<double> feasible_start_cost(problem& mission)
         {
-            if (mission.options.NLP_solver_mode == NLPMode::Optimize)
+            const auto mode = mission.options.NLP_solver_mode;
+            if (mode == NLPMode::Optimize || mode == NLPMode::FeasiblePoint)
             {
                 const auto start = evaluate_candidate(mission, mission.options.current_trialX);
                 if (start && start->feasible)
@@ -126,11 +126,16 @@ namespace EMTG
             return std::nullopt;
         }
 
-        bool prefer_start(const std::optional<double>& start, const std::optional<Candidate>& result)
+        bool prefer_start(NLPMode mode, const std::optional<double>& start, const std::optional<Candidate>& result)
         {
-            // Maximization objectives already include their sign in F[0].
-            // Keep the solver point on ties, even at the feasibility tolerance.
-            return start && (!result || !result->feasible || *start < result->cost);
+            if (!start)
+                return false;
+            if (!result || !result->feasible)
+                return true;
+
+            // Any feasible endpoint satisfies FeasiblePoint. Only Optimize
+            // ranks feasible trajectories by signed cost, keeping ties.
+            return mode == NLPMode::Optimize && *start < result->cost;
         }
 
         void retain_start(problem& mission, double cost)
@@ -276,7 +281,7 @@ namespace EMTG
                     // feasible solver result to compare with the input.
                     const auto best = this->number_of_solutions
                         ? evaluate_candidate(*this, this->Xopt) : std::nullopt;
-                    if (prefer_start(start, best))
+                    if (prefer_start(options.NLP_solver_mode, start, best))
                     {
                         retain_start(*this, *start);
                         ++this->number_of_solutions;
@@ -403,7 +408,7 @@ namespace EMTG
                     this->firstOptimizationCost = result->cost;
                     this->firstOptimizationFeasible = result->feasible;
                 }
-                if (prefer_start(start, result))
+                if (prefer_start(options.NLP_solver_mode, start, result))
                 {
                     std::cout << myNLP->getSolverName() << " returned code " << myNLP->getLastSolveReturnCode();
                     if (result)

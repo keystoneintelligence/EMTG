@@ -1,13 +1,11 @@
-"""Check retained feasible starts on a SPICE Earth-Mars mass optimization."""
+"""Check retained feasible starts in Optimize and FeasiblePoint on a SPICE Earth-Mars transfer."""
 import argparse
 import math
 from pathlib import Path
-import subprocess
 import tempfile
 
+from check_ipopt_feasible_start import ROOT, run as run_case
 from prepare_test_ephemeris import prepare
-
-ROOT = Path(__file__).resolve().parents[1]
 
 
 def check(condition, message):
@@ -17,17 +15,10 @@ def check(condition, message):
 
 def run(executable, root, name, options):
     work = root / name
-    work.mkdir()
-    (work / 'case.emtgopt').write_text(options, encoding='utf8')
-    # Force a nontrivial push even when the backend defaults are tuned to
-    # limit it. The result-selection policy must be independent of IPOPT.
-    (work / 'ipopt.opt').write_text('bound_push 0.01\nbound_frac 0.01\n', encoding='ascii')
-    result = subprocess.run([executable, '--output-dir', work, 'case.emtgopt'], cwd=work,
-                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                            errors='replace', timeout=90)
-    log = result.stdout
+    # Force the same nontrivial bound adjustment across solver modes.
+    log = run_case(executable, work, options, 'bound_push 0.01\nbound_frac 0.01\n')
     report = work / 'FeasibleMars.emtg'
-    check(result.returncode == 0 and report.is_file(), log)
+    check(report.is_file(), log)
     lines = report.read_text(encoding='utf8').splitlines()
     data = {key: next(line[len(key):] for line in lines if line.startswith(key)) for key in (
         'Decision Vector:,', 'Constraint_Vector,',
@@ -67,12 +58,32 @@ def main(executable, root, full_solve):
                     'MBH_hop_distribution 0\nMBH_max_step_size 1e-10\n'
                     f'skip_first_nlp_run {skip}\n')
         case = options.replace('run_inner_loop 3', f'run_inner_loop {mode}')
-        report, log = run(executable, root, name, settings + case.replace(
-            'NLP_iteration_limit 2000', 'NLP_iteration_limit 0'))
-        check('Maximum Number of Iterations Exceeded' in log, log)
-        check(report['retained'] and report['Was first NLP solve feasible: '] == '0', log)
-        for key in ('Decision Vector:,', 'Constraint_Vector,', 'mass', 'xf'):
-            check(report[key] == seed[key], f'{name} did not restore {key}')
+        case = settings + case.replace('NLP_iteration_limit 2000', 'NLP_iteration_limit 0')
+        for solver_mode in (1, 0):
+            label = f'{name}-mode-{solver_mode}'
+            report, log = run(executable, root, label, case.replace(
+                'NLP_solver_mode 1', f'NLP_solver_mode {solver_mode}'))
+            check('Maximum Number of Iterations Exceeded' in log, log)
+            check(report['retained'] and report['Was first NLP solve feasible: '] == '0', log)
+            for key in ('Decision Vector:,', 'Constraint_Vector,', 'mass', 'xf'):
+                check(report[key] == seed[key], f'{label} did not restore {key}')
+
+    # FeasiblePoint may return a different feasible trajectory even if it
+    # carries less mass. Comparing mission costs here would hide the solve.
+    feasible = options.replace('NLP_solver_mode 1', 'NLP_solver_mode 0')
+    report, log = run(executable, root, 'feasible-endpoint', feasible)
+    check(report['Was first NLP solve feasible: '] == '1' and not report['retained'], log)
+    check(report['Decision Vector:,'] != seed['Decision Vector:,'], log)
+
+    # A one-kilogram tank mismatch disqualifies the seed. With no recovery
+    # iterations available, the only output should be a failure report.
+    invalid = feasible.replace('321.6036261713054', '322.6036261713054')
+    check(invalid != feasible, 'missing virtual chemical fuel seed')
+    work = root / 'infeasible-start'
+    log = run_case(executable, work, invalid, 'max_iter 0\n')
+    check('Maximum Number of Iterations Exceeded' in log, log)
+    check((work / 'FAILURE_FeasibleMars.emtg').is_file() and not (work / 'FeasibleMars.emtg').exists(), log)
+
     if full_solve:
         report, log = run(executable, root, 'full', options)
         check(report['mass'] >= seed['mass'], log)
