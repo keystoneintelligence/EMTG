@@ -240,7 +240,7 @@ namespace EMTG
             }//end derivatives with respect to previous step right boundary
 
             //Step 6: derivatives with respect to control
-            this->Gindices_StepRightMatchPoint_wrt_CurrentStepControlVariables.resize(this->num_interior_control_points, std::vector< std::vector<size_t> >(3));
+            this->Gindices_StepRightMatchPoint_wrt_CurrentStepControlVariables.resize(this->num_interior_control_points, std::vector< std::vector<size_t> >(this->num_controls));
             for (size_t subStepIndex = 0; subStepIndex < this->num_interior_control_points; ++subStepIndex)
             {
                 for (size_t stateIndex : {0, 1, 2, 3, 4, 5, 6, 9})//no affect on epoch or chemical fuel

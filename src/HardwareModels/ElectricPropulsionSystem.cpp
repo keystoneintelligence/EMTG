@@ -404,13 +404,13 @@ namespace EMTG
                     //compute thrust
                     doubleType temp_dTdP = (2000.0 * (this->myPropulsionSystemOptions.getFixedEfficiency() / (this->Isp * this->g0)));
 
-                    this->dTdP = temp_dTdP _GETVALUE;
-                    this->Thrust = dTdP * this->PowerPerThruster;
+                    this->dTdP = (temp_dTdP _GETVALUE) * this->dPowerPerThruster_dP;
+                    this->Thrust = temp_dTdP * this->PowerPerThruster;
                     this->ActivePower = this->PowerPerThruster;
 
                     //compute mass flow rate
                     doubleType temp_dmdotdP = temp_dTdP / this->Isp / this->g0;
-                    this->dMassFlowRatedP = temp_dmdotdP _GETVALUE;
+                    this->dMassFlowRatedP = (temp_dmdotdP _GETVALUE) * this->dPowerPerThruster_dP;
                     this->MassFlowRate = temp_dmdotdP * this->PowerPerThruster;
 
                     //derivative with respect to u_command
@@ -424,7 +424,7 @@ namespace EMTG
                     this->dMassFlowRatedP *= DutyCycle;
                     this->dMassFlowRatedu_command *= DutyCycle;
                     this->dIspdP = 0.0;
-                    this->dIspdu_command = (this->myPropulsionSystemOptions.getConstantIsp() - this->myPropulsionSystemOptions.getMinimumOrMonopropIsp()) + this->myPropulsionSystemOptions.getMinimumOrMonopropIsp();
+                    this->dIspdu_command = this->myPropulsionSystemOptions.getConstantIsp() - this->myPropulsionSystemOptions.getMinimumOrMonopropIsp();
 
                     break;
                 }
@@ -440,7 +440,7 @@ namespace EMTG
                     this->Isp = myThrottleTable.getHeavisideIsp();
                     this->dTdP = 1e-3 * (myThrottleTable.getHeavisideThrustDerivative() * this->smoothed_number_of_active_thrusters * this->dPowerPerThruster_dP + myThrottleTable.getHeavisideThrust() * this->dNdP) _GETVALUE;
                     this->dMassFlowRatedP = 1e-6 * (myThrottleTable.getHeavisideMdotDerivative() * this->smoothed_number_of_active_thrusters * this->dPowerPerThruster_dP + myThrottleTable.getHeavisideMdot() * this->dNdP) _GETVALUE;
-                    this->dTdu_command = 1e-6 * (myThrottleTable.getdHthrust_dcommand() * this->smoothed_number_of_active_thrusters) _GETVALUE;
+                    this->dTdu_command = 1e-3 * (myThrottleTable.getdHthrust_dcommand() * this->smoothed_number_of_active_thrusters) _GETVALUE;
                     this->dMassFlowRatedu_command = 1e-6 * (myThrottleTable.getdHmdot_dcommand() * this->smoothed_number_of_active_thrusters) _GETVALUE;
 
                     this->Thrust *= this->myPropulsionSystemOptions.getThrustScaleFactor() * DutyCycle;

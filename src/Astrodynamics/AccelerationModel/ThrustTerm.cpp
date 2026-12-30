@@ -222,6 +222,18 @@ namespace EMTG
 
             if (this->control_law == ThrustControlLaw::CartesianUnit)
             {
+                // A parallel shooting step with an engine command reserves
+                // column 13 for it and the last column for propagation time.
+                if (this->acceleration_model->control.get_n() == 4 && this->acceleration_model->fx.get_m() == 15)
+                {
+                    const double dAcceleration = this->dTdu_command / (this->acceleration_model->spacecraft_mass _GETVALUE);
+                    for (size_t axis = 0; axis < 3; ++axis)
+                        this->acceleration_model->fx(3 + axis, 13) += this->acceleration_model->control(axis) _GETVALUE * dAcceleration;
+                    const double dFlow = this->acceleration_model->control_norm _GETVALUE * this->dmdotdu_command;
+                    this->acceleration_model->fx(6, 13) -= dFlow;
+                    this->acceleration_model->fx(9, 13) += dFlow;
+                }
+
                 // A24 dadu
                 doubleType D_thrust_over_msc = max_thrust / this->acceleration_model->spacecraft_mass;
                 this->acceleration_model->fx(3, 10) += (D_thrust_over_msc)_GETVALUE;

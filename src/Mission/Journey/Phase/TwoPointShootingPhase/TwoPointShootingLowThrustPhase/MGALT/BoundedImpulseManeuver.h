@@ -71,6 +71,8 @@ namespace EMTG
             inline void set_MTM(math::Matrix<double>& MTM) { this->MTM_pointer = &MTM; }
             inline void set_AccelerationModel(Astrodynamics::SpacecraftAccelerationModel* phaseSpacecraftAccelerationModel) { this->mySpacecraftAccelerationModel = phaseSpacecraftAccelerationModel; }
 
+            double get_dT_du_command() const { return this->dT_du_command; }
+            double get_dmdot_du_command() const { return this->dmdot_du_command; }
             inline doubleType get_dvmax() const { return this->dvmax; }
             inline math::Matrix<double> get_dChemicalFuel_dThrottleComponents() const { return this->dChemicalFuel_dThrottleComponents; }
             inline math::Matrix<double> get_dElectricPropellant_dThrottleComponents() const { return this->dElectricPropellant_dThrottleComponents; }
