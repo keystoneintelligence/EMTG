@@ -51,6 +51,11 @@ namespace EMTG
         //return 0 for success, 1 for failure
         bool optimize();
 
+        // Run-scoped policy. A second solve requires an explicit alternate method.
+        enum class ScalingPolicy { Single, Retry, Compare };
+        ScalingPolicy scalingPolicy = ScalingPolicy::Single;
+        int alternateScaling = -1;
+
         //bounds calculation function
         virtual void calcbounds() = 0;
 

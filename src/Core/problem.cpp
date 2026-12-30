@@ -104,6 +104,27 @@ namespace EMTG
             return Candidate{f.front(), constraints <= tolerance && bounds <= tolerance};
         }
 
+        struct DirectAttempt
+        {
+            std::vector<double> x;
+            std::optional<Candidate> result;
+            std::string solver;
+            int code = 0;
+            bool accepted = false;
+            bool reachedGoal = false;
+
+            bool beats(const DirectAttempt& previous, NLPMode mode) const
+            {
+                if (accepted != previous.accepted)
+                    return accepted;
+                if (!result || !previous.result)
+                    return result.has_value();
+                if (result->feasible != previous.result->feasible)
+                    return result->feasible;
+                return result->feasible && mode == NLPMode::Optimize && result->cost < previous.result->cost;
+            }
+        };
+
         // The input is a candidate once per mission, never an arbitrary earlier
         // iterate or a random MBH hop. FilamentFinder has its own selection criteria.
         std::optional<double> feasible_start_cost(problem& mission)
@@ -116,6 +137,60 @@ namespace EMTG
                     return start->cost;
             }
             return std::nullopt;
+        }
+
+        // Each attempt owns its scaling, multipliers and chaperone. Reuse only
+        // the physical input. Never seed a retry with a failed endpoint.
+        DirectAttempt solve_direct(problem& mission, int method, std::optional<double>* inputCost)
+        {
+            Solvers::NLPoptions settings(mission.options);
+            settings.set_IPOPT_scaling_method(method);
+            auto solver = Solvers::CreateNLPInterface(&mission, settings);
+            solver->setX0_unscaled(mission.options.current_trialX);
+            solver->setJGlobalIncumbent(EMTG::math::LARGE);
+            const bool multiple = mission.scalingPolicy != problem::ScalingPolicy::Single;
+            DirectAttempt attempt;
+            try
+            {
+                solver->run_NLP(false);
+                mission.Xopt = solver->getX_unscaled();
+            }
+            catch (const Solvers::FatalNLPError&)
+            {
+                throw;
+            }
+            catch (const std::runtime_error& error)
+            {
+                if (!multiple)
+                    throw;
+                mission.Xopt.clear();
+                std::cout << "IPOPT scaling attempt " << mission.numberOfSolutionAttempts
+                          << " method=" << method << " failed: " << error.what() << std::endl;
+            }
+
+            if (inputCost)
+                *inputCost = feasible_start_cost(mission);
+            attempt.solver = solver->getSolverName();
+            attempt.code = solver->getLastSolveReturnCode();
+            if (mission.Xopt.empty())
+                return attempt;
+            attempt.result = evaluate_candidate(mission, mission.Xopt);
+            attempt.x = std::move(mission.Xopt);
+            const auto status = solver->getLastSolveStatus();
+            const bool feasible = attempt.result && attempt.result->feasible;
+            attempt.accepted = feasible && solver->getLastSolveWasAcceptable()
+                && (mission.options.NLP_solver_mode == NLPMode::FeasiblePoint
+                    || status != Solvers::NLPSolveStatus::FeasiblePoint);
+            attempt.reachedGoal = attempt.accepted && status == Solvers::NLPSolveStatus::UserStopped;
+            if (multiple)
+            {
+                std::cout << "IPOPT scaling attempt " << mission.numberOfSolutionAttempts
+                          << " method=" << method << " code=" << attempt.code
+                          << " feasible=" << feasible << " accepted=" << attempt.accepted;
+                if (attempt.result) std::cout << " J=" << attempt.result->cost;
+                std::cout << std::endl;
+            }
+            return attempt;
         }
 
         bool prefer_start(NLPMode mode, const std::optional<double>& start, const std::optional<Candidate>& result)
@@ -147,6 +222,15 @@ namespace EMTG
     {
         bool successfully_optimized = false;
         this->retainedInitialGuess = false;
+
+        if (scalingPolicy != ScalingPolicy::Single)
+        {
+            if (options.run_inner_loop != InnerLoopSolverType::NLP || options.NLP_solver_type != 2
+                || (options.NLP_solver_mode != NLPMode::Optimize && options.NLP_solver_mode != NLPMode::FeasiblePoint))
+                throw std::invalid_argument("Alternate scaling requires direct IPOPT Optimize or FeasiblePoint");
+            if (alternateScaling < 0 || alternateScaling > 2 || alternateScaling == options.IPOPT_scaling_method)
+                throw std::invalid_argument("Choose an alternate scaling method different from the primary");
+        }
 
         switch (options.run_inner_loop)
         {
@@ -354,30 +438,43 @@ namespace EMTG
                 }
 				clock_t startTime = clock(); // start a timer
 				this->timeToCompletionOfBestSolutionAttempt = -1.0; // start at -1; gets updated if we find a solution
-				this->numberOfSolutionAttempts = 1; // always the case
-				this->indexOfBestSolutionAttempt = 0; // start at 0, change to 1 if feasible
+				this->numberOfSolutionAttempts = 1;
+				this->indexOfBestSolutionAttempt = 0;
 				this->firstOptimizationFeasible = false; // assume false, correct ourselves later if necessary
 				this->firstOptimizationCost = EMTG::math::LARGE; // default value, overwritten later
 
-                Solvers::NLPoptions myNLPoptions(this->options);
+                const bool multiple = scalingPolicy != ScalingPolicy::Single;
+                if (multiple)
+                    std::cout << "IPOPT scaling budget: at most 2 solves, each configured for "
+                              << options.NLP_iteration_limit << " iterations and "
+                              << options.NLP_max_run_time << " seconds." << std::endl;
 
-                std::unique_ptr<Solvers::NLP_interface> myNLP = Solvers::CreateNLPInterface(this, myNLPoptions);
-
-                myNLP->setX0_unscaled(this->options.current_trialX);
-                myNLP->setJGlobalIncumbent(EMTG::math::LARGE);
-                myNLP->run_NLP(false);
-
-                const auto start = feasible_start_cost(*this);
-                this->Xopt = myNLP->getX_unscaled();
-                auto result = evaluate_candidate(*this, this->Xopt);
-                if (result)
+                std::optional<double> start;
+                auto winner = solve_direct(*this, options.IPOPT_scaling_method, &start);
+                if (winner.result)
                 {
-                    this->firstOptimizationCost = result->cost;
-                    this->firstOptimizationFeasible = result->feasible;
+                    this->firstOptimizationCost = winner.result->cost;
+                    this->firstOptimizationFeasible = winner.result->feasible;
                 }
+                size_t selected = 1;
+                double completed = double(clock() - startTime) / CLOCKS_PER_SEC;
+                if (multiple && !winner.reachedGoal
+                    && (!winner.accepted || scalingPolicy == ScalingPolicy::Compare))
+                {
+                    ++numberOfSolutionAttempts;
+                    auto second = solve_direct(*this, alternateScaling, nullptr);
+                    if (second.beats(winner, options.NLP_solver_mode))
+                    {
+                        selected = 2;
+                        winner = std::move(second);
+                        completed = double(clock() - startTime) / CLOCKS_PER_SEC;
+                    }
+                }
+                this->Xopt = std::move(winner.x);
+                auto result = winner.result;
                 if (prefer_start(options.NLP_solver_mode, start, result))
                 {
-                    std::cout << myNLP->getSolverName() << " returned code " << myNLP->getLastSolveReturnCode();
+                    std::cout << winner.solver << " returned code " << winner.code;
                     if (result)
                         std::cout << " with " << (result->feasible ? "feasible" : "infeasible")
                                   << " J = " << result->cost;
@@ -389,11 +486,23 @@ namespace EMTG
                     if (!result || !result->feasible || result->cost != *start)
                         return false;
                 }
+                else if (result && selected != numberOfSolutionAttempts)
+                {
+                    // The second solve overwrote mission state. Restore the
+                    // first trajectory and verify it before publishing it.
+                    const auto restored = evaluate_candidate(*this, this->Xopt);
+                    if (!restored || restored->feasible != result->feasible || restored->cost != result->cost)
+                        return false;
+                }
                 if (!result)
                 {
                     std::cout << "Could not evaluate NLP solution." << std::endl;
                     return false;
                 }
+                if (multiple)
+                    std::cout << "IPOPT scaling selection: " << (retainedInitialGuess ? 0 : selected)
+                              << " feasible=" << result->feasible
+                              << " accepted=" << (!retainedInitialGuess && winner.accepted) << std::endl;
                 successfully_optimized = true;
                 this->best_cost = result->feasible ? result->cost : math::LARGE;
 
@@ -428,8 +537,8 @@ namespace EMTG
                         std::cout << "Acquired feasible point ";
                         if (!this->retainedInitialGuess)
                         {
-                            this->indexOfBestSolutionAttempt = 1;
-                            this->timeToCompletionOfBestSolutionAttempt = double(clock() - startTime) / double(CLOCKS_PER_SEC);
+                            this->indexOfBestSolutionAttempt = selected;
+                            this->timeToCompletionOfBestSolutionAttempt = completed;
                         }
                     }
 
