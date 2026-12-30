@@ -177,18 +177,21 @@ sequence, time of flight, propellant/final mass, and other physical outputs.
 
 ## Selecting the mission result
 
-For Optimize mode, direct NLP and seeded MBH compare the returned trajectory
-against the original physical input. An input qualifies only when a fresh
-evaluation supplies every objective and constraint value, all entries are finite,
-and both the constraint and scaled decision-bound violations are within
-`NLP_feasibility_tolerance`. This check includes a seed whose first MBH slide
-was skipped. It adds a value-only input evaluation once per mission.
+For Optimize and FeasiblePoint, direct NLP and seeded MBH consider the
+original physical input alongside the returned trajectory. An input qualifies
+only when a fresh evaluation supplies every objective and constraint value,
+all entries are finite, and both the constraint and scaled decision-bound
+violations are within `NLP_feasibility_tolerance`. This check includes a seed
+whose first MBH slide was skipped. It adds a value-only input evaluation
+once per mission.
 
-EMTG publishes the input if the solver produced no usable feasible candidate
-or the input has a strictly smaller signed `F[0]`. Maximization objectives
-already include the negative sign. A tie keeps the solver's candidate. The
-comparison excludes random hops, arbitrary intermediate iterates, FeasiblePoint
-and FilamentFinder. Solver initialization errors still stop the run.
+Both modes publish the qualifying input if the solver produced no usable
+feasible candidate. FeasiblePoint keeps any feasible solver result, regardless
+of the mission objective. In Optimize mode the input also wins if it has a
+strictly smaller signed `F[0]`. Maximization objectives already include the
+negative sign. A tie keeps the solver's candidate. The comparison excludes
+random hops, arbitrary intermediate iterates and FilamentFinder. Solver
+initialization errors still stop the run.
 
 When the input wins, the console and the `.emtg` report identify the feasible
 initial guess. Attempt zero at time zero means that this point predates the
