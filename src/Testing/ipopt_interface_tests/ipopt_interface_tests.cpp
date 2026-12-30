@@ -987,6 +987,7 @@ namespace
 }
 
 void test_mbh_evaluation_failures();
+void test_hyperbolic_kepler();
 
 int main(int argc, char* argv[])
 {
@@ -997,6 +998,11 @@ int main(int argc, char* argv[])
             test_filament_derivatives();
             test_filament_validation();
             test_filament_solves();
+            return 0;
+        }
+        if (argc == 2 && std::string(argv[1]) == "--hyperbolic-kepler")
+        {
+            test_hyperbolic_kepler();
             return 0;
         }
         if (argc == 2 && std::string(argv[1]) == "--mbh-failures")

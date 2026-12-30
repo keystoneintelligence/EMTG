@@ -31,25 +31,43 @@ def mgalt(universe, launch, arrival):
     return text + 'END_TRIALX\nEND_JOURNEY\n'
 
 
-def check(exe, directory, text, prefix, mass, control, clamped):
-    # Keep perturbations inside each branch. IPOPT's checker uses scaled X.
-    log = run(exe, directory, text, 'max_iter 0\npoint_perturbation_radius 0\n'
-              'derivative_test first-order\nderivative_test_print_all yes\n'
-              'derivative_test_perturbation 1e-9\nbound_push 1e-12\nbound_frac 1e-12\n')
+def read_partials(directory, log, prefix):
     with (directory / 'XFfile.csv').open(encoding='utf8') as stream:
         rows = list(csv.reader(stream))
     pattern = r'jac_g\s*\[\s*(\d+),\s*(\d+)\]\s*=\s*(\S+)\s*v?\s*~\s*(\S+)'
     jac = {(int(i) + 1, int(j)): (float(a), float(fd))
            for i, j, a, fd in re.findall(pattern, log)}
 
-    def partial(row, column):
+    def partial(row, column, tolerance=2e-4):
         i, = [int(r[0]) for r in rows if len(r) == 5 and r[1].endswith(prefix + row)]
         j, = [int(r[0]) for r in rows if len(r) == 6 and r[1].endswith(column)]
         analytic, numerical = jac[i, j]
-        if not math.isclose(analytic, numerical, rel_tol=2e-4, abs_tol=2e-6):
+        if not math.isclose(analytic, numerical, rel_tol=tolerance, abs_tol=2e-6):
             raise AssertionError((directory, row, column, analytic, numerical))
         return analytic
 
+    return partial
+
+
+def check_hyperbolic_coast(exe, root, universe):
+    # The low launch mass drives the second impulse to a very fast
+    # hyperbola. The old solver silently returned a stationary coast.
+    text = replace_input(case_options('mars-mgalt-mass', universe), 'initial mass multiplier', .005)
+    directory = root / 'hyperbola'
+    log = run(exe, directory, text, 'max_iter 0\npoint_perturbation_radius 0\n'
+              'derivative_test first-order\nderivative_test_print_all yes\n'
+              'derivative_test_perturbation 1e-7\nbound_push 1e-12\nbound_frac 1e-12\n')
+    partial = read_partials(directory, log, 'MGALT: match point ')
+    for row in ('x', 'y', 'z', 'xdot', 'ydot', 'zdot'):
+        partial(row, 'phase flight time', 5e-6)
+
+
+def check(exe, directory, text, prefix, mass, control, clamped):
+    # Keep perturbations inside each branch. IPOPT's checker uses scaled X.
+    log = run(exe, directory, text, 'max_iter 0\npoint_perturbation_radius 0\n'
+              'derivative_test first-order\nderivative_test_print_all yes\n'
+              'derivative_test_perturbation 1e-9\nbound_push 1e-12\nbound_frac 1e-12\n')
+    partial = read_partials(directory, log, prefix)
     for column in (mass, control):
         if (partial('mass', column) == 0.) != clamped:
             raise AssertionError((directory, 'unexpected mass sensitivity', column))
@@ -62,6 +80,7 @@ def check(exe, directory, text, prefix, mass, control, clamped):
 def main(exe, root):
     universe = root / 'u'
     prepare(universe)
+    check_hyperbolic_coast(exe, root, universe)
     prefix = 'MGALT: match point '
     for name, launch, arrival, mass, control in (
         ('normal', .95, 1200, 'initial mass multiplier', 'step 0 u_x'),
