@@ -38,6 +38,8 @@ scripts/*
 !scripts/check_integrated_flow.py
 !scripts/check-cpu-portability.py
 !scripts/benchmark_low_thrust.py
+!scripts/flight_time_starts.py
+!scripts/check_flight_time_starts.py
 !scripts/check_impulse_mass_floor.py
 !scripts/check_initial_correction_fuel.py
 #EMTG-config.cmake
