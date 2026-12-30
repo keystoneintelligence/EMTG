@@ -61,6 +61,7 @@ namespace EMTG {
             math::Matrix<doubleType> specific_angular_momentum;
             math::Matrix<doubleType> velocity;
             doubleType mass_flow_rate;
+            doubleType chemical_flow_rate;
             math::Matrix<double> dsundman_constantdState;
 
             void configureAccelerationModel(const math::Matrix<doubleType> & state);
