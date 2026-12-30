@@ -20,7 +20,8 @@
 
 #include "KeplerPropagatorTimeDomain.h"
 
-#include <exception>
+#include <cmath>
+#include <stdexcept>
 
 namespace EMTG
 {
@@ -50,7 +51,7 @@ namespace EMTG
             const int maximum_order = 10;
             const int maximum_iterations_per_order = 10;
             doubleType r, sigma, U0 = 0.0, U1 = 0.0, U2 = 0.0, U3 = 0.0, X = 1.0e+100, X_new = 0.0, dX = 1.0e+100;
-            doubleType sqalpha = 0.0, sqmalpha = 0.0, sqmalphaX = 0.0;
+            doubleType sqmalpha = 0.0;
             doubleType state0[6], state[6];
             double fstate0[6], fstate[6];
             math::Matrix<doubleType>& StateLeft = *this->StateLeftPointer;
@@ -80,9 +81,8 @@ namespace EMTG
             //and also sigma0 which we need in the universal Kepler iteration
             doubleType alpha = (2.0 / r0 - v0*v0 / this->mu);
             doubleType sigma0 = (state0[0] * state0[3] + state0[1] * state0[4] + state0[2] * state0[5]) / sqmu;
-            if (alpha > alphatol) //ellipse
-                sqalpha = sqrt(alpha);
-            else if (alpha < -alphatol)
+            const bool hyperbolic = alpha < -alphatol;
+            if (hyperbolic)
                 sqmalpha = sqrt(-alpha);
 
             //Step 3: compute an initial guess
@@ -92,92 +92,139 @@ namespace EMTG
                 X_new = 0.1 * sqmu * propTime / r0;
             r = r0;
 
+            // Never evaluate the hyperbolic functions outside the anomaly
+            // limit. A bad initial guess need not imply a bad trajectory.
+            const double anomalyLimit = 30.0;
+            const auto hyperbolicFunctions = [&]()
+            {
+                const doubleType sqmalphaX = sqmalpha * X;
+                U0 = cosh(sqmalphaX);
+                U1 = sinh(sqmalphaX) / sqmalpha;
+                if (fabs(sqmalphaX) < 0.1)
+                {
+                    // Avoid cancellation in cosh(h)-1 and sinh(h)-h on
+                    // short arcs. The omitted term in U3 is X^3*h^10/13!.
+                    const doubleType halfSinh = sinh(0.5 * sqmalphaX);
+                    const doubleType h2 = sqmalphaX * sqmalphaX;
+                    U2 = -2.0 * halfSinh * halfSinh / alpha;
+                    U3 = X * X * X * (1.0 / 6.0 + h2 * (1.0 / 120.0 + h2 * (1.0 / 5040.0
+                        + h2 * (1.0 / 362880.0 + h2 / 39916800.0))));
+                }
+                else
+                {
+                    U2 = (1.0 - U0) / alpha;
+                    U3 = 1.0 / alpha * (X - U1);
+                }
+            };
+
             //Step 4: Perform the Laguerre-Conway-Der iteration
             int N = 2; //current Laguerre iteration order
             int iteration_this_N = 0; //number of iterations for the current order
-            int total_iterations = 0;
             while (fabs(X - X_new) > Xtol && N < maximum_order)
             {
-                try
+                //Step 4.1: increment the iteration count
+                //if we have maxed out the number of iterations for this order, increase the order
+                ++iteration_this_N;
+                if (iteration_this_N >= maximum_iterations_per_order)
                 {
-                    //Step 4.1: increment the iteration count
-                    //if we have maxed out the number of iterations for this order, increase the order
-                    ++iteration_this_N;
-                    ++total_iterations;
-                    if (iteration_this_N >= maximum_iterations_per_order)
-                    {
-                        ++N; //increase the order
-                        iteration_this_N = 0; //reset the number of iterations
-                    }
+                    ++N; //increase the order
+                    iteration_this_N = 0; //reset the number of iterations
+                }
 
-                    //Step 4.2: update X
-                    X = X_new;
+                //Step 4.2: update X
+                X = X_new;
 
-                    //Step 4.3: compute U0, U1, U2, U3 for the candidate X
-                    if (alpha > alphatol) //ellipse
-                    {
-                        //compute U0, U1, U2, U3 via Stumpff functions
-                        doubleType y = alpha * X * X;
-                        doubleType C = (1.0 - cos(sqrt(y))) / y;
-                        doubleType S = (sqrt(y) - sin(sqrt(y))) / sqrt(y*y*y);
-                        U1 = X * (1.0 - y * S);
-                        U2 = X * X * C;
-                        U3 = X * X * X * S;
-                        U0 = 1.0 - alpha * U2;
-                    }
-                    else if (alpha < -alphatol) //hyperbola
-                    {
-
-                        sqmalphaX = sqmalpha * X;
-                        if (sqmalphaX > 30.0 || sqmalphaX < -30.0)
-                        {
-                            throw std::runtime_error("Kepler solver failed, went too far out on a hyperbola");
-                        }
-                        U0 = cosh(sqmalphaX);
-                        U1 = sinh(sqmalphaX) / sqmalpha;
-                        U2 = (1.0 - U0) / alpha;
-                        U3 = 1.0 / alpha * (X - U1);
-                    }
-                    else //parabola
-                    {
-                        U0 = 1.0;
-                        U1 = X;
-                        U2 = U1*X / 2.0;
-                        U3 = U2*X / 3.0;
-                    }
-
-
-
-                    //Step 4.4: compute r and sigma
-                    r = r0 * U0 + sigma0 * U1 + U2;
-                    sigma = sigma0 * U0 + (1.0 - alpha * r0) * U1;
-
-                    //Step 4.5 compute F, dF, and ddF
-                    doubleType FX = r0 * U1 + sigma0 * U2 + U3 - sqmu * propTime;
-                    doubleType dFX = r;
-                    doubleType ddFX = sigma;
-
-                    //Step 4.6 Laguerre-Conway or Newton iteration depending on the situation
-                    int sgn = dFX >= 0 ? 1 : -1;
-                    doubleType denom = fabs((N - 1)*(N - 1)*dFX*dFX - N * (N - 1) * FX * ddFX);
-                    if (denom > 0.0) //Laguerre-Conway iteration
-                    {
-                        dX = N*FX / (dFX + sgn * sqrt(denom));
-                    }
-                    else //Newton iteration for very sensitive cases, i.e. when on a hyperbolic/parabolic asymptote
-                        dX = FX / dFX;
-
-                    X_new -= dX;
-                } //end try-catch block on Kepler iteration
-                catch (std::runtime_error error)
+                //Step 4.3: compute U0, U1, U2, U3 for the candidate X
+                if (alpha > alphatol) //ellipse
                 {
-                    if (N < maximum_order) //increase the order if we can
-                    {
-                        ++N;
-                        iteration_this_N = 0;
-                    }
-                    else //otherwise break out of the while loop and return the partially converged solution
+                    //compute U0, U1, U2, U3 via Stumpff functions
+                    doubleType y = alpha * X * X;
+                    doubleType C = (1.0 - cos(sqrt(y))) / y;
+                    doubleType S = (sqrt(y) - sin(sqrt(y))) / sqrt(y*y*y);
+                    U1 = X * (1.0 - y * S);
+                    U2 = X * X * C;
+                    U3 = X * X * X * S;
+                    U0 = 1.0 - alpha * U2;
+                }
+                else if (hyperbolic)
+                {
+                    if (!(fabs(sqmalpha * X) <= anomalyLimit))
                         break;
+                    hyperbolicFunctions();
+                }
+                else //parabola
+                {
+                    U0 = 1.0;
+                    U1 = X;
+                    U2 = U1*X / 2.0;
+                    U3 = U2*X / 3.0;
+                }
+
+                //Step 4.4: compute r and sigma
+                r = r0 * U0 + sigma0 * U1 + U2;
+                sigma = sigma0 * U0 + (1.0 - alpha * r0) * U1;
+
+                //Step 4.5 compute F, dF, and ddF
+                doubleType FX = r0 * U1 + sigma0 * U2 + U3 - sqmu * propTime;
+                doubleType dFX = r;
+                doubleType ddFX = sigma;
+
+                //Step 4.6 Laguerre-Conway or Newton iteration depending on the situation
+                int sgn = dFX >= 0 ? 1 : -1;
+                doubleType denom = fabs((N - 1)*(N - 1)*dFX*dFX - N * (N - 1) * FX * ddFX);
+                if (denom > 0.0) //Laguerre-Conway iteration
+                {
+                    dX = N*FX / (dFX + sgn * sqrt(denom));
+                }
+                else //Newton iteration for very sensitive cases, i.e. when on a hyperbolic/parabolic asymptote
+                    dX = FX / dFX;
+
+                X_new -= dX;
+            }
+
+            if (hyperbolic)
+            {
+                // The time equation is monotone (dF/dX = radius). Recover
+                // from oversized guesses, non-finite steps or stagnation
+                // by bracketing the root in the direction of propagation.
+                const auto residual = [&]() -> doubleType
+                {
+                    return r0 * U1 + sigma0 * U2 + U3 - sqmu * propTime;
+                };
+                const auto converged = [&]()
+                {
+                    const double error = residual() _GETVALUE;
+                    return r > 0.0 && std::isfinite(r _GETVALUE) && std::isfinite(error)
+                        && std::abs(error) <= 1.0e-12 * std::abs(sqmu * propTime _GETVALUE);
+                };
+                if (!(fabs(sqmalpha * X) <= anomalyLimit) || !converged())
+                {
+                    doubleType nearX = 0.0;
+                    doubleType farX = PropagationDirection * anomalyLimit / sqmalpha;
+                    // A tiny nonzero flight time can also trip the absolute
+                    // X tolerance. Allow for roots many orders below the limit.
+                    for (int i = 0; i < 128; ++i)
+                    {
+                        X = (nearX + farX) * 0.5;
+                        hyperbolicFunctions();
+                        r = r0 * U0 + sigma0 * U1 + U2;
+                        if (converged())
+                        {
+                            // A Newton correction recovers the implicit derivative for AD.
+                            X -= residual() / r;
+                            if (!(fabs(sqmalpha * X) <= anomalyLimit))
+                                throw std::runtime_error("Hyperbolic Kepler root outside anomaly limit");
+                            hyperbolicFunctions();
+                            r = r0 * U0 + sigma0 * U1 + U2;
+                            break;
+                        }
+                        if (PropagationDirection * residual() < 0.0)
+                            nearX = X;
+                        else
+                            farX = X;
+                    }
+                    if (!converged())
+                        throw std::runtime_error("Hyperbolic Kepler propagation did not converge");
                 }
             }
 
@@ -259,27 +306,30 @@ namespace EMTG
                 double fr0_3 = fr0_2 * fr0;
                 double mu2 = this->mu * this->mu;
 
+                // On fast hyperbolic arcs F rounds close to unity. Retain
+                // the small term directly before multiplying by large radii.
+                const double oneMinusF = hyperbolic ? U2 _GETVALUE / fr0 : 1.0 - F;
                 //R~
-                STM(0, 0) = fr / this->mu*(xdot - xdot0)*(xdot - xdot0) + (fr0*(1.0 - F)*(x * x0) + C*(x0 * xdot)) / (fr0_3)+F;
-                STM(0, 1) = fr / this->mu*(xdot - xdot0)*(ydot - ydot0) + (fr0*(1.0 - F)*(x * y0) + C*(y0 * xdot)) / (fr0_3);
-                STM(0, 2) = fr / this->mu*(xdot - xdot0)*(zdot - zdot0) + (fr0*(1.0 - F)*(x * z0) + C*(z0 * xdot)) / (fr0_3);
-                STM(1, 0) = fr / this->mu*(ydot - ydot0)*(xdot - xdot0) + (fr0*(1.0 - F)*(y * x0) + C*(x0 * ydot)) / (fr0_3);
-                STM(1, 1) = fr / this->mu*(ydot - ydot0)*(ydot - ydot0) + (fr0*(1.0 - F)*(y * y0) + C*(y0 * ydot)) / (fr0_3)+F;
-                STM(1, 2) = fr / this->mu*(ydot - ydot0)*(zdot - zdot0) + (fr0*(1.0 - F)*(y * z0) + C*(z0 * ydot)) / (fr0_3);
-                STM(2, 0) = fr / this->mu*(zdot - zdot0)*(xdot - xdot0) + (fr0*(1.0 - F)*(z * x0) + C*(x0 * zdot)) / (fr0_3);
-                STM(2, 1) = fr / this->mu*(zdot - zdot0)*(ydot - ydot0) + (fr0*(1.0 - F)*(z * y0) + C*(y0 * zdot)) / (fr0_3);
-                STM(2, 2) = fr / this->mu*(zdot - zdot0)*(zdot - zdot0) + (fr0*(1.0 - F)*(z * z0) + C*(z0 * zdot)) / (fr0_3)+F;
+                STM(0, 0) = fr / this->mu*(xdot - xdot0)*(xdot - xdot0) + (fr0*oneMinusF*(x * x0) + C*(x0 * xdot)) / (fr0_3)+F;
+                STM(0, 1) = fr / this->mu*(xdot - xdot0)*(ydot - ydot0) + (fr0*oneMinusF*(x * y0) + C*(y0 * xdot)) / (fr0_3);
+                STM(0, 2) = fr / this->mu*(xdot - xdot0)*(zdot - zdot0) + (fr0*oneMinusF*(x * z0) + C*(z0 * xdot)) / (fr0_3);
+                STM(1, 0) = fr / this->mu*(ydot - ydot0)*(xdot - xdot0) + (fr0*oneMinusF*(y * x0) + C*(x0 * ydot)) / (fr0_3);
+                STM(1, 1) = fr / this->mu*(ydot - ydot0)*(ydot - ydot0) + (fr0*oneMinusF*(y * y0) + C*(y0 * ydot)) / (fr0_3)+F;
+                STM(1, 2) = fr / this->mu*(ydot - ydot0)*(zdot - zdot0) + (fr0*oneMinusF*(y * z0) + C*(z0 * ydot)) / (fr0_3);
+                STM(2, 0) = fr / this->mu*(zdot - zdot0)*(xdot - xdot0) + (fr0*oneMinusF*(z * x0) + C*(x0 * zdot)) / (fr0_3);
+                STM(2, 1) = fr / this->mu*(zdot - zdot0)*(ydot - ydot0) + (fr0*oneMinusF*(z * y0) + C*(y0 * zdot)) / (fr0_3);
+                STM(2, 2) = fr / this->mu*(zdot - zdot0)*(zdot - zdot0) + (fr0*oneMinusF*(z * z0) + C*(z0 * zdot)) / (fr0_3)+F;
 
                 //R
-                STM(0, 3) = fr0 / this->mu*(1.0 - F)*(xdot0 * (x - x0) - x0 * (xdot - xdot0)) + C / this->mu*(xdot * xdot0) + G;
-                STM(0, 4) = fr0 / this->mu*(1.0 - F)*(ydot0 * (x - x0) - y0 * (xdot - xdot0)) + C / this->mu*(xdot * ydot0);
-                STM(0, 5) = fr0 / this->mu*(1.0 - F)*(zdot0 * (x - x0) - z0 * (xdot - xdot0)) + C / this->mu*(xdot * zdot0);
-                STM(1, 3) = fr0 / this->mu*(1.0 - F)*(xdot0 * (y - y0) - x0 * (ydot - ydot0)) + C / this->mu*(ydot * xdot0);
-                STM(1, 4) = fr0 / this->mu*(1.0 - F)*(ydot0 * (y - y0) - y0 * (ydot - ydot0)) + C / this->mu*(ydot * ydot0) + G;
-                STM(1, 5) = fr0 / this->mu*(1.0 - F)*(zdot0 * (y - y0) - z0 * (ydot - ydot0)) + C / this->mu*(ydot * zdot0);
-                STM(2, 3) = fr0 / this->mu*(1.0 - F)*(xdot0 * (z - z0) - x0 * (zdot - zdot0)) + C / this->mu*(zdot * xdot0);
-                STM(2, 4) = fr0 / this->mu*(1.0 - F)*(ydot0 * (z - z0) - y0 * (zdot - zdot0)) + C / this->mu*(zdot * ydot0);
-                STM(2, 5) = fr0 / this->mu*(1.0 - F)*(zdot0 * (z - z0) - z0 * (zdot - zdot0)) + C / this->mu*(zdot * zdot0) + G;
+                STM(0, 3) = fr0 / this->mu*oneMinusF*(xdot0 * (x - x0) - x0 * (xdot - xdot0)) + C / this->mu*(xdot * xdot0) + G;
+                STM(0, 4) = fr0 / this->mu*oneMinusF*(ydot0 * (x - x0) - y0 * (xdot - xdot0)) + C / this->mu*(xdot * ydot0);
+                STM(0, 5) = fr0 / this->mu*oneMinusF*(zdot0 * (x - x0) - z0 * (xdot - xdot0)) + C / this->mu*(xdot * zdot0);
+                STM(1, 3) = fr0 / this->mu*oneMinusF*(xdot0 * (y - y0) - x0 * (ydot - ydot0)) + C / this->mu*(ydot * xdot0);
+                STM(1, 4) = fr0 / this->mu*oneMinusF*(ydot0 * (y - y0) - y0 * (ydot - ydot0)) + C / this->mu*(ydot * ydot0) + G;
+                STM(1, 5) = fr0 / this->mu*oneMinusF*(zdot0 * (y - y0) - z0 * (ydot - ydot0)) + C / this->mu*(ydot * zdot0);
+                STM(2, 3) = fr0 / this->mu*oneMinusF*(xdot0 * (z - z0) - x0 * (zdot - zdot0)) + C / this->mu*(zdot * xdot0);
+                STM(2, 4) = fr0 / this->mu*oneMinusF*(ydot0 * (z - z0) - y0 * (zdot - zdot0)) + C / this->mu*(zdot * ydot0);
+                STM(2, 5) = fr0 / this->mu*oneMinusF*(zdot0 * (z - z0) - z0 * (zdot - zdot0)) + C / this->mu*(zdot * zdot0) + G;
 
                 //V~
                 STM(3, 0) = (-C*mu2 * x*x0 + Ft*fr*fr0_3 * (this->mu*fr_2 - this->mu*x*x + fr*(xdot0 - xdot)*(y*(xdot*y - ydot*x) + z*(xdot*z - zdot*x))) + this->mu*fr_3 * fr0*x0*(xdot0 - xdot) + this->mu*fr*fr0_3 * x*(xdot0 - xdot)) / (this->mu*fr_3 * fr0_3);
@@ -293,15 +343,15 @@ namespace EMTG
                 STM(5, 2) = (-C*mu2 * z*z0 - Ft*fr*fr0_3 * (-this->mu*fr_2 + this->mu*z*z + fr*(zdot0 - zdot)*(x*(xdot*z - zdot*x) + y*(ydot*z - zdot*y))) + this->mu*fr_3 * fr0*z0*(zdot0 - zdot) + this->mu*fr*fr0_3 * z*(zdot0 - zdot)) / (this->mu*fr_3 * fr0_3);
 
                 //V
-                STM(3, 3) = fr0 / this->mu*(xdot - xdot0)*(xdot - xdot0) + (fr0*(1.0 - F)*(x * x0) - C*(x * xdot0)) / (fr_3)+Gt;
-                STM(3, 4) = fr0 / this->mu*(xdot - xdot0)*(ydot - ydot0) + (fr0*(1.0 - F)*(x * y0) - C*(x * ydot0)) / (fr_3);
-                STM(3, 5) = fr0 / this->mu*(xdot - xdot0)*(zdot - zdot0) + (fr0*(1.0 - F)*(x * z0) - C*(x * zdot0)) / (fr_3);
-                STM(4, 3) = fr0 / this->mu*(ydot - ydot0)*(xdot - xdot0) + (fr0*(1.0 - F)*(y * x0) - C*(y * xdot0)) / (fr_3);
-                STM(4, 4) = fr0 / this->mu*(ydot - ydot0)*(ydot - ydot0) + (fr0*(1.0 - F)*(y * y0) - C*(y * ydot0)) / (fr_3)+Gt;
-                STM(4, 5) = fr0 / this->mu*(ydot - ydot0)*(zdot - zdot0) + (fr0*(1.0 - F)*(y * z0) - C*(y * zdot0)) / (fr_3);
-                STM(5, 3) = fr0 / this->mu*(zdot - zdot0)*(xdot - xdot0) + (fr0*(1.0 - F)*(z * x0) - C*(z * xdot0)) / (fr_3);
-                STM(5, 4) = fr0 / this->mu*(zdot - zdot0)*(ydot - ydot0) + (fr0*(1.0 - F)*(z * y0) - C*(z * ydot0)) / (fr_3);
-                STM(5, 5) = fr0 / this->mu*(zdot - zdot0)*(zdot - zdot0) + (fr0*(1.0 - F)*(z * z0) - C*(z * zdot0)) / (fr_3)+Gt;
+                STM(3, 3) = fr0 / this->mu*(xdot - xdot0)*(xdot - xdot0) + (fr0*oneMinusF*(x * x0) - C*(x * xdot0)) / (fr_3)+Gt;
+                STM(3, 4) = fr0 / this->mu*(xdot - xdot0)*(ydot - ydot0) + (fr0*oneMinusF*(x * y0) - C*(x * ydot0)) / (fr_3);
+                STM(3, 5) = fr0 / this->mu*(xdot - xdot0)*(zdot - zdot0) + (fr0*oneMinusF*(x * z0) - C*(x * zdot0)) / (fr_3);
+                STM(4, 3) = fr0 / this->mu*(ydot - ydot0)*(xdot - xdot0) + (fr0*oneMinusF*(y * x0) - C*(y * xdot0)) / (fr_3);
+                STM(4, 4) = fr0 / this->mu*(ydot - ydot0)*(ydot - ydot0) + (fr0*oneMinusF*(y * y0) - C*(y * ydot0)) / (fr_3)+Gt;
+                STM(4, 5) = fr0 / this->mu*(ydot - ydot0)*(zdot - zdot0) + (fr0*oneMinusF*(y * z0) - C*(y * zdot0)) / (fr_3);
+                STM(5, 3) = fr0 / this->mu*(zdot - zdot0)*(xdot - xdot0) + (fr0*oneMinusF*(z * x0) - C*(z * xdot0)) / (fr_3);
+                STM(5, 4) = fr0 / this->mu*(zdot - zdot0)*(ydot - ydot0) + (fr0*oneMinusF*(z * y0) - C*(z * ydot0)) / (fr_3);
+                STM(5, 5) = fr0 / this->mu*(zdot - zdot0)*(zdot - zdot0) + (fr0*oneMinusF*(z * z0) - C*(z * zdot0)) / (fr_3)+Gt;
 
                 //scale the stm->operator()
                 //lower left
