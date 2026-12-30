@@ -305,6 +305,7 @@ namespace EMTG
                 }
 
                 //Step 4.2.2: derivatives of mass
+                this->augmentedMTM(6, 6) = this->MTM(6, 6);
                 //derivative of mass w.r.t. control
                 math::Matrix<double> dMassAfterManeuver_dThrottleComponents = this->myBoundedImpulseManeuver.get_dMassAfterManeuver_dThrottleComponents();
                 for (size_t controlIndex : {0, 1, 2})
