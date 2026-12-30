@@ -37,6 +37,7 @@ scripts/*
 !scripts/check-cpu-portability.py
 !scripts/benchmark_low_thrust.py
 !scripts/check_impulse_mass_floor.py
+!scripts/check_initial_correction_fuel.py
 #EMTG-config.cmake
 *.debug
 *.d

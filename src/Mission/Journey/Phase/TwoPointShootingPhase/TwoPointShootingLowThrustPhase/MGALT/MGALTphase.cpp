@@ -358,8 +358,8 @@ namespace EMTG
         {
             //Step 0: initial tank state
             //set the tank states
-            this->state_at_beginning_of_phase(8) = this->chemical_fuel_used; //TCM propellant, usually zero
-            this->state_at_beginning_of_phase(9) = 0.0; //electric propellant
+            this->state_after_initial_TCM(8) = this->chemical_fuel_used; //TCM propellant, usually zero
+            this->state_after_initial_TCM(9) = 0.0; //electric propellant
 
             //Step 1: initial coast
             this->InitialCoastPropagatorObject.propagate(this->InitialCoastDuration + this->ForwardPropagationStepTimes[0], needG);

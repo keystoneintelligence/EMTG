@@ -216,6 +216,11 @@ namespace EMTG
             //Step 3: construct the match point constraints
             for (size_t constraintIndex = 0; constraintIndex < this->numMatchConstraints; ++constraintIndex)
             {
+                // An initial correction couples the chemical balance to
+                // departure mass even for a phase with no other fuel usage.
+                if (this->hasInitialTCM && this->matchPointConstraintStateIndex[constraintIndex] == 8)
+                    this->TruthTable_Forward_MatchConstraints_Derivative_wrt_EncodedStates[constraintIndex][6] = true;
+
                 this->append_zero_equality_bounds(*this->myOptions);
                 Fdescriptions->push_back(prefix + "match point " + this->matchPointConstraintNames[constraintIndex]);
                 this->Findices_match_point_constraints.push_back(Fdescriptions->size() - 1);
