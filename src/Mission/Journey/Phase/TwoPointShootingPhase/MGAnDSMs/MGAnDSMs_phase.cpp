@@ -781,8 +781,8 @@ namespace EMTG
             const bool& needG)
         {
             //set the tank states
-            this->state_at_beginning_of_phase(8) = this->chemical_fuel_used; //TCM propellant, usually zero
-            this->state_at_beginning_of_phase(9) = 0.0; //oxidizer
+            this->state_after_initial_TCM(8) = this->chemical_fuel_used; //TCM propellant, usually zero
+            this->state_after_initial_TCM(9) = 0.0; //oxidizer
 
             //Step 2: clear dPropagatedState_dIndependentVariable - note that the left boundary NEVER has a derivative with respect to current phase flight time
             this->Forward_dPropagatedState_dIndependentVariable.assign_zeros();
