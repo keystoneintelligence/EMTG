@@ -23,3 +23,14 @@ The Earth-Mars tests in `scripts/check_ipopt_feasible_start.py` and
 `scripts/check_feasible_start.py` check the solver's row counts, a narrow
 flight-time interval, multiplier selection, the raw solver endpoint and
 restoration of a better feasible input for direct and seeded runs.
+
+## IPOPT stationarity
+
+Optimize mode sets both IPOPT dual feasibility limits to the configured
+NLP optimality tolerance. This checks the unscaled dual residual at both
+normal and acceptable exits. Large bound and equation multipliers can
+otherwise reduce the overall error while the Lagrangian gradient remains
+large. A tiny search direction alone is a failed solver exit. A feasible
+incumbent may still be reported separately. Explicit ipopt.opt settings
+take precedence. Use quiet_NLP 0 to inspect the primal, dual and overall
+errors and IPOPT termination.
