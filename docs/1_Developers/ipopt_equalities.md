@@ -24,7 +24,7 @@ The Earth-Mars tests in `scripts/check_ipopt_feasible_start.py` and
 flight-time interval, multiplier selection, the raw solver endpoint and
 restoration of a better feasible input for direct and seeded runs.
 
-## Stationarity and redundant fuel balances
+## IPOPT stationarity
 
 Optimize mode sets both IPOPT dual feasibility limits to the configured
 NLP optimality tolerance. This checks the unscaled dual residual at both
@@ -34,17 +34,3 @@ large. A tiny search direction alone is a failed solver exit. A feasible
 incumbent may still be reported separately. Explicit ipopt.opt settings
 take precedence. Use quiet_NLP 0 to inspect the primal, dual and overall
 errors and IPOPT termination.
-
-For FBLT without an initial correction maneuver or ACS tracking, the
-chemical match equation is virtual fuel divided by maximum mass equal
-to zero. Its lower bound duplicates the equation at the solution.
-The phase identifies its column and equation after building the NLP.
-Only IPOPT Optimize omits the redundant box. It keeps the exact equation.
-EMTG retains the original physical box for initialization, feasibility,
-replay and tank accounting. Trial, FeasiblePoint and FilamentFinder
-modes and phases with ACS or an initial correction retain both bounds.
-
-The AEPS regression in scripts/check_ipopt_stationarity.py checks the
-equation and box counts reported by IPOPT separately from the physical
-bounds. It also starts with an inconsistent 100 kg fuel estimate and
-checks that the equation drives the unused tank back to zero.

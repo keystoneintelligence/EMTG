@@ -151,20 +151,6 @@ namespace EMTG
                 }
             }
 
-            // Remove only the solver's duplicate bounds. Keep the equation,
-            // scaling, seed projection and physical feasibility checks intact.
-            // FilamentFinder may turn an equation into a penalty.
-            if (myOptions.get_SolverMode() == NLPMode::Optimize)
-            {
-                for (const auto& [column, row] : myProblem->boundsImpliedByEqualities)
-                {
-                    if (column >= nX || row == 0 || row >= nF || Flowerbounds[row] != Fupperbounds[row])
-                        throw std::invalid_argument("IPOPT requires an equality for every implied variable bound.");
-                    ipopt_variable_lower_bounds[column] = -math::LARGE;
-                    ipopt_variable_upper_bounds[column] = math::LARGE;
-                }
-            }
-
             if (this->nF > 1)
             {
                 this->ipopt_constraints.resize(this->nF - 1, 0.0);

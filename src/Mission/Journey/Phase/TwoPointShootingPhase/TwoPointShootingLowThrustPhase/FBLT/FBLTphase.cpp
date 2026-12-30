@@ -293,16 +293,6 @@ namespace EMTG
             TwoPointShootingLowThrustPhase::calcbounds_phase_main();
         }//end calcbounds_phase_main()
 
-        void FBLTphase::appendBoundsImpliedByEqualities(std::vector<std::pair<size_t, size_t>>& pairs) const
-        {
-            // Without ACS or an initial correction this match equation is
-            // exactly virtual fuel / maximum mass = 0. Retaining a second
-            // active lower bound makes its multiplier non-unique.
-            if (!hasInitialTCM && !myOptions->trackACS)
-                pairs.emplace_back(jGvar->at(Gindex_dVirtualChemicalFuelConstraint_dVirtualChemicalFuel),
-                                   Findices_match_point_constraints.at(7));
-        }
-
          //******************************************process methods
         void FBLTphase::process_phase(const std::vector<doubleType>& X,
             size_t& Xindex,

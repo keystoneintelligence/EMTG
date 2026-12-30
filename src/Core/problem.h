@@ -24,7 +24,6 @@
 
 #include <string>
 #include <vector>
-#include <utility>
 
 #include "missionoptions.h"
 #include "SpacecraftOptions.h"
@@ -130,9 +129,6 @@ namespace EMTG
         size_t total_number_of_constraints; //total number of nonlinear constraints
         size_t total_number_of_NLP_parameters; //total number of NLP parameters
         std::vector<double> Xupperbounds, Xlowerbounds, Fupperbounds, Flowerbounds;
-        // (variable, equality row) pairs for which the equation alone
-        // enforces the box. Physical bounds remain in force for reporting.
-        std::vector<std::pair<size_t, size_t>> boundsImpliedByEqualities;
         std::vector<double> X_scale_factors;
 		std::vector<double> F_scale_factors;
         std::vector<std::string> Xdescriptions, Fdescriptions;

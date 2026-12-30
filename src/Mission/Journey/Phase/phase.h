@@ -28,7 +28,6 @@
 
 #include <string>
 #include <vector>
-#include <utility>
 #include <fstream>
 
 #include "missionoptions.h"
@@ -104,7 +103,6 @@ namespace EMTG
             double getInitialCoastDuration() const { return this->InitialCoastDuration; }
             double getTerminalCoastDuration() const { return this->TerminalCoastDuration; }
             doubleType getFinalMass() const { return this->myArrivalEvent->get_state_after_event()(6); }
-            virtual void appendBoundsImpliedByEqualities(std::vector<std::pair<size_t, size_t>>&) const {}
             bool getIsLastPhaseInJourney() const { return this->isLastPhaseInJourney; }
 
             inline std::vector<std::string>& get_matchPointConstraintNames() { return this->matchPointConstraintNames; }
