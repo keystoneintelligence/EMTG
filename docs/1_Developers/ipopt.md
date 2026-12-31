@@ -220,6 +220,20 @@ reproduction instructions](../benchmarks/ipopt_scaling.md).
   away from a bound. EMTG keeps the physical vector with its function values
   and checks feasibility at the returned point. The solver status and raw
   return code still describe the unsuccessful solve.
+- If a single direct Optimize solve with the chaperone enabled times out
+  without a feasible trajectory, EMTG can try one linearized correction
+  after IPOPT returns. This applies only to exact equalities with a maximum
+  violation at most ten times the requested tolerance and at most `1e-6`.
+  It excludes additional starts and alternate scaling policies. The step
+  uses the analytic Jacobian for at most 32 equations and 4096 variables.
+  Each scaled change is capped at `1e-6`. Variables at or near bounds and
+  those involved in nearly active inequalities stay fixed. A fresh physical
+  evaluation must pass all original constraint and decision bounds at the
+  requested tolerance. The first-solve feasibility and objective fields
+  describe the chaperone's verified result, as with an earlier iterate.
+  The log reports the timeout code and both violations on recovery. IPOPT
+  still reports a time limit and the result has no optimality certificate.
+  There is no additional IPOPT solve or change to the solver time limit.
 - All exceptions and non-finite values are contained at the C callback boundary
   and reported as failed solves. Zero-constraint problems are supported;
   zero-variable or missing-objective problems are rejected during construction.

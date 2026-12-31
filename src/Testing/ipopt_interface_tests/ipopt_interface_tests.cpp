@@ -4,12 +4,15 @@
 
 #include "IPOPT_interface.h"
 #include "FlightTimeStarts.h"
+#include "EqualityCorrection.h"
 #include "ScalatronPJRN.h"
 #include "NLPInterfaceFactory.h"
 #include "MinimizeTimeObjective.h"
 #include "monotonic_basin_hopping.h"
 
+#include <chrono>
 #include <cmath>
+#include <thread>
 #include <iostream>
 #include <limits>
 #include <stdexcept>
@@ -935,6 +938,105 @@ namespace
         require(improving.outputCount == 1, "missed the first improved feasible checkpoint");
     }
 
+    void test_equality_correction()
+    {
+        AnalyticProblem mission;
+        const std::vector<double> x{12.0, 2.0 + 5.0e-8};
+        mission.evaluate(x, mission.F, mission.G, true);
+        const auto correct = [&]() { return EMTG::equality_correction(mission, x, mission.F, mission.G); };
+        const auto trial = correct();
+        require(trial.has_value(), "missed a small equality correction");
+        // The scaled row is [2, 4] after combining all A and G entries.
+        require_close((*trial)[0], 12.0 - 1.0e-8, 1.0e-13, "scaled x correction");
+        require_close((*trial)[1], 2.0 + 1.0e-8, 1.0e-13, "scaled y correction");
+
+        mission.Xlowerbounds[0] = x[0];
+        const auto bounded = correct();
+        require(bounded && (*bounded)[0] == x[0], "moved a bound variable");
+        require_close((*bounded)[1], 2.0, 1.0e-13, "free variable correction");
+        mission.Xlowerbounds[0] = 10.0;
+
+        mission.Flowerbounds.push_back(0.0);
+        mission.Fupperbounds.push_back(1.0);
+        mission.F.push_back(1.0);
+        mission.iGfun.push_back(2);
+        mission.jGvar.push_back(1);
+        mission.G.push_back(1.0);
+        const auto active = correct();
+        require(active && (*active)[1] == x[1], "moved a variable touching an active inequality");
+        mission.F[2] = 1.1;
+        require(!correct(), "ignored a violated inequality");
+        mission.F[2] = 0.5;
+        mission.F[1] = 15.0;
+        require(!correct(), "unbounded correction");
+        mission.F[1] = 14.0 + 5.0e-8;
+        mission.G[3] = std::numeric_limits<double>::quiet_NaN();
+        require(!correct(), "accepted invalid derivatives");
+        mission.G[3] = 1.0;
+        mission.F[2] = mission.Flowerbounds[2] = 1.0;
+        const auto coupled = correct();
+        require(coupled.has_value(), "coupled equalities");
+        require_close((*coupled)[0], x[0] - 5.0e-8, 1.0e-13, "coupled x correction");
+        require_close((*coupled)[1], x[1], 1.0e-13, "second equality changed");
+    }
+
+    void test_timed_out_mission()
+    {
+        struct TimedMission : AnalyticProblem
+        {
+            bool rejectTrial = false;
+            std::vector<double> construct_initial_guess() override { return {12.0, 2.0 + 5.0e-8}; }
+
+            void evaluate(const std::vector<doubleType>& x, std::vector<doubleType>& f,
+                          std::vector<double>& g, const bool& needG) override
+            {
+                AnalyticProblem::evaluate(x, f, g, needG);
+                // Expire IPOPT's real wall clock during the initial gradient.
+                if (needG && derivativeEvaluationCount == 1)
+                    std::this_thread::sleep_for(std::chrono::milliseconds(1200));
+                if (rejectTrial && x[0] < 12.0 - 1.0e-9)
+                    f[1] += 1.0;
+            }
+        };
+
+        TimedMission timed;
+        timed.options.run_inner_loop = EMTG::InnerLoopSolverType::NLP;
+        auto settings = default_options();
+        settings.set_SolverMode(EMTG::NLPMode::Optimize);
+        settings.set_max_run_time_seconds(1);
+        settings.set_enable_NLP_chaperone(true);
+        EMTG::Solvers::IPOPT_interface solver(&timed, settings);
+        solver.setX0_unscaled(timed.construct_initial_guess());
+        solver.run_NLP(false);
+        require(solver.getLastSolveStatus() == EMTG::Solvers::NLPSolveStatus::MaxTime
+                && !solver.getLastSolveWasAcceptable(), "recovery masked the IPOPT time limit");
+        require_close(solver.getF()[1], 14.0, 1.0e-13, "adapter returned an infeasible point");
+
+        for (bool reject : {false, true})
+        {
+            TimedMission mission;
+            mission.rejectTrial = reject;
+            mission.options.run_inner_loop = EMTG::InnerLoopSolverType::NLP;
+            mission.options.NLP_solver_mode = EMTG::NLPMode::Optimize;
+            mission.options.NLP_max_run_time = 1;
+            mission.options.enable_NLP_chaperone = true;
+            require(mission.optimize(), "timeout did not produce an evaluable result");
+            require(mission.firstOptimizationFeasible == !reject && mission.numberOfSolutionAttempts == 1,
+                    "first solve statistics must reflect the chaperone's verified result");
+            require_close(mission.F.front(), mission.getUnscaledObjective(), 0.0, "stale objective");
+            if (reject)
+            {
+                require_close(mission.Xopt[0], 12.0, 1.0e-13, "failed correction displaced original");
+                require_close(mission.F[1], 14.0 + 5.0e-8, 1.0e-13, "stale rejected trial state");
+            }
+            else
+            {
+                require_close(mission.F[1], 14.0, 1.0e-13, "did not recover equality");
+                require_close(mission.Xopt[0], 12.0 - 1.0e-8, 1.0e-13, "wrong recovered vector");
+            }
+        }
+    }
+
     void test_mission_result_selection()
     {
         struct SeededMission : AnalyticProblem
@@ -1308,6 +1410,8 @@ int main(int argc, char* argv[])
         test_chaperone_preserves_converged_point();
         test_bound_push_follows_this_seed();
         test_chaperone_recovers_seed_on_iteration_limit();
+        test_equality_correction();
+        test_timed_out_mission();
         test_mission_result_selection();
         test_chaperone_preserves_physical_seed_precision();
         test_iteration_limit_status();

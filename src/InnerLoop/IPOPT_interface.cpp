@@ -9,6 +9,7 @@
 #include "IPOPT_interface.h"
 
 #include "EMTG_math.h"
+#include "EqualityCorrection.h"
 #include "ScalatronPJRN.h"
 
 #include <algorithm>
@@ -468,22 +469,9 @@ namespace EMTG
             this->J_NLP_incumbent = math::LARGE;
             this->movie_frame_count = 0;
 
-            const auto updateFeasibility = [this]()
-            {
-                this->myProblem->check_feasibility(this->X_unscaled,
-                    this->getMissionF(),
-                    this->worst_decision_variable,
-                    this->worst_constraint,
-                    this->feasibility_metric,
-                    this->normalized_feasibility_metric,
-                    this->distance_from_equality_filament,
-                    this->decision_vector_feasibility_metric);
-                return fmax(this->normalized_feasibility_metric, this->decision_vector_feasibility_metric);
-            };
-
             // Classify the evaluated physical seed before IPOPT moves variables
             // into the interior. MBH reuses this adapter across different seeds.
-            const double seedViolation = updateFeasibility();
+            const double seedViolation = update_feasibility();
             if (this->myOptions.get_enable_NLP_chaperone())
                 this->save_incumbent(seedViolation);
 
@@ -558,7 +546,7 @@ namespace EMTG
             this->unscaleX();
             this->evaluate_current_point(false);
 
-            double returnedPointFeasibility = updateFeasibility();
+            double returnedPointFeasibility = update_feasibility();
 
             // Acceptance belongs to IPOPT's exit point. A cheaper iterate can
             // satisfy EMTG's feasibility tolerance without being stationary.
@@ -579,7 +567,26 @@ namespace EMTG
                     this->F = this->F_NLP_incumbent;
                     if (!missionF.empty())
                         evaluate_current_point(false);
-                    returnedPointFeasibility = updateFeasibility();
+                    returnedPointFeasibility = update_feasibility();
+                }
+
+                // The chaperone may return a feasible point on a time limit,
+                // never an optimality certificate. Keep IPOPT's exit status.
+                const auto& options = myProblem->options;
+                if (statusMapping.status == NLPSolveStatus::MaxTime && !callbackFailed
+                    && myOptions.get_SolverMode() == NLPMode::Optimize
+                    && options.run_inner_loop == InnerLoopSolverType::NLP
+                    && options.IPOPT_scaling_policy == IPOPTScalingPolicy::SingleSolve
+                    && !options.flight_time_additional_starts
+                    && returnedPointFeasibility > tolerance
+                    && returnedPointFeasibility <= std::min(1.0e-6, 10 * tolerance)
+                    && try_equality_correction())
+                {
+                    std::cout << "IPOPT time limit (code " << status
+                              << "). Chaperone recovered feasibility with one equality correction: "
+                              << returnedPointFeasibility << " -> " << feasibility_metric_NLP_incumbent
+                              << ". Optimality unverified." << std::endl;
+                    returnedPointFeasibility = feasibility_metric_NLP_incumbent _GETVALUE;
                 }
             }
 
@@ -593,6 +600,57 @@ namespace EMTG
                 statusMapping.status,
                 static_cast<int>(status),
                 returnedPointIsAcceptable);
+        }
+
+        double IPOPT_interface::update_feasibility()
+        {
+            myProblem->check_feasibility(X_unscaled, getMissionF(), worst_decision_variable,
+                worst_constraint, feasibility_metric, normalized_feasibility_metric,
+                distance_from_equality_filament, decision_vector_feasibility_metric);
+            return std::max(normalized_feasibility_metric _GETVALUE, decision_vector_feasibility_metric _GETVALUE);
+        }
+
+        bool IPOPT_interface::try_equality_correction()
+        {
+            const auto original = X_unscaled;
+            try
+            {
+                evaluate_current_point(true);
+                auto trial = current_functions_are_finite(true)
+                    ? equality_correction(*myProblem, original, F, G) : std::nullopt;
+                if (trial)
+                {
+                    X_unscaled = std::move(*trial);
+                    F.assign(nF, std::numeric_limits<double>::quiet_NaN());
+                    reset_evaluation_cache();
+                    evaluate_current_point(false);
+                    if (current_functions_are_finite(false))
+                    {
+                        const double violation = update_feasibility();
+                        if (violation <= myOptions.get_feasibility_tolerance())
+                        {
+                            scaleX();
+                            save_incumbent(violation);
+                            return true;
+                        }
+                    }
+                }
+            }
+            catch (const FatalNLPError&) { throw; }
+            catch (const std::exception& error)
+            {
+                std::cout << "Skipping equality correction: " << error.what() << std::endl;
+            }
+
+            // Trial evaluations may have changed event state or partially filled F.
+            X_unscaled = original;
+            F.assign(nF, std::numeric_limits<double>::quiet_NaN());
+            reset_evaluation_cache();
+            evaluate_current_point(false);
+            if (!current_functions_are_finite(false))
+                throw std::runtime_error("Could not restore the IPOPT point after equality correction.");
+            update_feasibility();
+            return false;
         }
 
         void IPOPT_interface::save_incumbent(double worstFeasibility)
