@@ -23,6 +23,7 @@
 #pragma once
 
 #include <vector>
+#include <cstddef>
 #include <cmath>
 
 namespace Scalatron
@@ -66,7 +67,7 @@ namespace Scalatron
         void defineDefectIndices(const std::vector<size_t>& DefectIndices);
 
         //compute scale factors
-        virtual void compute_scale_factors() = 0;        
+        virtual void compute_scale_factors() = 0;
 
         //set/get
         std::vector<double> get_Kx() { return this->Kx; }
@@ -80,12 +81,6 @@ namespace Scalatron
 
         void compute_X_scaling();
 
-		virtual void compute_objective_scaling() = 0;
-
-        virtual void compute_equality_constraint_scaling();
-
-		virtual void compute_inequality_constraint_scaling() = 0;
-
         //protected fields
 
         //copies of the original input data
@@ -97,11 +92,11 @@ namespace Scalatron
         std::vector<double> G0;
 
         //book-keeping
-        size_t nX;
-        size_t nF;
-        size_t nG;
+        size_t nX = 0;
+        size_t nF = 0;
+        size_t nG = 0;
         std::vector<F_EntryType> FTypes;
-        size_t ObjectiveIndex;
+        size_t ObjectiveIndex = 0;
         std::vector<size_t> EqualityConstraintIndices;
         std::vector<size_t> InequalityConstraintIndices;
 
@@ -109,6 +104,5 @@ namespace Scalatron
         std::vector<double> Kx;
         std::vector<double> bx;
         std::vector<double> Kf;
-		std::vector<double> KG;
     };
 }//end namespace Scalatron

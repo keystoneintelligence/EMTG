@@ -73,6 +73,9 @@ namespace EMTG
         {
             const int requestedSolver = myProblem->options.NLP_solver_type;
 
+            if (requestedSolver != 2 && myOptions.get_IPOPT_scaling_method() != 0)
+                throw std::invalid_argument("IPOPT_scaling_method requires NLP_solver_type 2 (IPOPT).");
+
             if (requestedSolver == 1)
             {
                 throw std::runtime_error("WORHP is deprecated and unsupported in this EMTG build.");

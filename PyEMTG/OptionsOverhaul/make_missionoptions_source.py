@@ -11,6 +11,7 @@ def make_missionoptions_source(OptionsDefinitions, now, path = '.'):
         'integrator_maximum_step_scale', 'integrator_rejection_limit',
     }
     compact_writer_options = adaptive_integrator_options | {
+        'IPOPT_scaling_method',
         'integratorType', 'num_timesteps', 'spiral_segments',
     }
     # first load the copyright info
@@ -304,6 +305,10 @@ def make_missionoptions_source(OptionsDefinitions, now, path = '.'):
                     continue
 
                 dataType = option['dataType']
+                if name == 'IPOPT_scaling_method':
+                    # std::stoi alone would turn a malformed opt-in like 1.5 into 1.
+                    file.write('            if (linecell.size() < 2 || linecell[1].size() != 1)\n')
+                    file.write('                throw std::invalid_argument("IPOPT_scaling_method must be 0, 1 or 2.");\n')
                 file.write('            this->' + name + ' = ')
                 if dataType == 'std::string':
                     file.write('linecell[1];\n')
@@ -316,7 +321,7 @@ def make_missionoptions_source(OptionsDefinitions, now, path = '.'):
                         file.write('(' + option['dataType'] + ') std::stoi(linecell[1]);\n')
                     #bounds check
                     if 'bool' not in dataType:
-                        file.write('\n' if name in adaptive_integrator_options else '            \n')
+                        file.write('\n' if name == 'IPOPT_scaling_method' or name in adaptive_integrator_options else '            \n')
                         file.write('            //bounds check\n')
                         file.write('            if (this->' + name + ' < this->' + name + '_lowerBound || this->' + name + ' > this->' + name + '_upperBound)\n')
                         file.write('            {\n')

@@ -44,6 +44,10 @@ class SolverOptionsPanel(wx.lib.scrolledpanel.ScrolledPanel):
         self.NLP_solver_type_values = [solver_type for solver_type, _ in solver_choices]
         self.cmbNLP_solver_type = wx.ComboBox(self, -1, choices = [name for _, name in solver_choices], style=wx.CB_READONLY)
 
+        self.lblIPOPT_scaling_method = wx.StaticText(self, -1, "IPOPT scaling")
+        self.cmbIPOPT_scaling_method = wx.ComboBox(self, -1, style=wx.CB_READONLY,
+            choices=["EMTG only (default)", "Scalatron PJRN (experimental)", "IPOPT gradient-based"])
+
         self.lblNLP_solver_mode = wx.StaticText(self, -1, "NLP solver mode")
         NLP_solver_modes = ['Feasible point', 'Optimize', 'FilamentFinder (minimize equality violations)']
         self.cmbNLP_solver_mode = wx.ComboBox(self, -1, choices = NLP_solver_modes, style = wx.CB_READONLY)
@@ -137,6 +141,7 @@ class SolverOptionsPanel(wx.lib.scrolledpanel.ScrolledPanel):
         innerloopgrid.AddMany(  [self.lblInnerLoopSolver, self.cmbInnerLoopSolver,
                                 self.lblNLP_solver_type, self.cmbNLP_solver_type,
                                 self.lblNLP_solver_mode, self.cmbNLP_solver_mode,
+                                self.lblIPOPT_scaling_method, self.cmbIPOPT_scaling_method,
                                 self.lblquiet_NLP, self.chkquiet_NLP,
                                 self.lblenable_NLP_chaperone, self.chkenable_NLP_chaperone,
                                 self.lblNLP_stop_on_goal_attain, self.chkNLP_stop_on_goal_attain,
@@ -198,6 +203,7 @@ class SolverOptionsPanel(wx.lib.scrolledpanel.ScrolledPanel):
         #bindings
         self.cmbInnerLoopSolver.Bind(wx.EVT_COMBOBOX, self.ChangeInnerLoopSolver)
         self.cmbNLP_solver_type.Bind(wx.EVT_COMBOBOX, self.ChangeNLP_solver_type)
+        self.cmbIPOPT_scaling_method.Bind(wx.EVT_COMBOBOX, self.ChangeIPOPT_scaling_method)
         self.cmbNLP_solver_mode.Bind(wx.EVT_COMBOBOX, self.ChangeNLP_solver_mode)
         self.chkquiet_NLP.Bind(wx.EVT_CHECKBOX, self.Changequiet_NLP)
         self.chkenable_NLP_chaperone.Bind(wx.EVT_CHECKBOX, self.Changeenable_NLP_chaperone)
@@ -598,6 +604,11 @@ class SolverOptionsPanel(wx.lib.scrolledpanel.ScrolledPanel):
             self.chkseed_MBH.Show(True)
         self.lblseed_MBH.SetLabel("Seed Filament Walker?" if self.missionoptions.run_inner_loop == 4 else "Seed MBH?")
 
+        show_scaling = self.missionoptions.NLP_solver_type == 2 and self.missionoptions.run_inner_loop in (1, 3, 4)
+        self.lblIPOPT_scaling_method.Show(show_scaling)
+        self.cmbIPOPT_scaling_method.Show(show_scaling)
+        self.cmbIPOPT_scaling_method.SetSelection(self.missionoptions.IPOPT_scaling_method)
+
         show_snopt_controls = (
             self.missionoptions.NLP_solver_type == 0
             and self.missionoptions.run_inner_loop in [1, 3, 4]
@@ -623,6 +634,15 @@ class SolverOptionsPanel(wx.lib.scrolledpanel.ScrolledPanel):
         selection = self.cmbNLP_solver_type.GetSelection()
         if selection != wx.NOT_FOUND:
             self.missionoptions.NLP_solver_type = self.NLP_solver_type_values[selection]
+            if self.missionoptions.NLP_solver_type != 2:
+                self.missionoptions.IPOPT_scaling_method = 0
+        self.update()
+
+    def ChangeIPOPT_scaling_method(self, e):
+        e.Skip()
+        selection = self.cmbIPOPT_scaling_method.GetSelection()
+        if selection != wx.NOT_FOUND:
+            self.missionoptions.IPOPT_scaling_method = selection
         self.update()
 
     def ChangeNLP_solver_mode(self, e):

@@ -15,10 +15,11 @@ namespace
 
     struct Mission : EMTG::problem
     {
-        enum Fault { Throw, Partial, MissingRow, BadObjective, BadDerivative };
+        enum Fault { Throw, Partial, MissingRow, BadObjective };
         Fault fault = Throw;
         size_t failCall = 1;
         size_t calls = 0;
+        size_t derivativeCalls = 0;
         int reports = 0;
 
         Mission()
@@ -72,8 +73,9 @@ namespace
             f[1] = 0.0;
             if (derivatives)
             {
+                ++derivativeCalls;
                 g[1] = 0.0;
-                g[0] = fail && fault == BadDerivative ? std::numeric_limits<double>::quiet_NaN() : 2.0;
+                g[0] = 2.0;
             }
         }
     };
@@ -116,15 +118,17 @@ void test_mbh_evaluation_failures()
         require(search.run() == 0 && !solver.starts, "invalid unscreened start initiated a solve");
     }
 
-    for (auto fault : { Mission::Throw, Mission::BadDerivative })
+    for (bool screen : { false, true })
     {
         Mission m;
-        m.options.enable_Scalatron = true;
-        m.failCall = 2; // The screen succeeds, then the derivative refresh fails.
-        m.fault = fault;
+        m.options.enable_Scalatron = true; // Legacy files must stay value-only.
+        m.options.IPOPT_scaling_method = 1;
+        m.options.checkFeasibilityTolInMBHToSkipNLP = screen;
+        m.failCall = 99;
         Solver solver;
         MBH search(&m, &solver);
-        require(search.run() == 0 && !solver.starts, "bad derivative refresh initiated a solve");
+        require(search.run() == 1 && solver.starts == 1 && m.derivativeCalls == 0 && m.calls == 3,
+            "MBH evaluated derivatives or repeated screening outside the solver");
     }
 
     for (bool crash : { false, true })

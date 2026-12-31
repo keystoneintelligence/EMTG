@@ -21,10 +21,12 @@ scripts/*
 !scripts/audit-linux-dependencies.sh
 !scripts/audit-windows-dependencies.ps1
 !scripts/audit-release-paths.py
+!scripts/benchmark_ipopt_scaling.py
 !scripts/build_test_ephemeris.py
 !scripts/check_ipopt_feasible_start.py
 !scripts/prepare_test_ephemeris.py
 !scripts/check_filament_finder.py
+!scripts/check_ipopt_scaling.py
 !scripts/check_spice_derivatives.py
 !scripts/check_acs_mass.py
 !scripts/check_feasible_start.py
