@@ -95,41 +95,49 @@ namespace EMTG
             switch (status)
             {
             case Solve_Succeeded:
-                return { NLPSolveStatus::Converged, true };
+                return { NLPSolveStatus::Converged, true, "converged" };
             case Solved_To_Acceptable_Level:
-                return { NLPSolveStatus::Acceptable, true };
+                return { NLPSolveStatus::Acceptable, true, "acceptable" };
             case Search_Direction_Becomes_Too_Small:
                 // Stagnation alone gives no certificate of stationarity.
-                return { NLPSolveStatus::Failed, false };
+                return { NLPSolveStatus::Failed, false, "stagnation" };
             case Feasible_Point_Found:
-                return { NLPSolveStatus::FeasiblePoint, true };
+                return { NLPSolveStatus::FeasiblePoint, true, "feasible_point" };
             case Maximum_Iterations_Exceeded:
-                return { NLPSolveStatus::MaxIterations, false };
+                return { NLPSolveStatus::MaxIterations, false, "iteration_limit" };
             case Maximum_CpuTime_Exceeded:
             case Maximum_WallTime_Exceeded:
-                return { NLPSolveStatus::MaxTime, false };
+                return { NLPSolveStatus::MaxTime, false, "time_limit" };
             case User_Requested_Stop:
                 if (callbackFailed)
-                    return { NLPSolveStatus::Failed, false };
+                    return { NLPSolveStatus::Failed, false, "evaluation_failure" };
                 if (stoppedOnTimeLimit)
-                    return { NLPSolveStatus::MaxTime, false };
-                return { NLPSolveStatus::UserStopped, stoppedOnGoalAttain };
+                    return { NLPSolveStatus::MaxTime, false, "time_limit" };
+                return { NLPSolveStatus::UserStopped, stoppedOnGoalAttain,
+                    stoppedOnGoalAttain ? "objective_goal" : "user_stop" };
             case Invalid_Option:
-                return { NLPSolveStatus::Failed, false, "Invalid_Option, check IPOPT settings and IPOPT_options_file" };
+                return { NLPSolveStatus::Failed, false, "invalid_option", "Invalid_Option, check IPOPT settings and IPOPT_options_file" };
             case Invalid_Problem_Definition:
-                return { NLPSolveStatus::Failed, false, "Invalid_Problem_Definition" };
+                return { NLPSolveStatus::Failed, false, "solver_error", "Invalid_Problem_Definition" };
             case Not_Enough_Degrees_Of_Freedom:
-                return { NLPSolveStatus::Failed, false, "Not_Enough_Degrees_Of_Freedom" };
+                return { NLPSolveStatus::Failed, false, "solver_error", "Not_Enough_Degrees_Of_Freedom" };
             case Unrecoverable_Exception:
-                return { NLPSolveStatus::Failed, false, "Unrecoverable_Exception" };
+                return { NLPSolveStatus::Failed, false, "solver_error", "Unrecoverable_Exception" };
             case NonIpopt_Exception_Thrown:
-                return { NLPSolveStatus::Failed, false, "NonIpopt_Exception_Thrown" };
+                return { NLPSolveStatus::Failed, false, "solver_error", "NonIpopt_Exception_Thrown" };
             case Insufficient_Memory:
-                return { NLPSolveStatus::Failed, false, "Insufficient_Memory" };
+                return { NLPSolveStatus::Failed, false, "solver_error", "Insufficient_Memory" };
             case Internal_Error:
-                return { NLPSolveStatus::Failed, false, "Internal_Error" };
+                return { NLPSolveStatus::Failed, false, "solver_error", "Internal_Error" };
+            case Infeasible_Problem_Detected:
+                return { NLPSolveStatus::Failed, false, "infeasible" };
+            case Invalid_Number_Detected:
+            case Restoration_Failed:
+            case Error_In_Step_Computation:
+            case Diverging_Iterates:
+                return { NLPSolveStatus::Failed, false, "numerical_failure" };
             default:
-                return { NLPSolveStatus::Failed, false };
+                return { NLPSolveStatus::Failed, false, "solver_failure" };
             }
         }
 
@@ -567,6 +575,7 @@ namespace EMTG
                 this->ipopt_bound_multipliers_upper.data(),
                 this);
 
+            report.rawCode = static_cast<int>(status);
             const auto& source = myProblem->ipoptOptionsSource;
             if (source != "none" && read_options_file(source) != myProblem->ipoptOptionsContents)
                 throw FatalNLPError("IPOPT options changed during solve: " + source);
@@ -579,7 +588,8 @@ namespace EMTG
                 this->stoppedOnTimeLimit,
                 this->callbackFailed);
             if (status == User_Requested_Stop && stoppedOnFilament && !callbackFailed && !stoppedOnTimeLimit)
-                statusMapping = { NLPSolveStatus::FeasiblePoint, true };
+                statusMapping = { NLPSolveStatus::FeasiblePoint, true, "feasible_point" };
+            report.reason = statusMapping.reason;
             if (statusMapping.fatalError)
             {
                 this->set_solver_status(statusMapping.status, static_cast<int>(status), false);
@@ -607,6 +617,7 @@ namespace EMTG
                     : this->feasibility_metric_NLP_incumbent < returnedPointFeasibility;
                 if (recover)
                 {
+                    report.source = "chaperone";
                     // Keep the physical vector paired with its evaluated F. Scaling
                     // back from solver coordinates can lose small offsets.
                     this->X_unscaled = this->X_NLP_incumbent_unscaled;
@@ -629,6 +640,7 @@ namespace EMTG
                     && returnedPointFeasibility <= std::min(1.0e-6, 10 * tolerance)
                     && try_equality_correction())
                 {
+                    report.source = "equality_correction";
                     std::cout << "IPOPT time limit (code " << status
                               << "). Chaperone recovered feasibility with one equality correction: "
                               << returnedPointFeasibility << " -> " << feasibility_metric_NLP_incumbent
@@ -1163,10 +1175,10 @@ namespace EMTG
         }
 
         bool IPOPT_CALLCONV IPOPT_interface::intermediate_callback(ipindex,
-            ipindex,
+            ipindex iteration,
             ipnumber,
             ipnumber,
-            ipnumber,
+            ipnumber dualInfeasibility,
             ipnumber,
             ipnumber,
             ipnumber,
@@ -1179,6 +1191,8 @@ namespace EMTG
 
             try
             {
+                self->report.iterations = iteration;
+                self->report.lastDualInfeasibility = dualInfeasibility;
                 if (!GetIpoptCurrentIterate(self->myIPOPT,
                     false,
                     static_cast<ipindex>(self->nX),

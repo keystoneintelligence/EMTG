@@ -19,6 +19,7 @@
 //SNOPT interface
 
 #include "SNOPT_interface.h"
+#include "SNOPTStatus.h"
 #include <algorithm>
 #include <time.h>
 #include <cmath>
@@ -241,6 +242,9 @@ namespace EMTG
             this->set_solver_status(this->inform < 10 ? NLPSolveStatus::Converged : NLPSolveStatus::Failed,
                 static_cast<int>(this->inform),
                 this->inform < 10);
+            // Preserve legacy selection while reporting the precise INFO code.
+            if (report.reason.empty())
+                report.reason = MapSNOPTTermination(this->inform);
 
             //unscale the various things that might need to be uncaled
             this->unscaleX();
@@ -274,6 +278,7 @@ namespace EMTG
                     // Both incumbent point and NLP exit point are feasible
                     if (this->J_NLP_incumbent < this->getMissionF().front())
                     {
+                        report.source = "chaperone";
                         this->X_unscaled = this->X_NLP_incumbent_unscaled;
                         this->X_scaled = this->X_NLP_incumbent_scaled;
                         this->F = this->F_NLP_incumbent;
@@ -289,6 +294,7 @@ namespace EMTG
                 else if (this->feasibility_metric_NLP_incumbent < worst_feasibility
                     && this->feasibility_metric_NLP_incumbent < this->myOptions.get_feasibility_tolerance())
                 {
+                    report.source = "chaperone";
                     this->X_unscaled = this->X_NLP_incumbent_unscaled;
                     this->X_scaled = this->X_NLP_incumbent_scaled;
                     this->F = this->F_NLP_incumbent;
@@ -297,6 +303,7 @@ namespace EMTG
                 }
                 else if (this->feasibility_metric_NLP_incumbent < worst_feasibility)
                 {
+                    report.source = "chaperone";
                     this->X_unscaled = this->X_NLP_incumbent_unscaled;
                     this->X_scaled = this->X_NLP_incumbent_scaled;
                     this->F = this->F_NLP_incumbent;
@@ -531,6 +538,7 @@ namespace EMTG
             {
                 if (!self->myOptions.get_quiet_NLP())
                     std::cout << "NLP goal satisfied, exiting NLP" << std::endl;
+                self->report.reason = "objective_goal";
                 *Status = -2;
             }
 
@@ -548,6 +556,7 @@ namespace EMTG
             {
                 if (!self->myOptions.get_quiet_NLP())
                     std::cout << "Exceeded NLP time limit of " << self->myOptions.get_max_run_time_seconds() << " seconds. Aborting NLP run." << std::endl;
+                self->report.reason = "time_limit";
                 *Status = -2;
             }
 

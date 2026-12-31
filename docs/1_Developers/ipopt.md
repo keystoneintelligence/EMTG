@@ -1,5 +1,8 @@
 # IPOPT backend
 
+See [native solver results](solver_results.md) for machine-readable termination,
+feasibility, convergence and attempt history in `<mission_name>.result.json`.
+
 IPOPT is EMTG's default nonlinear-programming backend. SNOPT remains optional
 for licensed users. The managed Windows and experimental Ubuntu builds use
 IPOPT 3.14.11; the separate Linux solver CI graph uses 3.14.19. The adapter targets
@@ -239,7 +242,8 @@ reproduction instructions](../benchmarks/ipopt_scaling.md).
   optimization.
 - If IPOPT rejects an option in a selected file, EMTG reports `Invalid_Option`
   and exits with solver error code `4`, even when the starting point is feasible.
-  Direct NLP and basin hopping both stop before writing a mission result.
+  Direct NLP and basin hopping both stop before writing a mission trajectory.
+  The JSON result records the failed solve.
 - `snopt_major_iterations` maps to IPOPT `max_iter`; `snopt_max_run_time` maps
   to `max_wall_time` and is backed by EMTG's intermediate callback. SNOPT minor
   iterations and `NLP_max_step` have no exact IPOPT equivalent and are not

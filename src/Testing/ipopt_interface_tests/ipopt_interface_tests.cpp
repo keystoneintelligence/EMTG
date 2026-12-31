@@ -3,6 +3,7 @@
 // without mission-model or SPICE noise.
 
 #include "IPOPT_interface.h"
+#include "SNOPTStatus.h"
 #include "FlightTimeStarts.h"
 #include "EqualityCorrection.h"
 #include "ScalatronPJRN.h"
@@ -274,6 +275,24 @@ namespace
             "callback failure mapping");
         require(MapIPOPTStatus(Invalid_Number_Detected, false, false, false).status == NLPSolveStatus::Failed,
             "invalid-number mapping");
+        for (auto code : { Invalid_Number_Detected, Restoration_Failed, Error_In_Step_Computation, Diverging_Iterates })
+            require(std::string(MapIPOPTStatus(code, false, false, false).reason) == "numerical_failure",
+                "missing numerical failure reason");
+        require(std::string(MapSNOPTTermination(1)) == "converged"
+                && std::string(MapSNOPTTermination(2)) == "feasible_point"
+                && std::string(MapSNOPTTermination(3)) == "accuracy_not_reached"
+                && std::string(MapSNOPTTermination(32)) == "iteration_limit"
+                && std::string(MapSNOPTTermination(34)) == "time_limit"
+                && std::string(MapSNOPTTermination(42)) == "numerical_failure", "SNOPT INFO mapping");
+
+        EMTG::SolveAttempt point;
+        point.accepted = true;
+        point.feasible = true;
+        point.reason = MapIPOPTStatus(Solved_To_Acceptable_Level, false, false, false).reason;
+        require(point.optimality(true) == "acceptable" && point.optimality(false) == "not_applicable",
+                "acceptable convergence requires Optimize mode");
+        point.source = "chaperone";
+        require(point.optimality(true) == "unverified", "incumbent inherited solver optimality");
         for (auto code : { Invalid_Option, Invalid_Problem_Definition, Not_Enough_Degrees_Of_Freedom,
                            Unrecoverable_Exception, NonIpopt_Exception_Thrown, Insufficient_Memory, Internal_Error })
         {
@@ -909,7 +928,11 @@ namespace
                 solver.setX0_scaled({ (x - 10.0) / 2.0, (y + 3.0) / 4.0 });
             else
                 solver.setX0_unscaled({ x, y });
-            solver.run_NLP(scaled);
+            solver.run_recorded(problem, scaled, problem.solverResult.attempts.size() + 1);
+            const auto& attempt = problem.solverResult.attempts.back();
+            require(attempt.source == "chaperone" && attempt.reason == "iteration_limit"
+                    && attempt.feasible == true && attempt.optimality(true) == "unverified",
+                    "feasible incumbent mislabeled as converged");
             require_close(solver.getX_unscaled()[0] _GETVALUE, x, 0.0, "recovered seed x");
             require_close(solver.getX_unscaled()[1] _GETVALUE, y, 0.0, "recovered seed y");
             require_close(solver.getF()[1] _GETVALUE, 14.0, 0.0, "recovered seed equality");
@@ -1024,6 +1047,11 @@ namespace
             mission.options.NLP_max_run_time = 1;
             mission.options.enable_NLP_chaperone = true;
             require(mission.optimize(), "timeout did not produce an evaluable result");
+            const auto& attempt = mission.solverResult.attempts.at(0);
+            require(mission.solverResult.selectedAttempt == 1 && attempt.reason == "time_limit"
+                    && attempt.feasible == !reject && attempt.optimality(true) == "unverified"
+                    && (reject || attempt.source == "equality_correction"),
+                    "incorrect time-limited mission result");
             require(mission.firstOptimizationFeasible == !reject && mission.numberOfSolutionAttempts == 1,
                     "first solve statistics must reflect the chaperone's verified result");
             require_close(mission.F.front(), mission.getUnscaledObjective(), 0.0, "stale objective");
@@ -1203,9 +1231,13 @@ namespace
                 options.set_objective_goal(goal);
                 IPOPT_interface solver(&problem, options);
                 solver.setX0_unscaled({ 8.0 });
-                solver.run_NLP(false);
+                solver.run_recorded(problem, false, 1);
                 require_close(solver.getF().front(), 0.5, 1e-12, "unexpected flight-time J");
                 const bool met = 0.5 < goal;
+                const auto& attempt = problem.solverResult.attempts.at(0);
+                require(attempt.reason == (met ? "objective_goal" : "iteration_limit")
+                        && attempt.iterations == 0 && attempt.feasible == true
+                        && attempt.optimality(true) == "unverified", "incorrect goal report");
                 require(solver.getLastSolveStatus() == (met ? NLPSolveStatus::UserStopped : NLPSolveStatus::MaxIterations),
                     "incorrect flight-time stop for goal " + std::to_string(goal));
                 require(solver.getLastSolveWasAcceptable() == met, "incorrect goal acceptance");

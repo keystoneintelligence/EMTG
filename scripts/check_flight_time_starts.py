@@ -161,6 +161,12 @@ def native_mission(exe, root, source):
     check('Number of solution attempts: 4\n' in report and log.count('IPOPT scaling attempt ') == 4, log)
     winner = result['best']['directory']
     index = int(winner.split('-')[-1]) if winner != 'input' else 0
+    outcome = json.loads(next((root / 'native').glob('*.result.json')).read_text(encoding='utf8'))
+    check(outcome['selected_flight_time_start'] == index and len(outcome['attempts']) == 4, outcome)
+    if outcome['selected_attempt']:
+        selected = outcome['attempts'][outcome['selected_attempt'] - 1]
+        check(selected['flight_time_start'] == index and selected['raw_solver_code'] == outcome['raw_solver_code'],
+              outcome)
     check(f'Selected flight-time start (0 for original): {index}\n' in report, winner)
     check((root / 'native/XFfile.csv').read_bytes() == (driver / winner / 'XFfile.csv').read_bytes(), winner)
 

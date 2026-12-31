@@ -1,5 +1,6 @@
 """Verify IPOPT option-file isolation and explicit overrides on Earth–Mars."""
 from pathlib import Path
+import json
 import re
 import subprocess
 import sys
@@ -30,6 +31,14 @@ def main(executable, root):
         if result.returncode or not iterations or 'EMTG run complete.' not in log:
             raise AssertionError(log[-1500:])
         report, = work.glob('*.emtg')
+        outcome = json.loads((work / 'FilamentMars.result.json').read_text(encoding='utf8'))
+        if [a['iteration_count'] for a in outcome['attempts']] != [
+                int(n) for n in re.findall(r'Number of Iterations\.*:\s*(\d+)', log)]:
+            raise AssertionError(outcome)
+        if name == 'clean' and (outcome['termination_reason'] != 'converged'
+                                or not outcome['converged'] or outcome['raw_solver_code'] != 0
+                                or outcome['attempts'][0]['last_dual_infeasibility'] is None):
+            raise AssertionError(outcome)
         print(name, iterations[1], report.name, flush=True)
         return int(iterations[1]), report.read_text(encoding='utf8'), log
 

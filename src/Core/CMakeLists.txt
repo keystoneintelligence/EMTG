@@ -1,5 +1,6 @@
 # main EMTG library files
 set(CORE_HEADERS ${CORE_HEADERS} ${CMAKE_CURRENT_SOURCE_DIR}/chinchilla.h
+                                 ${CMAKE_CURRENT_SOURCE_DIR}/SolverResult.h
                                  ${CMAKE_CURRENT_SOURCE_DIR}/doubleType.h
 								 ${CMAKE_CURRENT_SOURCE_DIR}/EMTG_enums.h
 								 ${CMAKE_CURRENT_SOURCE_DIR}/journeyoptions.h
@@ -8,6 +9,7 @@ set(CORE_HEADERS ${CORE_HEADERS} ${CMAKE_CURRENT_SOURCE_DIR}/chinchilla.h
                                  ${CMAKE_CURRENT_SOURCE_DIR}/EMTG_defs.h)
 						
 set(CORE_SOURCE ${CORE_SOURCE} ${CMAKE_CURRENT_SOURCE_DIR}/journeyoptions.cpp
+                               ${CMAKE_CURRENT_SOURCE_DIR}/SolverResult.cpp
 							   ${CMAKE_CURRENT_SOURCE_DIR}/missionoptions.cpp
 							   ${CMAKE_CURRENT_SOURCE_DIR}/problem.cpp)
 					

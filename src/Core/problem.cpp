@@ -143,7 +143,7 @@ namespace EMTG
 
         // Each attempt owns its scaling, multipliers and chaperone. Reuse only
         // the physical input. Never seed a retry with a failed endpoint.
-        DirectAttempt solve_direct(problem& mission, int method, std::optional<double>* inputCost, int seconds)
+        DirectAttempt solve_direct(problem& mission, int method, std::optional<double>* inputCost, int seconds, size_t sample)
         {
             Solvers::NLPoptions settings(mission.options);
             settings.set_IPOPT_scaling_method(method);
@@ -156,7 +156,7 @@ namespace EMTG
             DirectAttempt attempt;
             try
             {
-                solver->run_NLP(false);
+                solver->run_recorded(mission, false, mission.numberOfSolutionAttempts, sample);
                 mission.Xopt = solver->getX_unscaled();
             }
             catch (const Solvers::FatalNLPError&)
@@ -249,7 +249,7 @@ namespace EMTG
             StartResult run;
             run.sample = sample;
             auto& winner = run.winner;
-            winner = solve_direct(mission, options.IPOPT_scaling_method, &input, remaining());
+            winner = solve_direct(mission, options.IPOPT_scaling_method, &input, remaining(), sample);
             run.attempt = mission.numberOfSolutionAttempts;
             run.completed = double(clock() - origin) / CLOCKS_PER_SEC;
             if (!sample && winner.result)
@@ -265,7 +265,7 @@ namespace EMTG
                     std::cout << "Flight-time start timeout reached before alternate solve." << std::endl;
                 else
                 {
-                    auto second = solve_direct(mission, options.IPOPT_alternate_scaling_method, nullptr, seconds);
+                    auto second = solve_direct(mission, options.IPOPT_alternate_scaling_method, nullptr, seconds, sample);
                     if (second.beats(winner, options.NLP_solver_mode))
                     {
                         run.attempt = mission.numberOfSolutionAttempts;
@@ -354,6 +354,7 @@ namespace EMTG
     bool problem::optimize() 
     {
         bool successfully_optimized = false;
+        solverResult = {};
         this->retainedInitialGuess = false;
         ipoptOptionsSource.clear();
         ipoptOptionsContents.clear();
@@ -519,6 +520,8 @@ namespace EMTG
                     }
                     options.outputfile = options.working_directory + "//FAILURE_" + options.mission_name + ".emtg";
                 }
+                else if (this->number_of_solutions)
+                    solverResult.selectedAttempt = indexOfBestSolutionAttempt;
 
                 if (!solver.evaluate_point(this->Xopt))
                 {
@@ -596,6 +599,7 @@ namespace EMTG
                     return false;
                 }
                 this->selectedFlightTimeStart = best.sample;
+                solverResult.selectedAttempt = best.attempt;
                 this->Xopt = std::move(best.winner.x);
                 if (!best.attempt)
                 {

@@ -20,6 +20,7 @@ namespace EMTG
         {
             NLPSolveStatus status;
             bool solverAcceptedPoint;
+            const char* reason;
             const char* fatalError = nullptr;
         };
 

@@ -239,6 +239,41 @@ namespace EMTG
             reset_evaluation_cache();
         }
 
+        void NLP_interface::run_recorded(problem& mission, bool scaled, size_t attempt, size_t flightTimeStart)
+        {
+            report = {};
+            report.number = attempt;
+            report.flightTimeStart = flightTimeStart;
+            report.timeLimit = myOptions.get_max_run_time_seconds();
+            if (mission.options.NLP_solver_type == 2)
+                report.scalingMethod = myOptions.get_IPOPT_scaling_method();
+
+            const auto began = SolverResult::Clock::now();
+            const auto finish = [&]()
+            {
+                report.seconds = std::chrono::duration<double>(SolverResult::Clock::now() - began).count();
+                mission.solverResult.attempts.push_back(report);
+            };
+            try
+            {
+                run_NLP(scaled);
+            }
+            catch (...)
+            {
+                report.source = "none";
+                if (report.reason.empty())
+                    report.reason = "solver_error";
+                finish();
+                throw;
+            }
+
+            report.accepted = lastSolveWasAcceptable;
+            if (report.reason.empty())
+                report.reason = "unknown";
+            report.measure(mission, X_unscaled, getMissionF());
+            finish();
+        }
+
         void NLP_interface::reset_solver_state(const std::string& solverNameIn)
         {
             this->solverName = solverNameIn;
@@ -252,6 +287,7 @@ namespace EMTG
         {
             this->lastSolveStatus = status;
             this->lastSolveReturnCode = returnCode;
+            report.rawCode = returnCode;
             this->lastSolveWasAcceptable = wasAcceptable;
         }
 
