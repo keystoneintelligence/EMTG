@@ -63,7 +63,9 @@ function Initialize-EmtgVisualStudio {
     $Environment = cmd.exe /d /s /c "`"$VsDevCmd`" -arch=x64 -host_arch=x64 >nul && set"
     if ($LASTEXITCODE -ne 0) { throw 'Visual Studio environment initialization failed' }
     $Environment | ForEach-Object {
-        if ($_ -match '^([^=]+)=(.*)$') { Set-Item -Path "Env:$($Matches[1])" -Value $Matches[2] }
+        # Windows PowerShell deletes variables when assigned an empty string.
+        # Leave inherited empty settings (including GIT_CONFIG_VALUE_n) intact.
+        if ($_ -match '^([^=]+)=(.+)$') { Set-Item -Path "Env:$($Matches[1])" -Value $Matches[2] }
     }
     # Repeated setup in one shell must not keep duplicating the search path.
     $env:PATH = ((($env:PATH -split ';') + ($OriginalPath -split ';')) |

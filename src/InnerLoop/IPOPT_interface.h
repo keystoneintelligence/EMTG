@@ -52,6 +52,8 @@ namespace EMTG
             void assemble_objective_gradient(ipnumber* gradient) const;
             double jacobian_value(const JacobianEntry& entry) const;
             void save_incumbent(double worstFeasibility);
+            double update_feasibility();
+            bool try_equality_correction();
             bool process_current_iteration();
             bool set_current_scaled_x(const ipindex n, const ipnumber* x);
             bool current_functions_are_finite(const bool needG) const;

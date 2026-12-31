@@ -9,11 +9,27 @@ SUITES = {"python": ("python", None, False), "fast-ctest": ("fast", None, True),
           "aeps": ("aeps", 4, True), "package": ("package", 2, True)}
 
 
-def summarize(root):
+FAST = ("python", "fast-configure", "fast-build", "fast-ctest")
+BOUNDED = ("provenance-before", "provenance-staged", "universe", "bounded-native")
+SCOPES = {
+    "fast": FAST,
+    "bounded": BOUNDED,
+    "full": (*FAST, *BOUNDED, "release-ctest", "aeps", "provenance-package", "package",
+             "dll-audit", "path-audit", "offline-build", "offline-identity"),
+}
+
+
+def summarize(root, scope=None):
     commands = json.loads((root / "commands.json").read_text(encoding="utf-8-sig"))
     if isinstance(commands, dict):
         commands = [commands]
     summary = {"commands": commands, "suites": {}, "failures": []}
+    if scope is not None:
+        summary["scope"] = scope
+        recorded = {command["name"] for command in commands}
+        for name in SCOPES[scope]:
+            if name not in recorded:
+                summary["failures"].append(name + ": missing qualification step")
     if not commands:
         summary["failures"].append("no commands recorded")
     for command in commands:
@@ -41,8 +57,9 @@ def summarize(root):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
+    parser.add_argument("--scope", choices=SCOPES, help="require every step of this Windows check")
     args = parser.parse_args()
-    summary = summarize(args.root)
+    summary = summarize(args.root, args.scope)
     (args.root / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(summary, indent=2))
     return int(not summary["passed"])

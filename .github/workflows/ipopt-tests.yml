@@ -15,6 +15,46 @@ on:
       - main
 
 jobs:
+  windows-bounded:
+    name: Windows IPOPT bounded qualification
+    # The full release job already runs these cases on master.
+    if: github.event_name == 'pull_request'
+    runs-on: windows-2022
+    timeout-minutes: 180
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install qualification dependencies
+        run: python -m pip install -r requirements-qualification.txt
+      - name: Restore managed Windows dependencies
+        uses: actions/cache/restore@v5
+        with:
+          path: _local/vcpkg-cache
+          key: emtg-windows-vcpkg-${{ github.run_id }}
+          restore-keys: emtg-windows-vcpkg-
+      - name: Build and test the Windows release executable
+        run: .\build.ps1
+      - name: Run the bounded release cases
+        run: .\qualify.cmd -SkipBuild -BoundedOnly
+      - name: Verify tracked sources
+        run: git diff --exit-code
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-bounded
+          path: |
+            _local/q*/*.log
+            _local/q*/*.xml
+            _local/q*/*.json
+            _local/q*/*.txt
+            _local/q*/n/**
+
   linux-ipopt-only:
     name: Linux IPOPT-only build and analytic regression
     runs-on: ubuntu-latest
