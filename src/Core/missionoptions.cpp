@@ -75,6 +75,9 @@ namespace EMTG
         this->snopt_minor_iterations = 500;
         this->NLP_max_run_time = 15;
         this->enable_Scalatron = (bool) 1;
+        this->IPOPT_scaling_method = 0;
+        this->IPOPT_scaling_policy = (IPOPTScalingPolicy) 0;
+        this->IPOPT_alternate_scaling_method = -1;
         this->enable_NLP_chaperone = (bool) 1;
         this->seed_MBH = (bool) 0;
         this->skip_first_nlp_run = (bool) 0;
@@ -272,6 +275,12 @@ namespace EMTG
         this->snopt_minor_iterations_upperBound = SIZE_MAX;
         this->NLP_max_run_time_lowerBound = 0;
         this->NLP_max_run_time_upperBound = INT_MAX;
+        this->IPOPT_scaling_method_lowerBound = 0;
+        this->IPOPT_scaling_method_upperBound = 2;
+        this->IPOPT_scaling_policy_lowerBound = (IPOPTScalingPolicy) 0;
+        this->IPOPT_scaling_policy_upperBound = (IPOPTScalingPolicy) 2;
+        this->IPOPT_alternate_scaling_method_lowerBound = -1;
+        this->IPOPT_alternate_scaling_method_upperBound = 2;
         this->NLP_objective_goal_lowerBound = -math::LARGE;
         this->NLP_objective_goal_upperBound = math::LARGE;
         this->NLP_write_output_check_time_lowerBound = 1;
@@ -836,6 +845,45 @@ namespace EMTG
         if (linecell[0] == "enable_Scalatron")
         {
             this->enable_Scalatron = (bool) std::stoi(linecell[1]);
+            return;
+        }
+        if (linecell[0] == "IPOPT_scaling_method")
+        {
+            if (linecell.size() < 2 || (linecell[1] != "0" && linecell[1] != "1" && linecell[1] != "2"))
+                throw std::invalid_argument("Invalid IPOPT_scaling_method value.");
+            this->IPOPT_scaling_method = std::stoi(linecell[1]);
+
+            //bounds check
+            if (this->IPOPT_scaling_method < this->IPOPT_scaling_method_lowerBound || this->IPOPT_scaling_method > this->IPOPT_scaling_method_upperBound)
+            {
+                throw std::out_of_range("Input option IPOPT_scaling_method is out of bounds on line " + std::to_string(lineNumber) + ". Value is " + std::to_string(this->IPOPT_scaling_method) + ", bounds are [" + std::to_string(this->IPOPT_scaling_method_lowerBound) + ", " + std::to_string(this->IPOPT_scaling_method_upperBound) + "].");
+            }
+            return;
+        }
+        if (linecell[0] == "IPOPT_scaling_policy")
+        {
+            if (linecell.size() < 2 || (linecell[1] != "0" && linecell[1] != "1" && linecell[1] != "2"))
+                throw std::invalid_argument("Invalid IPOPT_scaling_policy value.");
+            this->IPOPT_scaling_policy = (IPOPTScalingPolicy) std::stoi(linecell[1]);
+
+            //bounds check
+            if (this->IPOPT_scaling_policy < this->IPOPT_scaling_policy_lowerBound || this->IPOPT_scaling_policy > this->IPOPT_scaling_policy_upperBound)
+            {
+                throw std::out_of_range("Input option IPOPT_scaling_policy is out of bounds on line " + std::to_string(lineNumber) + ". Value is " + std::to_string(this->IPOPT_scaling_policy) + ", bounds are [" + std::to_string(this->IPOPT_scaling_policy_lowerBound) + ", " + std::to_string(this->IPOPT_scaling_policy_upperBound) + "].");
+            }
+            return;
+        }
+        if (linecell[0] == "IPOPT_alternate_scaling_method")
+        {
+            if (linecell.size() < 2 || (linecell[1] != "-1" && linecell[1] != "0" && linecell[1] != "1" && linecell[1] != "2"))
+                throw std::invalid_argument("Invalid IPOPT_alternate_scaling_method value.");
+            this->IPOPT_alternate_scaling_method = std::stoi(linecell[1]);
+
+            //bounds check
+            if (this->IPOPT_alternate_scaling_method < this->IPOPT_alternate_scaling_method_lowerBound || this->IPOPT_alternate_scaling_method > this->IPOPT_alternate_scaling_method_upperBound)
+            {
+                throw std::out_of_range("Input option IPOPT_alternate_scaling_method is out of bounds on line " + std::to_string(lineNumber) + ". Value is " + std::to_string(this->IPOPT_alternate_scaling_method) + ", bounds are [" + std::to_string(this->IPOPT_alternate_scaling_method_lowerBound) + ", " + std::to_string(this->IPOPT_alternate_scaling_method_upperBound) + "].");
+            }
             return;
         }
         if (linecell[0] == "enable_NLP_chaperone")
@@ -2418,10 +2466,28 @@ namespace EMTG
     
         if (this->enable_Scalatron != 1 || writeAll)
         {
-            optionsFileStream << "#Enable Scalatron?" << std::endl;
+            optionsFileStream << "#Legacy flag retained for compatibility only. Select scaling with IPOPT_scaling_method." << std::endl;
             optionsFileStream << "enable_Scalatron " << this->enable_Scalatron << std::endl;
         }
     
+        if (this->IPOPT_scaling_method != 0 || writeAll)
+        {
+            optionsFileStream << "#IPOPT scaling method (0 EMTG only, 1 Scalatron PJRN, 2 IPOPT gradient-based)" << std::endl;
+            optionsFileStream << "IPOPT_scaling_method " << this->IPOPT_scaling_method << std::endl;
+        }
+
+        if (this->IPOPT_scaling_policy != 0 || writeAll)
+        {
+            optionsFileStream << "#Direct IPOPT scaling policy (0 single solve, 1 retry on failure, 2 compare both). Limits apply per solve." << std::endl;
+            optionsFileStream << "IPOPT_scaling_policy " << this->IPOPT_scaling_policy << std::endl;
+        }
+
+        if (this->IPOPT_alternate_scaling_method != -1 || writeAll)
+        {
+            optionsFileStream << "#Alternate IPOPT scaling method (-1 unset, 0 EMTG only, 1 Scalatron PJRN, 2 IPOPT gradient-based). Retry and compare require a different method." << std::endl;
+            optionsFileStream << "IPOPT_alternate_scaling_method " << this->IPOPT_alternate_scaling_method << std::endl;
+        }
+
         if (this->enable_NLP_chaperone != 1 || writeAll)
         {
             optionsFileStream << "#Enable NLP chaperone?" << std::endl;

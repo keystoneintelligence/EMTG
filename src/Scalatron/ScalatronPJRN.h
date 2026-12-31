@@ -44,11 +44,19 @@ namespace Scalatron
 			size_t ObjectiveIndex);
 
 		//compute scale factors
-		virtual void compute_scale_factors();
+        void compute_scale_factors() override;
 
-	protected:
-		virtual void compute_objective_scaling();
+        // For adapters that already assemble derivatives in solver coordinates.
+        // Submit each (row, column) once, after combining all contributions.
+        class RowNorms
+        {
+        public:
+            explicit RowNorms(size_t rows) : maxima(rows, 0.0) {}
+            void include(size_t row, double derivative);
+            double divisor(size_t row) const;
 
-		virtual void compute_inequality_constraint_scaling();
-	};
+        private:
+            std::vector<double> maxima;
+        };
+    };
 }//end namespace Scalatron

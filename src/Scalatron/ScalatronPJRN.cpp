@@ -21,6 +21,9 @@
 //Jacob Englander 8/16/2018
 
 #include <cmath>
+#include <algorithm>
+#include <map>
+#include <stdexcept>
 #include "ScalatronPJRN.h"
 
 namespace Scalatron
@@ -39,65 +42,37 @@ namespace Scalatron
 		: ScalatronBase::ScalatronBase(X0, Xlowerbounds, Xupperbounds, F0, Flowerbounds, Fupperbounds, iGfun, jGvar, G0, ObjectiveIndex)
 	{}
 
-	//compute scale factors
-	void ScalatronPJRN::compute_scale_factors()
-	{
-		//scale objective
-		this->compute_objective_scaling();
+    // Projected Jacobian row normalization (Sagliano, Operations Research
+    // Letters 42, 2014, eq. 7). Objective and constraint rows use the same
+    // infinity norm. Kf stores divisors, whereas IPOPT expects multipliers.
+    void ScalatronPJRN::RowNorms::include(size_t row, double derivative)
+    {
+        if (!std::isfinite(derivative))
+            throw std::invalid_argument("Non-finite Scalatron derivative.");
+        double& maximum = maxima.at(row);
+        maximum = std::max(maximum, std::fabs(derivative));
+    }
 
-		//scale equality constraints
-		this->compute_equality_constraint_scaling();
+    double ScalatronPJRN::RowNorms::divisor(size_t row) const
+    {
+        const double maximum = maxima.at(row);
+        // Keep empty and stationary rows neutral. Bound both amplification
+        // and attenuation for nearly flat or extremely steep rows.
+        return maximum == 0.0 ? 1.0 : std::clamp(maximum, 1.0e-8, 1.0e8);
+    }
 
-		//scale inequality constraints
-		this->compute_inequality_constraint_scaling();
-	}//end compute_scale_factors()
+    void ScalatronPJRN::compute_scale_factors()
+    {
+        // Standalone callers supply derivatives in physical coordinates.
+        compute_X_scaling();
+        std::map<std::pair<size_t, size_t>, double> entries;
+        for (size_t k = 0; k < nG; ++k)
+            entries[{iGfun[k], jGvar[k]}] += G0[k];
 
-	void ScalatronPJRN::compute_objective_scaling()
-	{
-		size_t Findex = this->ObjectiveIndex;
-
-		double Kf_thisConstraint = 0.0;
-
-		for (size_t Gindex = 0; Gindex < this->nG; ++Gindex)
-		{
-			if (this->iGfun[Gindex] == Findex)
-			{
-				size_t Xindex = this->jGvar[Gindex];
-
-				double candidate_Kf = std::fabs(this->G0[Gindex] / this->Kx[Xindex]);
-
-				Kf_thisConstraint = (candidate_Kf > Kf_thisConstraint) ? candidate_Kf : Kf_thisConstraint;
-			}
-		}//end loop over Jacobian entries
-
-		this->Kf[Findex] = Kf_thisConstraint;
-	}//end compute_objective_scaling
-
-	void ScalatronPJRN::compute_inequality_constraint_scaling()
-	{
-		//PJRN method
-		//from Sagliano, "Performance analysis of linear and nonlinear techniques for automatic scaling of discretized control problems"
-		//Operations Research Letters 42 (2014) 213-216
-		//https://core.ac.uk/download/pdf/31014768.pdf
-		//Equation 7
-
-		for (size_t Findex : this->InequalityConstraintIndices)
-		{
-			double Kf_thisConstraint = 0.0;
-
-			for (size_t Gindex = 0; Gindex < this->nG; ++Gindex)
-			{
-				if (this->iGfun[Gindex] == Findex)
-				{
-					size_t Xindex = this->jGvar[Gindex];
-
-					double candidate_Kf = std::fabs(this->G0[Gindex] / this->Kx[Xindex]);
-
-					Kf_thisConstraint = (candidate_Kf > Kf_thisConstraint) ? candidate_Kf : Kf_thisConstraint;
-				}
-			}//end loop over Jacobian entries
-
-			this->Kf[Findex] = Kf_thisConstraint;
-		}//end loop over constraints
-	}//end compute_inequality_constraint_scaling()
+        RowNorms norms(nF);
+        for (const auto& entry : entries)
+            norms.include(entry.first.first, entry.second / Kx[entry.first.second]);
+        for (size_t row = 0; row < nF; ++row)
+            Kf[row] = norms.divisor(row);
+    }
 }//end namespace Scalatron

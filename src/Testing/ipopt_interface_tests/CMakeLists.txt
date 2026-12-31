@@ -16,6 +16,8 @@ if(WIN32)
 endif()
 
 if(BUILD_TESTING)
+    add_test(NAME EMTG.ipopt_scaling COMMAND ipopt_interface_tests --scaling)
+    set_tests_properties(EMTG.ipopt_scaling PROPERTIES LABELS "ipopt;solver;scaling;regression")
     add_test(NAME EMTG.hyperbolic_kepler COMMAND ipopt_interface_tests --hyperbolic-kepler)
     set_tests_properties(EMTG.hyperbolic_kepler PROPERTIES LABELS "ipopt;propagation;regression")
     add_test(NAME EMTG.mbh_evaluation_failures COMMAND ipopt_interface_tests --mbh-failures)
@@ -53,6 +55,10 @@ if(BUILD_TESTING)
             COMMAND "${Python3_EXECUTABLE}" -B "${EMTG_SOURCE_DIR}/scripts/check_acs_mass.py"
                 $<TARGET_FILE:EMTGv9>)
         set_tests_properties(EMTG.cli.acs_mass PROPERTIES LABELS "cli;ipopt;spice;regression")
+        add_test(NAME EMTG.cli.scaling_policy
+            COMMAND "${Python3_EXECUTABLE}" -B "${EMTG_SOURCE_DIR}/scripts/check_scaling_policy.py"
+                $<TARGET_FILE:EMTGv9>)
+        set_tests_properties(EMTG.cli.scaling_policy PROPERTIES LABELS "cli;ipopt;spice;regression")
         add_test(NAME EMTG.cli.ipopt_stationarity
             COMMAND "${Python3_EXECUTABLE}" -B "${EMTG_SOURCE_DIR}/scripts/check_ipopt_stationarity.py"
                 $<TARGET_FILE:EMTGv9>)

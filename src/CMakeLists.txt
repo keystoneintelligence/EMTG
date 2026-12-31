@@ -171,6 +171,10 @@ if(BUILD_TESTING)
     if(ENABLE_IPOPT)
         find_package(Python3 QUIET COMPONENTS Interpreter)
         if(Python3_Interpreter_FOUND)
+            add_test(NAME EMTG.cli.ipopt_scaling
+                COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/scripts/check_ipopt_scaling.py"
+                    $<TARGET_FILE:EMTGv9>)
+            set_tests_properties(EMTG.cli.ipopt_scaling PROPERTIES LABELS "cli;ipopt;scaling;regression")
             add_test(NAME EMTG.cli.spice_epoch_derivatives
                 COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/scripts/check_spice_derivatives.py"
                     $<TARGET_FILE:EMTGv9>)

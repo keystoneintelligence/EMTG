@@ -237,6 +237,8 @@ namespace EMTG
     enum InnerLoopSolverType {RUN_TRIALX, MBH, ACDE, NLP, FilamentWalker};
     const std::vector<std::string> InnerLoopSolverTypeStrings ({ "RUN_TRIALX", "MBH", "ACDE", "NLP", "FilamentWalker" });
 
+    enum IPOPTScalingPolicy { SingleSolve = 0, RetryScaling = 1, CompareScaling = 2 };
+
     enum NLPMode {FeasiblePoint, Optimize, FilamentFinder};
     const std::vector<std::string> NLPModeStrings ({ "FeasiblePoint", "Optimize", "FilamentFinder" });
 }

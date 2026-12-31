@@ -129,7 +129,13 @@ class MissionOptions(object):
         self.NLP_max_run_time = 15
         """NLP max run time (seconds)"""
         self.enable_Scalatron = 1
-        """Enable Scalatron?"""
+        """Legacy flag retained for compatibility only. Select scaling with IPOPT_scaling_method."""
+        self.IPOPT_scaling_method = 0
+        """IPOPT scaling method (0 EMTG only, 1 Scalatron PJRN, 2 IPOPT gradient-based)"""
+        self.IPOPT_scaling_policy = 0
+        """Direct IPOPT scaling policy (0 single solve, 1 retry on failure, 2 compare both). Limits apply per solve."""
+        self.IPOPT_alternate_scaling_method = -1
+        """Alternate IPOPT scaling method (-1 unset, 0 EMTG only, 1 Scalatron PJRN, 2 IPOPT gradient-based). Retry and compare require a different method."""
         self.enable_NLP_chaperone = 1
         """Enable NLP chaperone?"""
         self.seed_MBH = 0
@@ -581,6 +587,21 @@ class MissionOptions(object):
                     elif linecell[0] == "enable_Scalatron":
                         self.enable_Scalatron = int(linecell[1])
                   
+                    elif linecell[0] == "IPOPT_scaling_method":
+                        if len(linecell) < 2 or linecell[1] not in ('0', '1', '2'):
+                            raise ValueError("Invalid IPOPT_scaling_method value")
+                        self.IPOPT_scaling_method = int(linecell[1])
+
+                    elif linecell[0] == "IPOPT_scaling_policy":
+                        if len(linecell) < 2 or linecell[1] not in ('0', '1', '2'):
+                            raise ValueError("Invalid IPOPT_scaling_policy value")
+                        self.IPOPT_scaling_policy = int(linecell[1])
+
+                    elif linecell[0] == "IPOPT_alternate_scaling_method":
+                        if len(linecell) < 2 or linecell[1] not in ('-1', '0', '1', '2'):
+                            raise ValueError("Invalid IPOPT_alternate_scaling_method value")
+                        self.IPOPT_alternate_scaling_method = int(linecell[1])
+
                     elif linecell[0] == "enable_NLP_chaperone":
                         self.enable_NLP_chaperone = int(linecell[1])
                   
@@ -1194,9 +1215,21 @@ class MissionOptions(object):
                 optionsFile.write("NLP_max_run_time " + str(self.NLP_max_run_time) + "\n")
     
             if (self.enable_Scalatron != 1 or writeAll):
-                optionsFile.write("#Enable Scalatron?\n")
+                optionsFile.write("#Legacy flag retained for compatibility only. Select scaling with IPOPT_scaling_method.\n")
                 optionsFile.write("enable_Scalatron " + str(int(self.enable_Scalatron)) + "\n")
     
+            if (self.IPOPT_scaling_method != 0 or writeAll):
+                optionsFile.write("#IPOPT scaling method (0 EMTG only, 1 Scalatron PJRN, 2 IPOPT gradient-based)\n")
+                optionsFile.write("IPOPT_scaling_method " + str(self.IPOPT_scaling_method) + "\n")
+
+            if (self.IPOPT_scaling_policy != 0 or writeAll):
+                optionsFile.write("#Direct IPOPT scaling policy (0 single solve, 1 retry on failure, 2 compare both). Limits apply per solve.\n")
+                optionsFile.write("IPOPT_scaling_policy " + str(self.IPOPT_scaling_policy) + "\n")
+
+            if (self.IPOPT_alternate_scaling_method != -1 or writeAll):
+                optionsFile.write("#Alternate IPOPT scaling method (-1 unset, 0 EMTG only, 1 Scalatron PJRN, 2 IPOPT gradient-based). Retry and compare require a different method.\n")
+                optionsFile.write("IPOPT_alternate_scaling_method " + str(self.IPOPT_alternate_scaling_method) + "\n")
+
             if (self.enable_NLP_chaperone != 1 or writeAll):
                 optionsFile.write("#Enable NLP chaperone?\n")
                 optionsFile.write("enable_NLP_chaperone " + str(int(self.enable_NLP_chaperone)) + "\n")

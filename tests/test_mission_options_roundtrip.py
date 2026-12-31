@@ -1,6 +1,7 @@
 from pathlib import Path
 
 import MissionOptions
+import pytest
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -79,6 +80,57 @@ def test_open_source_default_solver_is_ipopt():
     assert options.NLP_solver_type == 2
     assert options.NLP_solver_mode == 1
     assert options.NLP_feasibility_tolerance == 1.0e-5
+
+
+def test_scaling_is_opt_in_even_for_legacy_files(tmp_path):
+    path = tmp_path / 'scaling.emtgopt'
+    for legacy in (0, 1):
+        path.write_text(f'enable_Scalatron {legacy}\n')
+        options = MissionOptions.MissionOptions(str(path))
+        assert options.IPOPT_scaling_method == 0
+        for mode in (0, 1, 2):
+            options.IPOPT_scaling_method = mode
+            options.write_options_file(str(path), writeAll=False)
+            assert any(line.startswith('IPOPT_scaling_method ') for line in path.read_text().splitlines()) == bool(mode)
+            reparsed = MissionOptions.MissionOptions(str(path))
+            assert reparsed.IPOPT_scaling_method == mode
+            assert reparsed.enable_Scalatron == legacy
+
+
+@pytest.mark.parametrize('invalid', ('-1', '3', '1.5'))
+def test_invalid_scaling_setting(tmp_path, invalid):
+    path = tmp_path / 'invalid.emtgopt'
+    path.write_text(f'IPOPT_scaling_method {invalid}\n')
+    with pytest.raises(ValueError):
+        MissionOptions.MissionOptions(str(path))
+
+
+@pytest.mark.parametrize('write_all', [False, True])
+@pytest.mark.parametrize('policy,alternate', [(0, -1), (1, 0), (2, 1), (2, 2)])
+def test_scaling_policy_roundtrip(tmp_path, write_all, policy, alternate):
+    path = tmp_path / 'policy.emtgopt'
+    options = MissionOptions.MissionOptions()
+    assert (options.IPOPT_scaling_policy, options.IPOPT_alternate_scaling_method) == (0, -1)
+    options.run_inner_loop = 3
+    options.IPOPT_scaling_method = 1 if alternate == 0 else 0
+    options.IPOPT_scaling_policy = policy
+    options.IPOPT_alternate_scaling_method = alternate
+    options.write_options_file(str(path), writeAll=write_all)
+    lines = path.read_text().splitlines()
+    assert (f'IPOPT_scaling_policy {policy}' in lines) == (write_all or policy != 0)
+    assert (f'IPOPT_alternate_scaling_method {alternate}' in lines) == (write_all or alternate != -1)
+    parsed = MissionOptions.MissionOptions(str(path))
+    assert parsed.IPOPT_scaling_method == options.IPOPT_scaling_method
+    assert (parsed.IPOPT_scaling_policy, parsed.IPOPT_alternate_scaling_method) == (policy, alternate)
+
+
+@pytest.mark.parametrize('key', ['IPOPT_scaling_policy', 'IPOPT_alternate_scaling_method'])
+@pytest.mark.parametrize('invalid', ['', '-2', '3', '1.5', '1x'])
+def test_invalid_scaling_policy_fields(tmp_path, key, invalid):
+    path = tmp_path / 'invalid.emtgopt'
+    path.write_text(f'{key} {invalid}\n')
+    with pytest.raises(ValueError, match=key):
+        MissionOptions.MissionOptions(str(path))
 
 
 def test_spice_derivative_default_and_explicit_override(tmp_path):

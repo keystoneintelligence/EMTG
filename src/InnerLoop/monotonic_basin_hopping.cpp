@@ -273,9 +273,9 @@ namespace EMTG { namespace Solvers {
         }
     }
 
-    // A thrown evaluation can leave F and G partially overwritten. Mark the
+    // A thrown evaluation can leave F partially overwritten. Mark the
     // requested rows missing so an incomplete evaluation cannot reuse old data.
-    bool MBH::evaluate_point(const std::vector<double>& point, bool needG)
+    bool MBH::evaluate_point(const std::vector<double>& point)
     {
         const auto finite = [](double x) { return std::isfinite(x); };
         try
@@ -286,17 +286,12 @@ namespace EMTG { namespace Solvers {
 
             const auto missing = std::numeric_limits<double>::quiet_NaN();
             auto& F = myProblem->F;
-            auto& G = myProblem->G;
             F.assign(myProblem->total_number_of_constraints, missing);
-            if (needG)
-                G.assign(myProblem->iGfun.size(), missing);
-            myProblem->evaluate(point, F, G, needG);
+            myProblem->evaluate(point, F, myProblem->G, false);
 
             if (F.empty() || F.size() != myProblem->total_number_of_constraints
                 || !std::all_of(F.begin(), F.end(), finite))
                 throw std::runtime_error("Invalid MBH objective or constraints.");
-            if (needG && (G.size() != myProblem->iGfun.size() || !std::all_of(G.begin(), G.end(), finite)))
-                throw std::runtime_error("Invalid MBH derivatives.");
             return true;
         }
         catch (const FatalNLPError&)
@@ -342,19 +337,6 @@ namespace EMTG { namespace Solvers {
 
         try
         {
-			if (this->myProblem->options.enable_Scalatron)
-			{
-				this->myProblem->myScalatron->initialize(this->X_after_hop_unscaled,
-					this->myProblem->Xlowerbounds,
-					this->myProblem->Xupperbounds,
-					this->myProblem->F,
-					this->myProblem->Flowerbounds,
-					this->myProblem->Fupperbounds,
-					this->myProblem->iGfun,
-					this->myProblem->jGvar,
-					this->myProblem->G,
-					0);
-			}
             this->myNLP->run_NLP(false);
         }
         catch (const FatalNLPError&)
@@ -392,7 +374,7 @@ namespace EMTG { namespace Solvers {
         }
 
         this->X_after_slide_unscaled = this->myNLP->getX_unscaled();
-        if (!evaluate_point(this->X_after_slide_unscaled, false))
+        if (!evaluate_point(this->X_after_slide_unscaled))
             return false;
 
         for (size_t k = 0; k < this->X_after_slide.size(); ++k)
@@ -412,7 +394,7 @@ namespace EMTG { namespace Solvers {
         // Only a skipped seed needs values here. Other seeds are evaluated
         // inside the attempt loop along with all other starting points.
         if (myProblem->options.seed_MBH
-            && (!myProblem->options.skip_first_nlp_run || evaluate_point(X_after_hop_unscaled, false)))
+            && (!myProblem->options.skip_first_nlp_run || evaluate_point(X_after_hop_unscaled)))
         {
             seeded_step = true;
             new_point = false;
@@ -493,8 +475,9 @@ namespace EMTG { namespace Solvers {
             }
 
             const bool screen = myProblem->options.checkFeasibilityTolInMBHToSkipNLP;
-            const bool scale = myProblem->options.enable_Scalatron;
-            if (!evaluate_point(X_after_hop_unscaled, scale && !screen))
+            // Validate starts and populate the first XF export. Only the
+            // solver needs derivatives, and only after a successful screen.
+            if (!evaluate_point(X_after_hop_unscaled))
             {
                 reject_attempt(myProblem->options.MBH_max_not_improve_with_NLP_skip);
                 continue;
@@ -577,14 +560,6 @@ namespace EMTG { namespace Solvers {
 
             }
             
-            // An accepted screen has only computed values. Never hand
-            // Scalatron stale derivatives if the second evaluation fails.
-            if (screen && scale && !evaluate_point(X_after_hop_unscaled, true))
-            {
-                reject_attempt(myProblem->options.MBH_max_not_improve_with_NLP_skip);
-                continue;
-            }
-
             if (!this->slide())
             {
                 reject_attempt(myProblem->options.MBH_max_not_improve);
@@ -744,7 +719,7 @@ namespace EMTG { namespace Solvers {
                         std::cout << "New global best" << std::endl;
 
                     //Write out a results file for the current global best
-                    if (evaluate_point(myProblem->Xopt, false))
+                    if (evaluate_point(myProblem->Xopt))
                     {
                         this->myProblem->what_the_heck_am_I_called(SolutionOutputType::SUCCESS);
                         this->myProblem->output(this->myProblem->options.outputfile);
