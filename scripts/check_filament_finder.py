@@ -22,13 +22,14 @@ def check(condition, message):
 
 def run(executable, directory, options, *, derivatives=False, exit_code=0):
     directory.mkdir()
-    (directory / 'case.emtgopt').write_text(options, encoding='utf8')
     if derivatives:
+        options = 'IPOPT_options_file ipopt.opt\n' + options
         # Probe the supplied off-solution state (no randomized displacement).
         (directory / 'ipopt.opt').write_text(
             'derivative_test first-order\nderivative_test_perturbation 2e-9\n'
             'derivative_test_tol 1e-4\npoint_perturbation_radius 0\nderivative_test_print_all yes\n',
             encoding='ascii')
+    (directory / 'case.emtgopt').write_text(options, encoding='utf8')
     result = subprocess.run([executable, '--output-dir', directory, 'case.emtgopt'],
                             cwd=directory, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                             text=True, errors='replace', timeout=90)

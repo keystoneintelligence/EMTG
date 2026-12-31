@@ -75,6 +75,8 @@ namespace EMTG
 
             if (requestedSolver != 2 && myOptions.get_IPOPT_scaling_method() != 0)
                 throw std::invalid_argument("IPOPT_scaling_method requires NLP_solver_type 2 (IPOPT).");
+            if (requestedSolver != 2 && myProblem->options.IPOPT_options_file != "none")
+                throw std::invalid_argument("IPOPT_options_file requires NLP_solver_type 2 (IPOPT).");
 
             if (requestedSolver == 1)
             {

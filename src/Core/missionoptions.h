@@ -106,6 +106,7 @@ namespace EMTG
         size_t snopt_minor_iterations;//SNOPT minor iterations
         int NLP_max_run_time;//NLP max run time (seconds)
         bool enable_Scalatron;//Legacy flag retained for compatibility only. Select scaling with IPOPT_scaling_method.
+        std::string IPOPT_options_file;//External IPOPT options path or none to disable file overrides
         int IPOPT_scaling_method;//IPOPT scaling method (0 EMTG only, 1 Scalatron PJRN, 2 IPOPT gradient-based)
         IPOPTScalingPolicy IPOPT_scaling_policy;//Direct IPOPT scaling policy (0 single solve, 1 retry on failure, 2 compare both). Limits apply per solve.
         int IPOPT_alternate_scaling_method;//Alternate IPOPT scaling method (-1 unset, 0 EMTG only, 1 Scalatron PJRN, 2 IPOPT gradient-based). Retry and compare require a different method.

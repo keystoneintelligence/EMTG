@@ -42,7 +42,7 @@ if(BUILD_TESTING)
         set_tests_properties(EMTG.cli.preserve_feasible_start PROPERTIES LABELS "cli;ipopt;reporting;regression")
     endif()
 
-    # IPOPT reads ipopt.opt from the process working directory.
+    # Exercise both default isolation and explicit opt-in to this invalid file.
     set(invalid_options_dir "${CMAKE_CURRENT_BINARY_DIR}/invalid_options")
     file(MAKE_DIRECTORY "${invalid_options_dir}")
     file(WRITE "${invalid_options_dir}/ipopt.opt" "unrecognized_option yes\n")
@@ -51,6 +51,10 @@ if(BUILD_TESTING)
         WORKING_DIRECTORY "${invalid_options_dir}" LABELS "ipopt;solver;testbed")
 
     if(Python3_Interpreter_FOUND)
+        add_test(NAME EMTG.cli.ipopt_options
+            COMMAND "${Python3_EXECUTABLE}" -B "${EMTG_SOURCE_DIR}/scripts/check_ipopt_options.py"
+                $<TARGET_FILE:EMTGv9>)
+        set_tests_properties(EMTG.cli.ipopt_options PROPERTIES LABELS "cli;ipopt;spice;regression")
         add_test(NAME EMTG.cli.acs_mass
             COMMAND "${Python3_EXECUTABLE}" -B "${EMTG_SOURCE_DIR}/scripts/check_acs_mass.py"
                 $<TARGET_FILE:EMTGv9>)

@@ -76,6 +76,7 @@ namespace EMTG
         this->snopt_minor_iterations = 500;
         this->NLP_max_run_time = 15;
         this->enable_Scalatron = (bool) 1;
+        this->IPOPT_options_file = "none";
         this->IPOPT_scaling_method = 0;
         this->IPOPT_scaling_policy = (IPOPTScalingPolicy) 0;
         this->IPOPT_alternate_scaling_method = -1;
@@ -855,6 +856,13 @@ namespace EMTG
         if (linecell[0] == "enable_Scalatron")
         {
             this->enable_Scalatron = (bool) std::stoi(linecell[1]);
+            return;
+        }
+        if (linecell[0] == "IPOPT_options_file")
+        {
+            this->IPOPT_options_file = boost::trim_copy(line.substr(linecell[0].size()));
+            if (this->IPOPT_options_file.empty())
+                throw std::invalid_argument("Missing IPOPT_options_file value.");
             return;
         }
         if (linecell[0] == "IPOPT_scaling_method")
@@ -2528,6 +2536,12 @@ namespace EMTG
             optionsFileStream << "enable_Scalatron " << this->enable_Scalatron << std::endl;
         }
     
+        if (this->IPOPT_options_file != "none" || writeAll)
+        {
+            optionsFileStream << "#External IPOPT options path relative to the working directory or none to disable file overrides" << std::endl;
+            optionsFileStream << "IPOPT_options_file " << this->IPOPT_options_file << std::endl;
+        }
+
         if (this->IPOPT_scaling_method != 0 || writeAll)
         {
             optionsFileStream << "#IPOPT scaling method (0 EMTG only, 1 Scalatron PJRN, 2 IPOPT gradient-based)" << std::endl;

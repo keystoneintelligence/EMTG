@@ -19,9 +19,10 @@ def main(executable, root):
     def run(name, options, *flags, reject=False, overrides=''):
         work = root / name
         work.mkdir()
-        (work / 'case.emtgopt').write_text(options, encoding='utf8')
         if overrides:
+            options = 'IPOPT_options_file ipopt.opt\n' + options
             (work / 'ipopt.opt').write_text(overrides, encoding='ascii')
+        (work / 'case.emtgopt').write_text(options, encoding='utf8')
         proc = subprocess.run([executable, '--output-dir', work, *flags, 'case.emtgopt'],
                               cwd=work, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                               text=True, errors='replace', timeout=90)

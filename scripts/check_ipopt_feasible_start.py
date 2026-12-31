@@ -13,9 +13,10 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def run(executable, directory, options, overrides=''):
     directory.mkdir()
-    (directory / 'case.emtgopt').write_text(options, encoding='utf8')
     if overrides:
+        options = 'IPOPT_options_file ipopt.opt\n' + options
         (directory / 'ipopt.opt').write_text(overrides, encoding='ascii')
+    (directory / 'case.emtgopt').write_text(options, encoding='utf8')
     result = subprocess.run([executable, '--output-dir', directory, 'case.emtgopt'],
                             cwd=directory, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                             text=True, errors='replace', timeout=90)

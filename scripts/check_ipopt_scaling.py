@@ -12,7 +12,7 @@ from benchmark_low_thrust import check_result
 
 def check(executable, directory, options, expected):
     directory.mkdir()
-    (directory / 'case.emtgopt').write_text(options, encoding='utf8')
+    (directory / 'case.emtgopt').write_text('IPOPT_options_file ipopt.opt\n' + options, encoding='utf8')
     (directory / 'ipopt.opt').write_text(
         'print_user_options yes\nderivative_test first-order\nderivative_test_print_all yes\n'
         'point_perturbation_radius 0\n', encoding='ascii')

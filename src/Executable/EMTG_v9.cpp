@@ -99,6 +99,7 @@ namespace
     struct CommandLineOptions
     {
         std::string optionsFile;
+        std::optional<std::string> ipoptOptionsFile;
         std::optional<std::filesystem::path> dataDirectory;
         std::optional<std::filesystem::path> outputDirectory;
         bool help = false;
@@ -119,6 +120,7 @@ namespace
                << "  --doctor           Check solver and runtime-data availability\n"
                << "  --capabilities     Print compiled solver capabilities as JSON\n"
                << "  --version          Print the EMTG version\n"
+               << "  --ipopt-options-file PATH   Override IPOPT_options_file (none disables external options)\n"
                << "  --ipopt-retry-with METHOD    Retry an unsuccessful direct solve once\n"
                << "  --ipopt-compare-with METHOD  Compare two independent direct solves\n"
                << "    METHOD is emtg, scalatron or gradient. Overrides file policy and alternate. Limits apply per solve.\n"
@@ -140,6 +142,12 @@ namespace
                 result.capabilities = true;
             else if (argument == "--doctor")
                 result.doctor = true;
+            else if (argument == "--ipopt-options-file")
+            {
+                if (result.ipoptOptionsFile || ++index >= argc || !*argv[index])
+                    throw std::invalid_argument("Specify one --ipopt-options-file path or none");
+                result.ipoptOptionsFile = argv[index];
+            }
             else if (argument == "--ipopt-retry-with" || argument == "--ipopt-compare-with")
             {
                 if (result.alternateScaling != -1 || ++index >= argc)
@@ -397,6 +405,8 @@ int main(int argc, char* argv[])
         {
             options.parse_mission(options_file_name);
             // Persist the effective settings in the run's options file.
+            if (commandLine.ipoptOptionsFile)
+                options.IPOPT_options_file = *commandLine.ipoptOptionsFile;
             if (commandLine.alternateScaling != -1)
             {
                 options.IPOPT_scaling_policy = commandLine.scalingPolicy;

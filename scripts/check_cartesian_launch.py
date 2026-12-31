@@ -39,6 +39,7 @@ def launch(source, values, labels=POLAR):
 def run(exe, directory, options, *, probe=False, evaluate=False):
     directory.mkdir()
     if probe:
+        options = 'IPOPT_options_file ipopt.opt\n' + options
         (directory / 'ipopt.opt').write_text(
             'derivative_test first-order\nderivative_test_print_all yes\npoint_perturbation_radius 0\n',
             encoding='ascii')

@@ -355,6 +355,8 @@ namespace EMTG
     {
         bool successfully_optimized = false;
         this->retainedInitialGuess = false;
+        ipoptOptionsSource.clear();
+        ipoptOptionsContents.clear();
         this->selectedFlightTimeStart = 0;
         if (options.flight_time_additional_starts && (options.run_inner_loop != InnerLoopSolverType::NLP
             || options.NLP_solver_mode != NLPMode::Optimize))

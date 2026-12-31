@@ -30,6 +30,7 @@ size_t,NLP_iteration_limit,,,8000,0,inf,NLP iteration limit,NLP iteration limit,
 size_t,snopt_minor_iterations,,,500,0,inf,SNOPT minor iterations,SNOPT minor iterations,,SNOPT
 int,NLP_max_run_time,,,15,0,inf,NLP max run time (seconds),NLP max run time (seconds),snopt_max_run_time,
 bool,enable_Scalatron,,,1,0,1,Legacy flag retained for compatibility only. Select scaling with IPOPT_scaling_method.,Legacy flag retained for compatibility only. Select scaling with IPOPT_scaling_method.
+std::string,IPOPT_options_file,,,none,,,External IPOPT options path or none to disable file overrides,External IPOPT options path relative to the working directory or none to disable file overrides
 int,IPOPT_scaling_method,,,0,0,2,"IPOPT scaling method (0 EMTG only, 1 Scalatron PJRN, 2 IPOPT gradient-based)","IPOPT scaling method (0 EMTG only, 1 Scalatron PJRN, 2 IPOPT gradient-based)"
 IPOPTScalingPolicy,IPOPT_scaling_policy,,,0,0,2,"Direct IPOPT scaling policy (0 single solve, 1 retry on failure, 2 compare both). Limits apply per solve.","Direct IPOPT scaling policy (0 single solve, 1 retry on failure, 2 compare both). Limits apply per solve."
 int,IPOPT_alternate_scaling_method,,,-1,-1,2,"Alternate IPOPT scaling method (-1 unset, 0 EMTG only, 1 Scalatron PJRN, 2 IPOPT gradient-based). Retry and compare require a different method.","Alternate IPOPT scaling method (-1 unset, 0 EMTG only, 1 Scalatron PJRN, 2 IPOPT gradient-based). Retry and compare require a different method."

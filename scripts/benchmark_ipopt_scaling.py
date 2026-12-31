@@ -105,7 +105,7 @@ def metrics(case, log, report, method):
 
 
 def run(executable, directory, case, options, method):
-    # A new cwd prevents inheritance of ipopt.opt and stale solution files.
+    # A new cwd isolates stale solution files and older builds that auto-load ipopt.opt.
     directory.mkdir(parents=True)
     (directory / 'case.emtgopt').write_text(
         f'IPOPT_scaling_method {METHODS[method][0]}\n' + options, encoding='utf8')
