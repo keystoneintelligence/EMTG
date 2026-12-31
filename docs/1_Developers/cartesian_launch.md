@@ -95,8 +95,25 @@ followed where needed by `V_infinity_out_speed`. Copy the complete
 labeled vector into trialX to replay the result, including a nonzero one.
 If the speed column is absent and required, EMTG computes it from the
 triplet. An explicit value is checked through the equality. Incomplete
-or mixed triplets and repeated speeds are rejected. Legacy trialX
-evaluation and Atlas scalar C3 transport continue to use spherical seeds.
+or mixed triplets and repeated speeds are rejected.
+
+### Atlas warm starts
+
+Atlas accepts a change between spherical, Cartesian and Cartesian with
+speed only for the complete, ordered first ephemeris-pegged launch block.
+The event prefix and all other decision labels must still match in order.
+Post-run validation uses the returned vector's own bounds. A free-C3 replay
+retains the original coordinates. For secant predictions involving Cartesian
+coordinates, Atlas extrapolates the three velocity components and recomputes
+the auxiliary speed if present.
+
+Fixing C3 sets both impulse bounds to the same speed, so EMTG requires a
+spherical seed even for C3 = 0. Atlas uses the requested speed and derives
+the angles in radians from the Cartesian direction, removing the optional
+speed column. It wraps right ascension into the mission sector where possible.
+An exactly zero Cartesian vector cannot supply a direction for positive C3.
+Atlas rejects that seed so continuation can try another one. A zero target
+needs no direction and uses angles inside the launch limits.
 
 ## Verification
 
