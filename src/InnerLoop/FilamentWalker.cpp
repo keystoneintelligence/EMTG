@@ -310,7 +310,7 @@ namespace EMTG
         bool FilamentWalker::slide()
         {
             myNLP->setX0_scaled(X_after_hop);
-            myNLP->run_NLP();
+            myNLP->run_recorded(*myProblem, true, myProblem->numberOfSolutionAttempts + 1);
             ++myProblem->numberOfSolutionAttempts;
             X_after_slide = myNLP->getX_scaled();
 
@@ -337,6 +337,7 @@ namespace EMTG
                 bestX = physicalX;
                 myProblem->best_cost = fullF.front();
                 myProblem->indexOfBestSolutionAttempt = myProblem->numberOfSolutionAttempts;
+                myProblem->solverResult.selectedAttempt = myProblem->numberOfSolutionAttempts;
                 myProblem->timeToCompletionOfBestSolutionAttempt = time(NULL) - FilamentWalker_start_time;
             }
             return true;

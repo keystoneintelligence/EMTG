@@ -17,6 +17,7 @@ set(INNER_LOOP_SOURCE ${INNER_LOOP_SOURCE} ${CMAKE_CURRENT_SOURCE_DIR}/EMTG_inne
 
 if(ENABLE_SNOPT)
     set(INNER_LOOP_HEADERS ${INNER_LOOP_HEADERS} ${CMAKE_CURRENT_SOURCE_DIR}/SNOPT_interface.h
+                                             ${CMAKE_CURRENT_SOURCE_DIR}/SNOPTStatus.h
                                              ${CMAKE_CURRENT_SOURCE_DIR}/snoptProblemExtension.h)
     set(INNER_LOOP_SOURCE ${INNER_LOOP_SOURCE} ${CMAKE_CURRENT_SOURCE_DIR}/SNOPT_interface.cpp)
 endif()

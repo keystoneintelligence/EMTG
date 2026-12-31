@@ -1,5 +1,7 @@
 """Exercise independent scaling attempts and compare the published physical trajectory."""
 from pathlib import Path
+import json
+import math
 import re
 import subprocess
 import sys
@@ -49,6 +51,17 @@ def main(executable, root):
     run('wrong-mode', case.replace('NLP_solver_mode 1', 'NLP_solver_mode 2'), compare, 'gradient', reject=True)
     run('fatal', case, retry, 'gradient', overrides='unrecognized_option yes\n', reject=True)
 
+    def result(name):
+        path, = (root / name).glob('*.result.json')
+        return json.loads(path.read_text(encoding='utf8'))
+
+    failure = result('fatal')
+    if (failure['run_completed'] or failure['selected_attempt'] is not None
+            or failure['termination_reason'] != 'invalid_option' or failure['raw_solver_code'] != -12
+            or failure['feasible'] is not None or failure['iteration_count'] is not None
+            or failure['converged'] or len(failure['attempts']) != 1):
+        raise AssertionError(failure)
+
     run('missing-alternate', 'IPOPT_scaling_policy 1\n' + case, reject=True)
     run('duplicate-file', 'IPOPT_scaling_policy 2\nIPOPT_alternate_scaling_method 0\n' + case, reject=True)
     run('invalid-policy', 'IPOPT_scaling_policy 1.5\nIPOPT_alternate_scaling_method 2\n' + case, reject=True)
@@ -89,6 +102,17 @@ def main(executable, root):
             winner = a if a[0] <= b[0] else b
             if log.count('accepted=1 J=') != 2 or (cost, xf) != winner[:2]:
                 raise AssertionError(log)
+            outcome = result(name + label)
+            selected = 1 if winner is a else 2
+            attempt = outcome['attempts'][selected - 1]
+            if (outcome['selected_attempt'] != selected or outcome['solver'] != 'IPOPT'
+                    or not outcome['converged'] or outcome['optimality'] not in ('converged', 'acceptable')
+                    or outcome['raw_solver_code'] != attempt['raw_solver_code']
+                    or outcome['iteration_count'] != attempt['iteration_count']
+                    or not 0 < attempt['runtime_seconds'] <= outcome['runtime_seconds']
+                    or not math.isclose(outcome['objective'], cost)
+                    or not math.isclose(outcome['objective'], attempt['objective'])):
+                raise AssertionError(outcome)
         cost, xf, log = run(name + '-retry', case, retry, 'scalatron')
         if log.count('IPOPT scaling attempt ') != 1 or (cost, xf) != first[:2]:
             raise AssertionError(log)
@@ -103,6 +127,11 @@ def main(executable, root):
     push = 'bound_push 0.01\nbound_frac 0.01\n'
     baseline = run('limit-original', limited, overrides=push)
     search = run('limit-search', 'flight_time_additional_starts 2\n' + limited, overrides=push)
+    outcome = result('limit-search')
+    if (outcome['selected_attempt'] != 0 or outcome['raw_solver_code'] is not None
+            or [(a['flight_time_start'], a['scaling_method']) for a in outcome['attempts']]
+            != [(i, j) for i in range(3) for j in (0, 1)]):
+        raise AssertionError(outcome)
     if (baseline[:2] != search[:2] or 'Selected flight-time start 0 after 6 solver attempts' not in search[2]
             or 'Retaining feasible initial guess' not in search[2]):
         raise AssertionError(search[2])

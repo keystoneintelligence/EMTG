@@ -1,5 +1,6 @@
 """Check retained feasible starts in Optimize and FeasiblePoint on a SPICE Earth-Mars transfer."""
 import argparse
+import json
 import math
 from pathlib import Path
 import tempfile
@@ -33,6 +34,26 @@ def run(executable, root, name, options):
     print(f"{name}: {mass:.9f} kg, first solve J={data['Objective function value from first NLP solve: ']}")
     data['mass'] = mass
     data['retained'] = any(line.startswith('Mission result source: feasible initial guess') for line in lines)
+    result = json.loads((work / 'FeasibleMars.result.json').read_text(encoding='utf8'))
+    check(result['schema_version'] == 1 and result['run_completed'] and result['feasible'], result)
+    check(math.isclose(-5000 * result['objective'], mass, abs_tol=1e-8), result)
+    check(max(result['constraint_violation'], result['bound_violation'])
+          <= result['requested']['feasibility_tolerance'] == 1e-8, result)
+    if name == 'input' or data['retained']:
+        check(result['raw_solver_code'] is None and result['iteration_count'] is None
+              and not result['converged'] and not result['solver_accepted'], result)
+        if name == 'input':
+            check(result['termination_reason'] == 'evaluation_only' and not result['attempts']
+                  and result['selected_attempt'] is None and result['solver'] is None
+                  and result['optimality'] == 'not_applicable', result)
+        else:
+            check(result['termination_reason'] == 'retained_initial_guess'
+                  and result['selected_attempt'] == 0 and result['attempts']
+                  and all(a['raw_solver_code'] == -1 and a['iteration_count'] == 0
+                          and a['termination_reason'] == 'iteration_limit' and not a['converged']
+                          for a in result['attempts']), result)
+    elif name == 'feasible-endpoint':
+        check(result['optimality'] == 'not_applicable' and not result['converged'], result)
     data['xf'] = (work / 'XFfile.csv').read_bytes()
     return data, log
 
@@ -83,6 +104,9 @@ def main(executable, root, full_solve):
     log = run_case(executable, work, invalid, 'max_iter 0\n')
     check('Maximum Number of Iterations Exceeded' in log, log)
     check((work / 'FAILURE_FeasibleMars.emtg').is_file() and not (work / 'FeasibleMars.emtg').exists(), log)
+    result = json.loads((work / 'FeasibleMars.result.json').read_text(encoding='utf8'))
+    check(result['run_completed'] and result['feasible'] is False and not result['converged']
+          and result['termination_reason'] == 'iteration_limit' and result['selected_attempt'] == 1, result)
 
     if full_solve:
         report, log = run(executable, root, 'full', options)

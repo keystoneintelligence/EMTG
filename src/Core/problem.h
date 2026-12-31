@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "missionoptions.h"
+#include "SolverResult.h"
 #include "SpacecraftOptions.h"
 #include "LaunchVehicleOptions.h"
 
@@ -112,6 +113,7 @@ namespace EMTG
 
         //encapsulated options structure
         missionoptions options;
+        SolverResult solverResult;
 
 
         //solver parameters

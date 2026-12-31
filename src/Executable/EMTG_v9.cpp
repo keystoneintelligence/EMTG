@@ -1121,7 +1121,17 @@ int main(int argc, char* argv[])
             }
 
             //evaluate the mission
-            bool optimized_successfully = TrialMission.optimize();
+            bool optimized_successfully;
+            try
+            {
+                optimized_successfully = TrialMission.optimize();
+            }
+            catch (...)
+            {
+                TrialMission.solverResult.write(TrialMission, false);
+                throw;
+            }
+            TrialMission.solverResult.write(TrialMission, optimized_successfully);
             if (!optimized_successfully)
             {
                 std::cerr << "EMTG solver did not produce a successful mission.\n";

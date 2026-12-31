@@ -337,7 +337,7 @@ namespace EMTG { namespace Solvers {
 
         try
         {
-            this->myNLP->run_NLP(false);
+            this->myNLP->run_recorded(*myProblem, false, myProblem->numberOfSolutionAttempts);
         }
         catch (const FatalNLPError&)
         {
@@ -529,6 +529,7 @@ namespace EMTG { namespace Solvers {
                             myProblem->Xopt = this->X_after_hop_unscaled; //we store the unscaled Xcurrent
                             best_feasibility = fmax(normalized_feasibility, decision_variable_infeasibility);
                             this->X_most_feasible = this->X_after_hop_unscaled;
+                            myProblem->solverResult.selectedAttempt = myProblem->numberOfSolutionAttempts;
                             new_point = false;
 
                             if (this->myProblem->options.MBH_write_every_improvement)
@@ -547,6 +548,7 @@ namespace EMTG { namespace Solvers {
                         {
                             this->FeasibilityIncumbent = fmax(normalized_feasibility, decision_variable_infeasibility);
                             this->X_most_feasible = this->X_after_hop_unscaled;
+                            myProblem->solverResult.selectedAttempt = myProblem->numberOfSolutionAttempts;
                         }
                     }
 
@@ -745,6 +747,7 @@ namespace EMTG { namespace Solvers {
                     myProblem->Xopt = this->X_after_slide_unscaled; //we store the unscaled Xcurrent
                     best_feasibility = fmax(normalized_feasibility, decision_variable_infeasibility);
                     this->X_most_feasible = this->X_after_slide_unscaled;
+                    myProblem->solverResult.selectedAttempt = myProblem->numberOfSolutionAttempts;
                     new_point = false;
 
                     if (this->myProblem->options.MBH_write_every_improvement)
@@ -763,6 +766,7 @@ namespace EMTG { namespace Solvers {
                 {
                     this->FeasibilityIncumbent = fmax(normalized_feasibility, decision_variable_infeasibility);
                     this->X_most_feasible = this->X_after_slide_unscaled;
+                    myProblem->solverResult.selectedAttempt = myProblem->numberOfSolutionAttempts;
                 }
             }
 

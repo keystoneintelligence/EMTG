@@ -92,6 +92,7 @@ namespace EMTG
 
             //run NLP
             virtual void run_NLP(const bool& X0_is_scaled = true) = 0;
+            void run_recorded(problem& mission, bool scaled, size_t attempt, size_t flightTimeStart = 0);
 
         protected:
             void reset_solver_state(const std::string& solverName);
@@ -208,6 +209,7 @@ namespace EMTG
 
 			doubleType JGlobalIncumbent;
             NLPSolveStatus lastSolveStatus;
+            SolveAttempt report;
             int lastSolveReturnCode;
             bool lastSolveWasAcceptable;
             std::string solverName;
