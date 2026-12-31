@@ -28,6 +28,10 @@ if(BUILD_TESTING)
     set_tests_properties(EMTG.ipopt_interface_tests PROPERTIES LABELS "ipopt;solver;testbed")
 
     if(Python3_Interpreter_FOUND)
+        add_test(NAME EMTG.cli.flight_time_starts
+            COMMAND "${Python3_EXECUTABLE}" -B "${EMTG_SOURCE_DIR}/scripts/check_flight_time_starts.py"
+                $<TARGET_FILE:EMTGv9>)
+        set_tests_properties(EMTG.cli.flight_time_starts PROPERTIES LABELS "cli;ipopt;spice;regression")
         add_test(NAME EMTG.cli.low_thrust_control
             COMMAND "${Python3_EXECUTABLE}" -B "${EMTG_SOURCE_DIR}/scripts/check_low_thrust_control.py"
                 $<TARGET_FILE:EMTGv9>)
