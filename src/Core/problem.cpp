@@ -148,7 +148,7 @@ namespace EMTG
             auto solver = Solvers::CreateNLPInterface(&mission, settings);
             solver->setX0_unscaled(mission.options.current_trialX);
             solver->setJGlobalIncumbent(EMTG::math::LARGE);
-            const bool multiple = mission.scalingPolicy != problem::ScalingPolicy::Single;
+            const bool multiple = mission.options.IPOPT_scaling_policy != IPOPTScalingPolicy::SingleSolve;
             DirectAttempt attempt;
             try
             {
@@ -223,12 +223,13 @@ namespace EMTG
         bool successfully_optimized = false;
         this->retainedInitialGuess = false;
 
-        if (scalingPolicy != ScalingPolicy::Single)
+        if (options.IPOPT_scaling_policy != IPOPTScalingPolicy::SingleSolve)
         {
             if (options.run_inner_loop != InnerLoopSolverType::NLP || options.NLP_solver_type != 2
                 || (options.NLP_solver_mode != NLPMode::Optimize && options.NLP_solver_mode != NLPMode::FeasiblePoint))
                 throw std::invalid_argument("Alternate scaling requires direct IPOPT Optimize or FeasiblePoint");
-            if (alternateScaling < 0 || alternateScaling > 2 || alternateScaling == options.IPOPT_scaling_method)
+            const int alternate = options.IPOPT_alternate_scaling_method;
+            if (alternate < 0 || alternate > 2 || alternate == options.IPOPT_scaling_method)
                 throw std::invalid_argument("Choose an alternate scaling method different from the primary");
         }
 
@@ -443,7 +444,7 @@ namespace EMTG
 				this->firstOptimizationFeasible = false; // assume false, correct ourselves later if necessary
 				this->firstOptimizationCost = EMTG::math::LARGE; // default value, overwritten later
 
-                const bool multiple = scalingPolicy != ScalingPolicy::Single;
+                const bool multiple = options.IPOPT_scaling_policy != IPOPTScalingPolicy::SingleSolve;
                 if (multiple)
                     std::cout << "IPOPT scaling budget: at most 2 solves, each configured for "
                               << options.NLP_iteration_limit << " iterations and "
@@ -459,10 +460,10 @@ namespace EMTG
                 size_t selected = 1;
                 double completed = double(clock() - startTime) / CLOCKS_PER_SEC;
                 if (multiple && !winner.reachedGoal
-                    && (!winner.accepted || scalingPolicy == ScalingPolicy::Compare))
+                    && (!winner.accepted || options.IPOPT_scaling_policy == IPOPTScalingPolicy::CompareScaling))
                 {
                     ++numberOfSolutionAttempts;
-                    auto second = solve_direct(*this, alternateScaling, nullptr);
+                    auto second = solve_direct(*this, options.IPOPT_alternate_scaling_method, nullptr);
                     if (second.beats(winner, options.NLP_solver_mode))
                     {
                         selected = 2;

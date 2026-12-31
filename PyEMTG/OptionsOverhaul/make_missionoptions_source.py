@@ -1,4 +1,5 @@
 def make_missionoptions_source(OptionsDefinitions, now, path = '.'):
+    scaling_options = {'IPOPT_scaling_method', 'IPOPT_scaling_policy', 'IPOPT_alternate_scaling_method'}
     adaptive_integrator_options = {
         'integrator_tolerance', 'integrator_error_control_mode',
         'integrator_relative_tolerance', 'integrator_absolute_tolerance_position',
@@ -10,8 +11,7 @@ def make_missionoptions_source(OptionsDefinitions, now, path = '.'):
         'integrator_safety_factor', 'integrator_minimum_step_scale',
         'integrator_maximum_step_scale', 'integrator_rejection_limit',
     }
-    compact_writer_options = adaptive_integrator_options | {
-        'IPOPT_scaling_method',
+    compact_writer_options = adaptive_integrator_options | scaling_options | {
         'integratorType', 'num_timesteps', 'spiral_segments',
     }
     # first load the copyright info
@@ -305,10 +305,12 @@ def make_missionoptions_source(OptionsDefinitions, now, path = '.'):
                     continue
 
                 dataType = option['dataType']
-                if name == 'IPOPT_scaling_method':
+                if name in scaling_options:
                     # std::stoi alone would turn a malformed opt-in like 1.5 into 1.
-                    file.write('            if (linecell.size() < 2 || linecell[1].size() != 1)\n')
-                    file.write('                throw std::invalid_argument("IPOPT_scaling_method must be 0, 1 or 2.");\n')
+                    allowed = range(int(option['lowerBound']), int(option['upperBound']) + 1)
+                    invalid = ' && '.join(f'linecell[1] != "{n}"' for n in allowed)
+                    file.write(f'            if (linecell.size() < 2 || ({invalid}))\n')
+                    file.write(f'                throw std::invalid_argument("Invalid {name} value.");\n')
                 file.write('            this->' + name + ' = ')
                 if dataType == 'std::string':
                     file.write('linecell[1];\n')
@@ -321,7 +323,7 @@ def make_missionoptions_source(OptionsDefinitions, now, path = '.'):
                         file.write('(' + option['dataType'] + ') std::stoi(linecell[1]);\n')
                     #bounds check
                     if 'bool' not in dataType:
-                        file.write('\n' if name == 'IPOPT_scaling_method' or name in adaptive_integrator_options else '            \n')
+                        file.write('\n' if name in scaling_options or name in adaptive_integrator_options else '            \n')
                         file.write('            //bounds check\n')
                         file.write('            if (this->' + name + ' < this->' + name + '_lowerBound || this->' + name + ' > this->' + name + '_upperBound)\n')
                         file.write('            {\n')

@@ -106,7 +106,7 @@ namespace
         bool capabilities = false;
         bool doctor = false;
         bool pause = false;
-        EMTG::problem::ScalingPolicy scalingPolicy = EMTG::problem::ScalingPolicy::Single;
+        EMTG::IPOPTScalingPolicy scalingPolicy = EMTG::IPOPTScalingPolicy::SingleSolve;
         int alternateScaling = -1;
     };
 
@@ -121,7 +121,7 @@ namespace
                << "  --version          Print the EMTG version\n"
                << "  --ipopt-retry-with METHOD    Retry an unsuccessful direct solve once\n"
                << "  --ipopt-compare-with METHOD  Compare two independent direct solves\n"
-               << "    METHOD is emtg, scalatron or gradient. Limits apply per solve.\n"
+               << "    METHOD is emtg, scalatron or gradient. Overrides file policy and alternate. Limits apply per solve.\n"
                << "  --pause            Wait for Enter before exiting\n"
                << "  -h, --help         Show this help\n";
     }
@@ -145,7 +145,7 @@ namespace
                 if (result.alternateScaling != -1 || ++index >= argc)
                     throw std::invalid_argument("Specify exactly one alternate IPOPT scaling method");
                 result.scalingPolicy = argument == "--ipopt-retry-with"
-                    ? EMTG::problem::ScalingPolicy::Retry : EMTG::problem::ScalingPolicy::Compare;
+                    ? EMTG::IPOPTScalingPolicy::RetryScaling : EMTG::IPOPTScalingPolicy::CompareScaling;
                 const std::string method(argv[index]);
                 if (method == "emtg") result.alternateScaling = 0;
                 else if (method == "scalatron") result.alternateScaling = 1;
@@ -396,6 +396,12 @@ int main(int argc, char* argv[])
         try
         {
             options.parse_mission(options_file_name);
+            // Persist the effective settings in the run's options file.
+            if (commandLine.alternateScaling != -1)
+            {
+                options.IPOPT_scaling_policy = commandLine.scalingPolicy;
+                options.IPOPT_alternate_scaling_method = commandLine.alternateScaling;
+            }
         }
         catch (const std::exception& error)
         {
@@ -1103,9 +1109,6 @@ int main(int argc, char* argv[])
                 for (size_t trialXindex = 0; trialXindex < options.trialX.size(); ++trialXindex)
                     TrialMission.options.current_trialX.push_back(std::get<1>(options.trialX[trialXindex]));
             }
-
-            TrialMission.scalingPolicy = commandLine.scalingPolicy;
-            TrialMission.alternateScaling = commandLine.alternateScaling;
 
             //evaluate the mission
             bool optimized_successfully = TrialMission.optimize();

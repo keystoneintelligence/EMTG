@@ -23,8 +23,9 @@ def test_nasa_export_preserves_options_constraints_and_trial_vector(tmp_path):
     assert 'NLP_solver_type 0\n' in text
     assert 'snopt_feasibility_tolerance 1e-05' in text
     assert 'NLP_feasibility_tolerance' not in text
-    assert 'IPOPT_scaling_method' not in text
-    assert 'IPOPT_scaling_method' in report['omitted_inactive_fork_defaults']
+    for option in ('IPOPT_scaling_method', 'IPOPT_scaling_policy', 'IPOPT_alternate_scaling_method'):
+        assert option not in text
+        assert option in report['omitted_inactive_fork_defaults']
     assert 'integrator_error_control_mode' not in text
     assert 'integrator_error_control_mode' in report['omitted_inactive_fork_defaults']
     assert 'SPICE_high_fidelity_derivatives' in report['omitted_inactive_fork_defaults']
@@ -35,7 +36,9 @@ def test_nasa_export_preserves_options_constraints_and_trial_vector(tmp_path):
     assert reparsed.Journeys[0].BoundaryConstraintDefinitions == options.Journeys[0].BoundaryConstraintDefinitions
 
 
-@pytest.mark.parametrize('line', ['IPOPT_scaling_method 1', 'IPOPT_scaling_method 2', 'integrator_error_control_mode 1', 'SPICE_high_fidelity_derivatives 1', 'unrecognized_option 7'])
+@pytest.mark.parametrize('line', ['IPOPT_scaling_method 1', 'IPOPT_scaling_method 2',
+                                  'IPOPT_scaling_policy 1', 'IPOPT_alternate_scaling_method 0',
+                                  'integrator_error_control_mode 1', 'SPICE_high_fidelity_derivatives 1', 'unrecognized_option 7'])
 def test_unsupported_settings_fail_without_writing(tmp_path, line):
     source, destination = tmp_path/'source.emtgopt', tmp_path/'nasa.emtgopt'
     source.write_text(line+'\n')

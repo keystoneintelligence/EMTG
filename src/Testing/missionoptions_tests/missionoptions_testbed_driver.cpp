@@ -134,6 +134,8 @@ int main(int argc, char* argv[])
         check_true("IPOPT numeric solver ID roundtrip", ipopt_options.NLP_solver_type == 2);
 
         check_true("legacy Scalatron flag does not opt in", ipopt_options.enable_Scalatron && ipopt_options.IPOPT_scaling_method == 0);
+        check_true("default single solve", ipopt_options.IPOPT_scaling_policy == EMTG::SingleSolve
+            && ipopt_options.IPOPT_alternate_scaling_method == -1);
         for (int method : {1, 2})
         {
             regression_options.IPOPT_scaling_method = method;
@@ -141,11 +143,24 @@ int main(int argc, char* argv[])
             EMTG::missionoptions scaled(ipopt_roundtrip_file);
             check_true("IPOPT scaling method roundtrip", scaled.IPOPT_scaling_method == method);
         }
-        for (const std::string invalid : {"3", "1.5", "-1"})
+        for (auto policy : {EMTG::RetryScaling, EMTG::CompareScaling})
+        {
+            auto configured = regression_options;
+            configured.IPOPT_scaling_policy = policy;
+            configured.IPOPT_alternate_scaling_method = 0;
+            configured.write(ipopt_roundtrip_file, false);
+            EMTG::missionoptions scaled(ipopt_roundtrip_file);
+            check_true("scaling policy and alternate roundtrip",
+                scaled.IPOPT_scaling_policy == policy && scaled.IPOPT_alternate_scaling_method == 0);
+        }
+        for (const std::string invalid : {"IPOPT_scaling_method 3", "IPOPT_scaling_method 1.5",
+             "IPOPT_scaling_method -1", "IPOPT_scaling_policy -1", "IPOPT_scaling_policy 3",
+             "IPOPT_scaling_policy 1.5", "IPOPT_alternate_scaling_method 1x",
+             "IPOPT_alternate_scaling_method -2", "IPOPT_alternate_scaling_method 3"})
         {
             size_t line = 0;
             bool rejected = false;
-            try { ipopt_options.parse_line("IPOPT_scaling_method " + invalid, line); }
+            try { ipopt_options.parse_line(invalid, line); }
             catch (const std::logic_error&) { rejected = true; }
             check_true("invalid IPOPT scaling selection", rejected);
         }

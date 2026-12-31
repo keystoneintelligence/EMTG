@@ -8,6 +8,9 @@ import tempfile
 from benchmark_ipopt_scaling import case_options, prepare
 from check_ipopt_feasible_start import ROOT
 
+sys.path.insert(0, str(ROOT / 'PyEMTG'))
+from MissionOptions import MissionOptions
+
 
 def main(executable, root):
     universe = root / 'u'
@@ -31,7 +34,8 @@ def main(executable, root):
             raise AssertionError(log)
         report, = work.glob('*.emtg')
         data = report.read_text(encoding='utf8')
-        if flags and f"Number of solution attempts: {log.count('IPOPT scaling attempt ')}\n" not in data:
+        count = log.count('IPOPT scaling attempt ') or 1
+        if f"Number of solution attempts: {count}\n" not in data:
             raise AssertionError(log)
         return (float(re.search(r'^J = (\S+)', data, re.M)[1]),
                 (work / 'XFfile.csv').read_bytes(), log)
@@ -43,6 +47,31 @@ def main(executable, root):
     run('both', case, retry, 'gradient', compare, 'scalatron', reject=True)
     run('wrong-mode', case.replace('NLP_solver_mode 1', 'NLP_solver_mode 2'), compare, 'gradient', reject=True)
     run('fatal', case, retry, 'gradient', overrides='unrecognized_option yes\n', reject=True)
+
+    run('missing-alternate', 'IPOPT_scaling_policy 1\n' + case, reject=True)
+    run('duplicate-file', 'IPOPT_scaling_policy 2\nIPOPT_alternate_scaling_method 0\n' + case, reject=True)
+    run('invalid-policy', 'IPOPT_scaling_policy 1.5\nIPOPT_alternate_scaling_method 2\n' + case, reject=True)
+    configured = 'IPOPT_scaling_policy 2\nIPOPT_alternate_scaling_method 1\n' + case
+    run('mbh', configured.replace('run_inner_loop 3', 'run_inner_loop 1'), reject=True)
+    run('filament', configured.replace('NLP_solver_mode 1', 'NLP_solver_mode 2'), reject=True)
+
+    # Exercise PyEMTG -> compact file -> C++ -> saved effective options -> PyEMTG.
+    path = root / 'configured.emtgopt'
+    path.write_text(case, encoding='utf8')
+    options = MissionOptions(str(path))
+    options.IPOPT_scaling_policy = 2
+    options.IPOPT_alternate_scaling_method = 1
+    options.write_options_file(str(path), writeAll=False)
+    from_file = path.read_text(encoding='utf8')
+    for label, flags, expected, attempts in (
+            ('file-compare', [], (2, 1), 2),
+            ('override', [retry, 'gradient'], (1, 2), 1)):
+        _, _, log = run(label, from_file, *flags)
+        saved = MissionOptions(str(root / label / (options.mission_name + '.emtgopt')))
+        if ((saved.IPOPT_scaling_policy, saved.IPOPT_alternate_scaling_method) != expected
+                or log.count('IPOPT scaling attempt ') != attempts
+                or (attempts == 2 and 'attempt 2 method=1' not in log)):
+            raise AssertionError(log)
 
     # Compare actual signed objectives, covering both signs. Reversing the
     # order exercises restoration when the last solver did not win.
@@ -69,7 +98,8 @@ def main(executable, root):
     for mode in (0, 1):
         options = seed.replace('NLP_solver_mode 1', f'NLP_solver_mode {mode}')
         options = options.replace('NLP_iteration_limit 2000', 'NLP_iteration_limit 0')
-        _, _, log = run(f'limit-{mode}', options, retry, 'gradient',
+        options = 'IPOPT_scaling_policy 1\nIPOPT_alternate_scaling_method 2\n' + options
+        _, _, log = run(f'limit-{mode}', options,
                         overrides='bound_push 0.01\nbound_frac 0.01\n')
         if (log.count('Maximum Number of Iterations Exceeded') != 2
                 or 'IPOPT scaling selection: 0 feasible=1 accepted=0' not in log):

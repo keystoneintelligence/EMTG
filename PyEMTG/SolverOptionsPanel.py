@@ -22,6 +22,9 @@ import wx.lib.scrolledpanel
 import platform
 from SolverAvailability import available_solver_choices, SOLVER_NAMES
 
+SCALING_METHODS = ["EMTG only", "Scalatron PJRN (experimental)", "IPOPT gradient-based"]
+
+
 class SolverOptionsPanel(wx.lib.scrolledpanel.ScrolledPanel):
     def __init__(self, parent, missionoptions):
         self.missionoptions = missionoptions
@@ -31,7 +34,7 @@ class SolverOptionsPanel(wx.lib.scrolledpanel.ScrolledPanel):
 
         wx.lib.scrolledpanel.ScrolledPanel.__init__(self, parent)
         
-        innerloopgrid = wx.FlexGridSizer(50,2,5,5)
+        innerloopgrid = wx.FlexGridSizer(0,2,5,5)
         
         self.lblInnerLoopSolver = wx.StaticText(self, -1, "Inner-loop Solver Mode")
         innerloopsolvertypes = ['Evaluate trialX', 'Monotonic Basin Hopping',
@@ -46,7 +49,15 @@ class SolverOptionsPanel(wx.lib.scrolledpanel.ScrolledPanel):
 
         self.lblIPOPT_scaling_method = wx.StaticText(self, -1, "IPOPT scaling")
         self.cmbIPOPT_scaling_method = wx.ComboBox(self, -1, style=wx.CB_READONLY,
-            choices=["EMTG only (default)", "Scalatron PJRN (experimental)", "IPOPT gradient-based"])
+            choices=SCALING_METHODS)
+        self.lblIPOPT_scaling_policy = wx.StaticText(self, -1, "IPOPT scaling policy")
+        self.cmbIPOPT_scaling_policy = wx.ComboBox(self, -1, style=wx.CB_READONLY,
+            choices=["Single solve (default)", "Retry on failure", "Compare both methods"])
+        self.cmbIPOPT_scaling_policy.SetToolTip(
+            "Retry or compare can run two solves from the same input. Time and iteration limits apply per solve.")
+        self.lblIPOPT_alternate_scaling_method = wx.StaticText(self, -1, "Alternate IPOPT scaling")
+        self.cmbIPOPT_alternate_scaling_method = wx.ComboBox(self, -1, style=wx.CB_READONLY,
+            choices=SCALING_METHODS)
 
         self.lblNLP_solver_mode = wx.StaticText(self, -1, "NLP solver mode")
         NLP_solver_modes = ['Feasible point', 'Optimize', 'FilamentFinder (minimize equality violations)']
@@ -142,6 +153,8 @@ class SolverOptionsPanel(wx.lib.scrolledpanel.ScrolledPanel):
                                 self.lblNLP_solver_type, self.cmbNLP_solver_type,
                                 self.lblNLP_solver_mode, self.cmbNLP_solver_mode,
                                 self.lblIPOPT_scaling_method, self.cmbIPOPT_scaling_method,
+                                self.lblIPOPT_scaling_policy, self.cmbIPOPT_scaling_policy,
+                                self.lblIPOPT_alternate_scaling_method, self.cmbIPOPT_alternate_scaling_method,
                                 self.lblquiet_NLP, self.chkquiet_NLP,
                                 self.lblenable_NLP_chaperone, self.chkenable_NLP_chaperone,
                                 self.lblNLP_stop_on_goal_attain, self.chkNLP_stop_on_goal_attain,
@@ -204,6 +217,8 @@ class SolverOptionsPanel(wx.lib.scrolledpanel.ScrolledPanel):
         self.cmbInnerLoopSolver.Bind(wx.EVT_COMBOBOX, self.ChangeInnerLoopSolver)
         self.cmbNLP_solver_type.Bind(wx.EVT_COMBOBOX, self.ChangeNLP_solver_type)
         self.cmbIPOPT_scaling_method.Bind(wx.EVT_COMBOBOX, self.ChangeIPOPT_scaling_method)
+        self.cmbIPOPT_scaling_policy.Bind(wx.EVT_COMBOBOX, self.ChangeIPOPT_scaling_policy)
+        self.cmbIPOPT_alternate_scaling_method.Bind(wx.EVT_COMBOBOX, self.ChangeIPOPT_alternate_scaling_method)
         self.cmbNLP_solver_mode.Bind(wx.EVT_COMBOBOX, self.ChangeNLP_solver_mode)
         self.chkquiet_NLP.Bind(wx.EVT_CHECKBOX, self.Changequiet_NLP)
         self.chkenable_NLP_chaperone.Bind(wx.EVT_CHECKBOX, self.Changeenable_NLP_chaperone)
@@ -609,6 +624,21 @@ class SolverOptionsPanel(wx.lib.scrolledpanel.ScrolledPanel):
         self.cmbIPOPT_scaling_method.Show(show_scaling)
         self.cmbIPOPT_scaling_method.SetSelection(self.missionoptions.IPOPT_scaling_method)
 
+        show_policy = self.supports_scaling_policy()
+        self.lblIPOPT_scaling_policy.Show(show_policy)
+        self.cmbIPOPT_scaling_policy.Show(show_policy)
+        self.cmbIPOPT_scaling_policy.SetSelection(self.missionoptions.IPOPT_scaling_policy)
+        show_alternate = show_policy and self.missionoptions.IPOPT_scaling_policy != 0
+        self.lblIPOPT_alternate_scaling_method.Show(show_alternate)
+        self.cmbIPOPT_alternate_scaling_method.Show(show_alternate)
+        if show_alternate:
+            self.alternate_methods = [i for i in range(len(SCALING_METHODS))
+                                      if i != self.missionoptions.IPOPT_scaling_method]
+            self.cmbIPOPT_alternate_scaling_method.SetItems([SCALING_METHODS[i] for i in self.alternate_methods])
+            alternate = self.missionoptions.IPOPT_alternate_scaling_method
+            self.cmbIPOPT_alternate_scaling_method.SetSelection(
+                self.alternate_methods.index(alternate) if alternate in self.alternate_methods else wx.NOT_FOUND)
+
         show_snopt_controls = (
             self.missionoptions.NLP_solver_type == 0
             and self.missionoptions.run_inner_loop in [1, 3, 4]
@@ -623,10 +653,20 @@ class SolverOptionsPanel(wx.lib.scrolledpanel.ScrolledPanel):
         if platform.system() == 'Windows':
             self.SetupScrolling(scrollToTop=False)
             
+    def supports_scaling_policy(self):
+        options = self.missionoptions
+        return options.NLP_solver_type == 2 and options.run_inner_loop == 3 and options.NLP_solver_mode in (0, 1)
+
+    def reset_unsupported_policy(self):
+        if not self.supports_scaling_policy() or self.missionoptions.IPOPT_scaling_policy == 0:
+            self.missionoptions.IPOPT_scaling_policy = 0
+            self.missionoptions.IPOPT_alternate_scaling_method = -1
+
     #event handlers for solver options
     def ChangeInnerLoopSolver(self, e):
         e.Skip()
         self.missionoptions.run_inner_loop = self.cmbInnerLoopSolver.GetSelection()
+        self.reset_unsupported_policy()
         self.update()
 
     def ChangeNLP_solver_type(self, e):
@@ -636,13 +676,35 @@ class SolverOptionsPanel(wx.lib.scrolledpanel.ScrolledPanel):
             self.missionoptions.NLP_solver_type = self.NLP_solver_type_values[selection]
             if self.missionoptions.NLP_solver_type != 2:
                 self.missionoptions.IPOPT_scaling_method = 0
+        self.reset_unsupported_policy()
         self.update()
 
     def ChangeIPOPT_scaling_method(self, e):
         e.Skip()
         selection = self.cmbIPOPT_scaling_method.GetSelection()
         if selection != wx.NOT_FOUND:
+            if selection == self.missionoptions.IPOPT_alternate_scaling_method:
+                self.missionoptions.IPOPT_alternate_scaling_method = self.missionoptions.IPOPT_scaling_method
             self.missionoptions.IPOPT_scaling_method = selection
+        self.update()
+
+    def ChangeIPOPT_scaling_policy(self, e):
+        e.Skip()
+        selection = self.cmbIPOPT_scaling_policy.GetSelection()
+        if selection != wx.NOT_FOUND:
+            options = self.missionoptions
+            options.IPOPT_scaling_policy = selection
+            self.reset_unsupported_policy()
+            if options.IPOPT_scaling_policy and options.IPOPT_alternate_scaling_method in (-1, options.IPOPT_scaling_method):
+                # Never implicitly opt into experimental Scalatron.
+                options.IPOPT_alternate_scaling_method = 2 if options.IPOPT_scaling_method == 0 else 0
+        self.update()
+
+    def ChangeIPOPT_alternate_scaling_method(self, e):
+        e.Skip()
+        selection = self.cmbIPOPT_alternate_scaling_method.GetSelection()
+        if selection != wx.NOT_FOUND:
+            self.missionoptions.IPOPT_alternate_scaling_method = self.alternate_methods[selection]
         self.update()
 
     def ChangeNLP_solver_mode(self, e):
@@ -650,6 +712,7 @@ class SolverOptionsPanel(wx.lib.scrolledpanel.ScrolledPanel):
         selection = self.cmbNLP_solver_mode.GetSelection()
         if selection != wx.NOT_FOUND:
             self.missionoptions.NLP_solver_mode = selection
+        self.reset_unsupported_policy()
         self.update()
 
     def Changequiet_NLP(self, e):
