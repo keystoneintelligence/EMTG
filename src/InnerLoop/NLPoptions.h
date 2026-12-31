@@ -23,6 +23,7 @@
 #include "EMTG_enums.h"
 
 #include <string.h>
+#include <stdexcept>
 
 #ifndef PORTABLE_SOLVER
 #include "missionoptions.h"
@@ -74,7 +75,12 @@ namespace EMTG
             void set_stop_on_goal_attain(const bool& stop_on_goal_attain) { this->stop_on_goal_attain = stop_on_goal_attain; }
             void set_iteration_limit(const size_t& iteration_limit) { this->iteration_limit = iteration_limit; }
             void set_snopt_minor_iterations_limit(const size_t& limit) { this->snopt_minor_iterations_limit = limit; }
-            void set_max_run_time_seconds(const time_t& max_run_time_seconds) { this->max_run_time_seconds = max_run_time_seconds; }
+            void set_max_run_time_seconds(const time_t& seconds)
+            {
+                if (seconds < 1)
+                    throw std::invalid_argument("NLP_max_run_time must be at least one second.");
+                this->max_run_time_seconds = seconds;
+            }
             void set_snopt_major_step_limit(const double& limit) { this->snopt_major_step_limit = limit; }
             void set_feasibility_tolerance(const double& feasibility_tolerance) { this->feasibility_tolerance = feasibility_tolerance; }
             void set_optimality_tolerance(const double& optimality_tolerance) { this->optimality_tolerance = optimality_tolerance; }

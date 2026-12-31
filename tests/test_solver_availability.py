@@ -42,6 +42,19 @@ def solver_panel():
         yield panel, options
 
 
+def test_runtime_panel_restores_last_valid_seconds(solver_panel):
+    panel, options = solver_panel
+    control = panel.txtNLP_max_run_time
+    control.GetValue.return_value = '1'
+    panel.ChangeNLP_max_run_time(Mock())
+    assert options.NLP_max_run_time == 1
+    for invalid in ('0', '-1', '2.5', '', '1+2', '2147483648'):
+        control.GetValue.return_value = invalid
+        panel.ChangeNLP_max_run_time(Mock())
+        control.ChangeValue.assert_called_with('1')
+        assert options.NLP_max_run_time == 1
+
+
 def test_flight_time_panel(solver_panel):
     panel, options = solver_panel
     options.run_inner_loop, options.NLP_solver_mode = 3, 1

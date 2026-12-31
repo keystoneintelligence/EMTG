@@ -155,6 +155,7 @@ class SolverOptionsPanel(wx.lib.scrolledpanel.ScrolledPanel):
         
         self.lblNLP_max_run_time = wx.StaticText(self, -1, "NLP maximum run time (s)")
         self.txtNLP_max_run_time = wx.TextCtrl(self, -1, "NLP_max_run_time")
+        self.txtNLP_max_run_time.SetToolTip("Maximum time per NLP solve in whole seconds (minimum 1).")
         
         self.lblNLP_write_output_check_time = wx.StaticText(self, -1, "Check for new NLP solution to write to file every N seconds. Only works if using NLP chaperone.")
         self.txtNLP_write_output_check_time = wx.TextCtrl(self, -1, "NLP_write_output_check_time")
@@ -909,7 +910,12 @@ class SolverOptionsPanel(wx.lib.scrolledpanel.ScrolledPanel):
         
     def ChangeNLP_max_run_time(self, e):
         e.Skip()
-        self.missionoptions.NLP_max_run_time = eval(self.txtNLP_max_run_time.GetValue())
+        try:
+            self.missionoptions.NLP_max_run_time = self.txtNLP_max_run_time.GetValue().strip()
+        except ValueError:
+            self.txtNLP_max_run_time.ChangeValue(str(self.missionoptions.NLP_max_run_time))
+            wx.Bell()
+            return
         self.update()
         
     def ChangeNLP_write_output_check_time(self, e):

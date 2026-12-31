@@ -61,7 +61,7 @@ namespace EMTG
             this->stop_on_goal_attain = options.NLP_stop_on_goal_attain;
             this->iteration_limit = options.NLP_iteration_limit;
             this->snopt_minor_iterations_limit = options.snopt_minor_iterations;
-            this->max_run_time_seconds = options.NLP_max_run_time;
+            this->set_max_run_time_seconds(options.NLP_max_run_time);
             this->snopt_major_step_limit = options.snopt_major_step_limit;
             this->feasibility_tolerance = options.NLP_feasibility_tolerance;
             this->optimality_tolerance = options.NLP_optimality_tolerance;

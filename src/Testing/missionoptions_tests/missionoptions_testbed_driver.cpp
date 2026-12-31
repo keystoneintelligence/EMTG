@@ -133,6 +133,12 @@ int main(int argc, char* argv[])
         EMTG::missionoptions ipopt_options(ipopt_roundtrip_file);
         check_true("IPOPT numeric solver ID roundtrip", ipopt_options.NLP_solver_type == 2);
         check_true("IPOPT file overrides default off", ipopt_options.IPOPT_options_file == "none");
+        for (const std::string key : {"NLP_max_run_time", "snopt_max_run_time"})
+        {
+            size_t line = 0;
+            ipopt_options.parse_line(key + " 1", line);
+            check_true("one second NLP runtime: " + key, ipopt_options.NLP_max_run_time == 1);
+        }
         {
             auto configured = ipopt_options;
             configured.IPOPT_options_file = "solver files/custom  overrides.opt";
@@ -179,7 +185,9 @@ int main(int argc, char* argv[])
              "IPOPT_alternate_scaling_method -2", "IPOPT_alternate_scaling_method 3",
              "flight_time_additional_starts -1", "flight_time_additional_starts 1.5",
              "flight_time_total_days nan", "flight_time_total_days -1", "flight_time_total_days 1e31",
-             "flight_time_start_timeout 1x", "flight_time_start_timeout 2147483648"})
+             "flight_time_start_timeout 1x", "flight_time_start_timeout 2147483648",
+             "NLP_max_run_time", "NLP_max_run_time 0", "snopt_max_run_time 0",
+             "NLP_max_run_time -1", "NLP_max_run_time 1.5", "NLP_max_run_time 2147483648"})
         {
             size_t line = 0;
             bool rejected = false;

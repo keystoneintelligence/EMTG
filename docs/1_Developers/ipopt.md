@@ -244,7 +244,12 @@ reproduction instructions](../benchmarks/ipopt_scaling.md).
   and exits with solver error code `4`, even when the starting point is feasible.
   Direct NLP and basin hopping both stop before writing a mission trajectory.
   The JSON result records the failed solve.
-- `snopt_major_iterations` maps to IPOPT `max_iter`; `snopt_max_run_time` maps
+- `NLP_max_run_time` (legacy `snopt_max_run_time`) requires a whole number of
+  seconds from 1 to 2147483647 per solve. The default is 15. Replace a zero
+  runtime with a positive budget or omit the option to use the default.
+  `NLP_iteration_limit 0` still permits an iteration-zero check, and
+  `flight_time_start_timeout 0` still disables the additional per-start cap.
+- `snopt_major_iterations` maps to IPOPT `max_iter`. `snopt_max_run_time` maps
   to `max_wall_time` and is backed by EMTG's intermediate callback. SNOPT minor
   iterations and `NLP_max_step` have no exact IPOPT equivalent and are not
   applied by the IPOPT adapter.

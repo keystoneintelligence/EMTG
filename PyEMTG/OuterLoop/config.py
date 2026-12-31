@@ -38,9 +38,18 @@ def _validate_budget(value: Any, where: str) -> dict[str, Any]:
     mode = str(data.get("inner_loop", "mbh")).lower()
     if mode not in {"mbh", "nlp", "trialx"}:
         raise ConfigError(f"{where}.inner_loop is unsupported: {mode}")
+    if "nlp_max_run_time" in data:
+        try:
+            from ..MissionOptions import MissionOptions
+        except ImportError:  # Historical PyEMTG sys.path layout.
+            from MissionOptions import MissionOptions
+        try:
+            data["nlp_max_run_time"] = MissionOptions.validate_nlp_max_run_time(data["nlp_max_run_time"])
+        except ValueError as error:
+            raise ConfigError(f"{where}.nlp_max_run_time: {error}") from error
     for name in (
         "mbh_max_run_time", "mbh_max_trials", "mbh_max_not_improve",
-        "nlp_max_run_time", "nlp_major_iterations", "feasibility_tolerance",
+        "nlp_major_iterations", "feasibility_tolerance",
         "optimality_tolerance",
     ):
         if name in data and float(data[name]) <= 0:
