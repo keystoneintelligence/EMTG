@@ -8,6 +8,30 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Windows PowerShell environment handling")
+def test_visual_studio_setup_preserves_empty_git_config_value(tmp_path):
+    tools = tmp_path / "Common7" / "Tools"
+    tools.mkdir(parents=True)
+    (tools / "VsDevCmd.bat").write_text("@echo off\nset EMTG_TEST_VS=ready\n")
+    script = tmp_path / "setup.ps1"
+    script.write_text(r"""
+$ErrorActionPreference = 'Stop'
+. .\scripts\windows-environment.ps1
+function Get-EmtgVisualStudio { [pscustomobject]@{ installationPath = $PSScriptRoot } }
+Initialize-EmtgVisualStudio
+if ($env:EMTG_TEST_VS -ne 'ready') { throw 'Missing toolchain environment' }
+if ($null -eq $env:GIT_CONFIG_VALUE_0) { throw 'Deleted empty Git setting' }
+""")
+    env = dict(os.environ, GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="test.empty",
+               GIT_CONFIG_VALUE_0="")
+    env.pop("PSMODULEPATH", None)
+    run = subprocess.run(
+        ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)],
+        cwd=ROOT, env=env, capture_output=True, text=True, timeout=30,
+    )
+    assert run.returncode == 0, run.stdout + run.stderr
+
+
 @pytest.mark.skipif(os.name != "nt", reason="Windows PowerShell prerequisite checks")
 def test_preflight_aggregates_failing_native_version_queries(tmp_path):
     def quote(path):
