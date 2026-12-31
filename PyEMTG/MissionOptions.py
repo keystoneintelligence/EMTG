@@ -136,6 +136,12 @@ class MissionOptions(object):
         """Direct IPOPT scaling policy (0 single solve, 1 retry on failure, 2 compare both). Limits apply per solve."""
         self.IPOPT_alternate_scaling_method = -1
         """Alternate IPOPT scaling method (-1 unset, 0 EMTG only, 1 Scalatron PJRN, 2 IPOPT gradient-based). Retry and compare require a different method."""
+        self.flight_time_additional_starts = 0
+        """Maximum additional phase flight-time starts for direct Optimize (0 disables the search)"""
+        self.flight_time_total_days = 0
+        """Sum of phase durations in days for new starts excluding waits (0 automatic)"""
+        self.flight_time_start_timeout = 0
+        """Wall time budget per flight-time start in seconds (0 uses existing limits)"""
         self.enable_NLP_chaperone = 1
         """Enable NLP chaperone?"""
         self.seed_MBH = 0
@@ -601,6 +607,27 @@ class MissionOptions(object):
                         if len(linecell) < 2 or linecell[1] not in ('-1', '0', '1', '2'):
                             raise ValueError("Invalid IPOPT_alternate_scaling_method value")
                         self.IPOPT_alternate_scaling_method = int(linecell[1])
+
+                    elif linecell[0] == "flight_time_additional_starts":
+                        if len(linecell) < 2 or "_" in linecell[1]:
+                            raise ValueError("Invalid flight_time_additional_starts value")
+                        self.flight_time_additional_starts = int(linecell[1])
+                        if not 0 <= self.flight_time_additional_starts <= 2147483647:
+                            raise ValueError("Invalid flight_time_additional_starts value")
+
+                    elif linecell[0] == "flight_time_total_days":
+                        if len(linecell) < 2 or "_" in linecell[1]:
+                            raise ValueError("Invalid flight_time_total_days value")
+                        self.flight_time_total_days = float(linecell[1])
+                        if not 0 <= self.flight_time_total_days <= 1e30:
+                            raise ValueError("Invalid flight_time_total_days value")
+
+                    elif linecell[0] == "flight_time_start_timeout":
+                        if len(linecell) < 2 or "_" in linecell[1]:
+                            raise ValueError("Invalid flight_time_start_timeout value")
+                        self.flight_time_start_timeout = int(linecell[1])
+                        if not 0 <= self.flight_time_start_timeout <= 2147483647:
+                            raise ValueError("Invalid flight_time_start_timeout value")
 
                     elif linecell[0] == "enable_NLP_chaperone":
                         self.enable_NLP_chaperone = int(linecell[1])
@@ -1229,6 +1256,18 @@ class MissionOptions(object):
             if (self.IPOPT_alternate_scaling_method != -1 or writeAll):
                 optionsFile.write("#Alternate IPOPT scaling method (-1 unset, 0 EMTG only, 1 Scalatron PJRN, 2 IPOPT gradient-based). Retry and compare require a different method.\n")
                 optionsFile.write("IPOPT_alternate_scaling_method " + str(self.IPOPT_alternate_scaling_method) + "\n")
+
+            if (self.flight_time_additional_starts != 0 or writeAll):
+                optionsFile.write("#Maximum additional phase flight-time starts for direct Optimize (0 disables the search)\n")
+                optionsFile.write("flight_time_additional_starts " + str(self.flight_time_additional_starts) + "\n")
+
+            if (self.flight_time_total_days != 0 or writeAll):
+                optionsFile.write("#Sum of phase durations in days for new starts excluding waits (0 automatic)\n")
+                optionsFile.write("flight_time_total_days " + str(self.flight_time_total_days) + "\n")
+
+            if (self.flight_time_start_timeout != 0 or writeAll):
+                optionsFile.write("#Wall time budget per flight-time start in seconds (0 uses existing limits)\n")
+                optionsFile.write("flight_time_start_timeout " + str(self.flight_time_start_timeout) + "\n")
 
             if (self.enable_NLP_chaperone != 1 or writeAll):
                 optionsFile.write("#Enable NLP chaperone?\n")

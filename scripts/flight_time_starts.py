@@ -223,11 +223,21 @@ def run(executable, directory, text, timeout, probe=False, solver_args=(), polic
     return row
 
 
-def solve(executable, source, output, count, timeout, total=None, *, retry_with=None, compare_with=None):
+def solve(executable, source, output, count=None, timeout=None, total=None, *, retry_with=None, compare_with=None):
+    text = source.read_text(encoding='utf8')
+    settings = mission_settings(text)
+    if count is None:
+        count = int(settings.get('flight_time_additional_starts', 0))
+    if timeout is None:
+        timeout = int(settings.get('flight_time_start_timeout', 0)) or 1200
+    if total is None:
+        total = float(settings.get('flight_time_total_days', 0)) or None
     if (count <= 0 or not math.isfinite(timeout) or timeout <= 0 or
             (total is not None and (not math.isfinite(total) or total <= 0))):
         raise ValueError('Supply positive finite start count, timeout and optional phase total')
-    text = source.read_text(encoding='utf8')
+    # The driver owns the outer search. Disable native diversification in
+    # every child, including timing probes, without changing line indices.
+    text = re.sub(r'^([ \t]*flight_time_additional_starts[ \t]+)\S+', r'\g<1>0', text, flags=re.M)
     phases = trial(text)
     solver_args, policy = scaling_options(text, retry_with, compare_with)
     original = [days for _, days in phases.values()]
@@ -266,12 +276,12 @@ def main():
     parser.add_argument('executable', type=Path)
     parser.add_argument('options', type=Path)
     parser.add_argument('--output', type=Path, required=True, help='New output directory')
-    parser.add_argument('--additional-starts', type=int, required=True, help='Maximum extra trial/solve pairs')
+    parser.add_argument('--additional-starts', type=int, help='Override the maximum extra trial/solve pairs')
     parser.add_argument('--total-days', type=float, help='Sum of phase durations for new starts, excluding waits')
     scaling = parser.add_mutually_exclusive_group()
     scaling.add_argument('--ipopt-retry-with', choices=METHODS, help='Override the policy on each direct solve')
     scaling.add_argument('--ipopt-compare-with', choices=METHODS, help='Compare both methods on each direct solve')
-    parser.add_argument('--timeout', type=float, default=1200, help='Wall seconds per EMTG invocation')
+    parser.add_argument('--timeout', type=float, help='Override wall seconds per EMTG invocation')
     args = parser.parse_args()
     try:
         result = solve(args.executable.resolve(), args.options, args.output.resolve(),

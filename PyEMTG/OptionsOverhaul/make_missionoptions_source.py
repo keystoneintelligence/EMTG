@@ -1,5 +1,6 @@
 def make_missionoptions_source(OptionsDefinitions, now, path = '.'):
     scaling_options = {'IPOPT_scaling_method', 'IPOPT_scaling_policy', 'IPOPT_alternate_scaling_method'}
+    flight_time_options = {'flight_time_additional_starts', 'flight_time_total_days', 'flight_time_start_timeout'}
     adaptive_integrator_options = {
         'integrator_tolerance', 'integrator_error_control_mode',
         'integrator_relative_tolerance', 'integrator_absolute_tolerance_position',
@@ -11,7 +12,7 @@ def make_missionoptions_source(OptionsDefinitions, now, path = '.'):
         'integrator_safety_factor', 'integrator_minimum_step_scale',
         'integrator_maximum_step_scale', 'integrator_rejection_limit',
     }
-    compact_writer_options = adaptive_integrator_options | scaling_options | {
+    compact_writer_options = adaptive_integrator_options | scaling_options | flight_time_options | {
         'integratorType', 'num_timesteps', 'spiral_segments',
     }
     # first load the copyright info
@@ -33,6 +34,7 @@ def make_missionoptions_source(OptionsDefinitions, now, path = '.'):
         file.write('#endif\n')
         file.write('\n')
         file.write('#include <iostream>\n')
+        file.write('#include <cmath>\n')
         file.write('#include <fstream>\n')
         file.write('#include <sstream>\n')
         file.write('#include <exception>\n')
@@ -305,6 +307,10 @@ def make_missionoptions_source(OptionsDefinitions, now, path = '.'):
                     continue
 
                 dataType = option['dataType']
+                if name in flight_time_options:
+                    file.write('            if (linecell.size() < 2)\n')
+                    file.write(f'                throw std::invalid_argument("Missing {name} value.");\n')
+                    file.write('            size_t consumed = 0;\n')
                 if name in scaling_options:
                     # std::stoi alone would turn a malformed opt-in like 1.5 into 1.
                     allowed = range(int(option['lowerBound']), int(option['upperBound']) + 1)
@@ -315,7 +321,12 @@ def make_missionoptions_source(OptionsDefinitions, now, path = '.'):
                 if dataType == 'std::string':
                     file.write('linecell[1];\n')
                 else:
-                    if dataType in ['int','size_t']:
+                    if name in flight_time_options:
+                        parse = 'stoi' if dataType == 'int' else 'stod'
+                        file.write(f'std::{parse}(linecell[1], &consumed);\n')
+                        file.write(f'            if (consumed != linecell[1].size() || !std::isfinite(this->{name}))\n')
+                        file.write(f'                throw std::invalid_argument("Invalid {name} value.");\n')
+                    elif dataType in ['int','size_t']:
                         file.write('std::stoi(linecell[1])' + scale + ';\n')
                     elif dataType == 'double':
                         file.write('std::stod(linecell[1])' + scale + ';\n')
@@ -323,7 +334,7 @@ def make_missionoptions_source(OptionsDefinitions, now, path = '.'):
                         file.write('(' + option['dataType'] + ') std::stoi(linecell[1]);\n')
                     #bounds check
                     if 'bool' not in dataType:
-                        file.write('\n' if name in scaling_options or name in adaptive_integrator_options else '            \n')
+                        file.write('\n' if name in flight_time_options or name in scaling_options or name in adaptive_integrator_options else '            \n')
                         file.write('            //bounds check\n')
                         file.write('            if (this->' + name + ' < this->' + name + '_lowerBound || this->' + name + ' > this->' + name + '_upperBound)\n')
                         file.write('            {\n')

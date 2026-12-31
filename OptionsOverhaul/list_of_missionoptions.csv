@@ -33,6 +33,9 @@ bool,enable_Scalatron,,,1,0,1,Legacy flag retained for compatibility only. Selec
 int,IPOPT_scaling_method,,,0,0,2,"IPOPT scaling method (0 EMTG only, 1 Scalatron PJRN, 2 IPOPT gradient-based)","IPOPT scaling method (0 EMTG only, 1 Scalatron PJRN, 2 IPOPT gradient-based)"
 IPOPTScalingPolicy,IPOPT_scaling_policy,,,0,0,2,"Direct IPOPT scaling policy (0 single solve, 1 retry on failure, 2 compare both). Limits apply per solve.","Direct IPOPT scaling policy (0 single solve, 1 retry on failure, 2 compare both). Limits apply per solve."
 int,IPOPT_alternate_scaling_method,,,-1,-1,2,"Alternate IPOPT scaling method (-1 unset, 0 EMTG only, 1 Scalatron PJRN, 2 IPOPT gradient-based). Retry and compare require a different method.","Alternate IPOPT scaling method (-1 unset, 0 EMTG only, 1 Scalatron PJRN, 2 IPOPT gradient-based). Retry and compare require a different method."
+int,flight_time_additional_starts,,,0,0,inf,"Maximum additional phase flight-time starts for direct Optimize (0 disables the search)","Maximum additional phase flight-time starts for direct Optimize (0 disables the search)"
+double,flight_time_total_days,,,0,0,inf,"Sum of phase durations in days for new starts excluding waits (0 automatic)","Sum of phase durations in days for new starts excluding waits (0 automatic)"
+int,flight_time_start_timeout,,,0,0,inf,"Wall time budget per flight-time start in seconds (0 uses existing limits)","Wall time budget per flight-time start in seconds (0 uses existing limits)"
 bool,enable_NLP_chaperone,,,1,0,1,Enable NLP chaperone?,Enable NLP chaperone?
 bool,seed_MBH,,,0,0,1,Seed MBH or the first Filament Walker trial from trialX?,Seed MBH or the first Filament Walker trial from trialX?
 bool,skip_first_nlp_run,,,0,0,1,Skip first NLP run in an MBH process?,Skip first NLP run in an MBH process?

@@ -1,10 +1,60 @@
 # Searching initial phase durations
 
-Use `scripts/flight_time_starts.py` for a direct Optimize mission with a
-complete trial vector. The script schedules independent runs of the supplied
-EMTG executable. It preserves the mission objective, solver, hardware,
-constraints, launch epoch, waits, controls and all other input values.
-EMTG remains free to optimize the decision variables during each solve.
+Run a direct NLP Optimize mission with a complete trial vector. In PyEMTG
+open **Solver Options**, select direct NLP and Optimize, then set
+**Additional flight-time starts** above zero to reveal the other controls.
+Save the mission and run EMTG normally. All three options default to zero.
+
+| Mission option | Meaning of a positive value | Zero |
+| --- | --- | --- |
+| `flight_time_additional_starts` | Maximum number of additional duration allocations | Disable the search |
+| `flight_time_total_days` | Sum of all phase durations for generated starts, excluding waits | Sample one free phase or redistribute the input sum across multiple free phases |
+| `flight_time_start_timeout` | Shared solver budget in whole seconds for each start, including the original | Use existing solver limits |
+
+For example, to request six starts including the original, set these values
+in the mission file before the first journey.
+
+```text
+flight_time_additional_starts 5
+flight_time_total_days 1000
+flight_time_start_timeout 120
+```
+
+The same settings are available on a PyEMTG mission object.
+
+```python
+from MissionOptions import MissionOptions
+
+mission = MissionOptions("direct.emtgopt")
+mission.flight_time_additional_starts = 5
+mission.flight_time_total_days = 1000.0
+mission.flight_time_start_timeout = 120
+mission.write_options_file("search.emtgopt", writeAll=False)
+```
+
+The total affects starting guesses only. EMTG optimizes the original
+objective with unchanged constraints. The native search runs the input
+first, screens additional allocations, and keeps the feasible result with
+the lowest signed J. A feasible input remains eligible. An accepted
+objective-goal stop ends the search. The final report identifies the
+selected start (zero for the original) and counts solver attempts across
+all starts. Skipped samples consume no solver attempts.
+
+Each start uses the configured scaling policy. With five additional starts
+and comparison enabled, at most twelve solver attempts run. A positive
+timeout caps each solve at the smaller of the remaining whole-second
+budget and `NLP_max_run_time`. The alternate is skipped if time has run
+out. Solver time checks are cooperative and exclude setup and screening
+outside the solves. Use a process timeout if you need a hard deadline.
+
+## Standalone driver
+
+Use `scripts/flight_time_starts.py` to retain per-start artifacts. It reads
+the options above from the file. Explicit command-line values take
+precedence. Supply a positive count in the file or with
+`--additional-starts`. The driver disables native diversification in every
+child process to keep the two searches from nesting. It preserves launch
+epoch, waits, controls and all other decision variables in each new guess.
 
 ```sh
 python scripts/flight_time_starts.py path/to/EMTGv9 mission.emtgopt --additional-starts 5 --output search
@@ -36,7 +86,7 @@ The direct inputs keep all scaling options. The source file stays unchanged.
 With N extra starts there are at most N + 1 trial evaluations and N + 1
 optimization processes, each running up to two solver attempts if enabled.
 Each attempt gets the mission's solver limits. The driver's `--timeout`
-(1200 wall seconds by default) covers one process, including both attempts.
+(1200 wall seconds when no positive file timeout or override is given) covers one process, including both attempts.
 
 ## Generating and screening starts
 
@@ -71,7 +121,23 @@ exit message. Raw return codes remain available in quiet mode. The ranking
 across starts uses the signed J of feasible published reports, including
 feasible progress without an accepted solver exit.
 
-## Validation after #54
+## Native validation against the standalone driver
+
+[Native results](flight_time_native.csv) use the same four searches and
+three scaling policies as the table below. Set the indicated count, use
+zero for the automatic phase sum or 1000 for the explicit sum, and set
+the timeout to 120 seconds. The native sampler uses the same 13 significant
+digits as the driver's XFfile.csv bounds for generating guesses in days.
+Solver bounds retain full precision. Small differences in the initial
+guess can change which local optimum IPOPT reaches.
+
+On Windows Release, all 12 native searches (72 starts, 102 solver attempts)
+selected byte-identical XFfile.csv files to the standalone driver. Replaying
+each winner in evaluation mode on the earlier executable reproduced its
+objective and confirmed feasibility. A separate zero-iteration Earth-Mars
+case retained the feasible input after six unsuccessful IPOPT attempts.
+
+## Standalone validation after #54
 
 The [72 starts](flight_time_runs.csv) cover four searches and three policies.
 Single uses EMTG scaling alone. Retry and compare use PJRN first and EMTG

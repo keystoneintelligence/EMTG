@@ -1029,8 +1029,12 @@ namespace EMTG
         for (int k = 0; k < 3; ++k)
             outputfile << std::endl;
 
+        if (this->options.flight_time_additional_starts > 0)
+            outputfile << "Selected flight-time start (0 for original): " << this->selectedFlightTimeStart << std::endl;
         if (this->retainedInitialGuess)
-            outputfile << "Mission result source: feasible initial guess (before solution attempts)" << std::endl;
+            outputfile << (this->selectedFlightTimeStart == 0
+                ? "Mission result source: feasible initial guess (before solution attempts)"
+                : "Mission result source: feasible diversified initial guess") << std::endl;
 
 		// number of solutions attempted and which one was best and how long it took to get there
 		outputfile << "Number of solution attempts: " << this->numberOfSolutionAttempts << std::endl;
@@ -1895,6 +1899,8 @@ namespace EMTG
             if (!initializedFlag)
 			{
 				std::cout<<"Initial guess missing value for: " << this->Xdescriptions[Xindex2]<<std::endl;
+                if (this->options.flight_time_additional_starts > 0)
+                    throw std::invalid_argument("Flight-time diversification requires a complete trialX.");
                 newX[Xindex2] = DoubleDistribution(RNG) * (this->Xupperbounds[Xindex2] - this->Xlowerbounds[Xindex2]) + this->Xlowerbounds[Xindex2];
 			}
 		}

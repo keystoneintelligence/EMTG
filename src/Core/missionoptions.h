@@ -109,6 +109,9 @@ namespace EMTG
         int IPOPT_scaling_method;//IPOPT scaling method (0 EMTG only, 1 Scalatron PJRN, 2 IPOPT gradient-based)
         IPOPTScalingPolicy IPOPT_scaling_policy;//Direct IPOPT scaling policy (0 single solve, 1 retry on failure, 2 compare both). Limits apply per solve.
         int IPOPT_alternate_scaling_method;//Alternate IPOPT scaling method (-1 unset, 0 EMTG only, 1 Scalatron PJRN, 2 IPOPT gradient-based). Retry and compare require a different method.
+        int flight_time_additional_starts;//Maximum additional phase flight-time starts for direct Optimize (0 disables the search)
+        double flight_time_total_days;//Sum of phase durations in days for new starts excluding waits (0 automatic)
+        int flight_time_start_timeout;//Wall time budget per flight-time start in seconds (0 uses existing limits)
         bool enable_NLP_chaperone;//Enable NLP chaperone?
         bool seed_MBH;//Seed MBH or the first Filament Walker trial from trialX?
         bool skip_first_nlp_run;//Skip first NLP run in an MBH process?
@@ -314,6 +317,12 @@ namespace EMTG
         IPOPTScalingPolicy IPOPT_scaling_policy_upperBound;
         int IPOPT_alternate_scaling_method_lowerBound;
         int IPOPT_alternate_scaling_method_upperBound;
+        int flight_time_additional_starts_lowerBound;
+        int flight_time_additional_starts_upperBound;
+        double flight_time_total_days_lowerBound;
+        double flight_time_total_days_upperBound;
+        int flight_time_start_timeout_lowerBound;
+        int flight_time_start_timeout_upperBound;
         double NLP_objective_goal_lowerBound;
         double NLP_objective_goal_upperBound;
         int NLP_write_output_check_time_lowerBound;
