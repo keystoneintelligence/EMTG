@@ -68,8 +68,21 @@ and path audits, and verifies extracted bundles. Its manual dispatch can
 produce candidate artifacts; its existing version-tag path builds the Windows
 and Linux bundles and publishes a GitHub release. Pull requests do not create tags
 or releases.
-`IPOPT Open-Source Solver` exercises the separate Linux solver graph; enable
-its `run_aeps_atlas_qualification` input to run the AEPS matrix.
+`IPOPT Open-Source Solver` exercises the separate Linux solver graph. Enable
+its `run_aeps_atlas_qualification` input to run the Linux AEPS matrix.
+
+On pull requests the same workflow also builds the managed Windows release
+executable and runs the eight bounded cases, including Atlas warm starts.
+To reproduce the Windows check from a clean checkout, run `.\build.ps1`
+followed by `.\qualify.cmd -SkipBuild -BoundedOnly`. The latter verifies the
+build receipt and staged executable, prepares the regression ephemeris and
+uses the same pytest selection as full qualification. The `windows-bounded`
+artifact includes the logs, JUnit results and a summary marked `bounded`.
+
+The full Windows release still requires the four AEPS cases, extracted
+package tests, dependency and path audits, and offline rebuild check.
+The summary checks that every step required by the selected scope ran.
+Only the full workflow makes the release bundle available for publication.
 
 The bounded native gates use the [small checked-in regression ephemeris](../../tests/fixtures/ephemeris/README.md).
 Stage it with `python scripts/prepare_test_ephemeris.py --output _local/test-universe`
