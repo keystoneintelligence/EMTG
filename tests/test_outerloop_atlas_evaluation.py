@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections import deque
 from dataclasses import replace
 from decimal import Decimal
+import math
 from pathlib import Path
 
 import pytest
@@ -22,6 +23,7 @@ from OuterLoop.atlas_evaluation import (
     PreparedAtlasCase,
     RescuePolicy,
     TrialXSeed,
+    _transport_valid,
     transport_trialx,
 )
 from OuterLoop.canonical import file_sha256
@@ -88,7 +90,7 @@ def _phenotype(prepared: PreparedAtlasCase, phase_type: int) -> MissionPhenotype
 
 
 def _build(tmp_path: Path, options: MissionOptions, source: Path, requested: dict[str, object],
-           *, architecture_change_allowed: bool = False):
+           *, architecture_change_allowed: bool = False, initial_guess=None):
     anchor = AtlasAnchor.from_options(options, HARDWARE, metrics=METRICS)
     plan = ParameterRegistry().plan_mutations(anchor, requested)
     store = ArtifactStore(tmp_path / "artifacts")
@@ -100,7 +102,7 @@ def _build(tmp_path: Path, options: MissionOptions, source: Path, requested: dic
     output = builder.build(
         _phenotype(prepared, int(options.Journeys[0].phase_type)),
         tmp_path / "case", "atlas_case", evaluation_seed=7,
-        budget={"inner_loop": "nlp"}, initial_guess=None,
+        budget={"inner_loop": "nlp"}, initial_guess=initial_guess,
         atlas_case=prepared.to_dict(), artifact_store_root=store.root,
     )
     return MissionOptions(str(output)), prepared
@@ -224,6 +226,145 @@ def test_trialx_nearest_secant_adjustment_and_bounds():
             grandparent=TrialXSeed("g", ("j0p0: other",), (0,), (0,), (1.5,)),
             axis_values=(2, 1, 0),
         )
+
+
+_PREFIX = "j0p0FBLTEphemerisPeggedLaunchDirectInsertion: "
+_EPOCH = _PREFIX + "event left state epoch"
+_SPHERICAL = tuple(_PREFIX + field for field in (
+    "magnitude of outgoing velocity asymptote", "RA of departure asymptote",
+    "DEC of departure asymptote",
+))
+_XYZ = tuple(_PREFIX + "V_infinity_out_" + component for component in "xyz")
+_SPEED = _PREFIX + "V_infinity_out_speed"
+_TIME = "j0p0FBLT: phase flight time"
+
+
+@pytest.mark.parametrize("extra", [(), (_SPEED,)])
+def test_cartesian_replay_and_fixed_c3_preserve_direction_and_nonlaunch_bounds(extra):
+    # The optional speed is an independent NLP variable. Its residual may be
+    # small but nonzero, and the physical direction comes from x, y, z.
+    values = (3, -4, 5) + ((math.sqrt(50) + 1e-10,) if extra else ())
+    seed = TrialXSeed(
+        "parent", (_EPOCH, *_XYZ, *extra, _TIME), (60000, *values, 100),
+        (59999, *([-10] * len(values)), 90), (60001, *([10] * len(values)), 110),
+    )
+    assert transport_trialx(seed, {})[0] == seed
+    fixed, manifest = transport_trialx(seed, {LAUNCH_EPOCH: 60002, LAUNCH_C3_INPUT: 9})
+    assert fixed.xdescriptions == (_EPOCH, *_SPHERICAL, _TIME)
+    assert fixed.decision_vector == pytest.approx((60002, 3, math.atan2(-4, 3), math.pi / 4, 100))
+    assert fixed.lower_bounds == (59999, 3, -math.pi, -math.pi / 2, 90)
+    assert fixed.upper_bounds == (60001, 3, math.pi, math.pi / 2, 110)
+    assert manifest.adjusted_descriptions == (_EPOCH, *_SPHERICAL)
+    assert manifest.source_evaluation_keys == ("parent",)
+    with pytest.raises(AtlasEvaluationError, match="above source bounds.*phase flight time"):
+        transport_trialx(
+            replace(seed, decision_vector=(60000, *values, 111)), {LAUNCH_C3_INPUT: 9},
+        )
+
+
+def test_cartesian_zero_has_no_direction_but_tiny_nonzero_and_poles_do():
+    zero = TrialXSeed("zero", _XYZ, (0, 0, 0))
+    fixed, _ = transport_trialx(zero, {LAUNCH_C3_INPUT: 0})
+    assert fixed.xdescriptions == _SPHERICAL
+    assert fixed.decision_vector == (0, 0, 0)
+    with pytest.raises(AtlasEvaluationError, match="no direction"):
+        transport_trialx(zero, {LAUNCH_C3_INPUT: 1})
+    for xyz, angles in (((0, -1e-20, 0), (-math.pi / 2, 0)), ((0, 0, 1), (0, math.pi / 2))):
+        fixed, _ = transport_trialx(replace(zero, decision_vector=xyz), {LAUNCH_C3_INPUT: 1})
+        assert fixed.decision_vector == pytest.approx((1, *angles))
+
+
+@pytest.mark.parametrize("target, expected", [(4, (2, 315, 0)), (0, (0, 345, 10))])
+def test_fixed_c3_written_in_target_angular_sector(tmp_path, target, expected):
+    options, source = _options_file(tmp_path, 2)
+    options.RLA_bounds = [300, 390]
+    options.DLA_bounds = [0, 20]
+    options.write_options_file(str(source), True)
+    seed = TrialXSeed("cartesian", _XYZ, (1, -1, 0))
+    targets = {LAUNCH_C3_INPUT: target}
+    fixed, _ = transport_trialx(seed, targets)
+    built, _ = _build(tmp_path, options, source, targets, initial_guess=fixed.initial_guess())
+    speed, ra, dec = (float(value) for _, value in built.trialX)
+    assert (speed, math.degrees(ra), math.degrees(dec)) == pytest.approx(expected)
+
+
+def test_hardware_only_step_honors_fixed_c3_in_template(tmp_path):
+    options, source = _options_file(tmp_path, 2)
+    options.Journeys[0].initial_impulse_bounds = [2, 2]
+    options.write_options_file(str(source), True)
+    seed = TrialXSeed("parent", (*_XYZ, _SPEED, _TIME), (0, 1, 0, 1, 90))
+    built, _ = _build(tmp_path, options, source, {MAXIMUM_MASS: 1200}, initial_guess=seed.initial_guess())
+    assert tuple(name for name, _ in built.trialX) == (*_SPHERICAL, _TIME)
+    assert tuple(float(value) for _, value in built.trialX) == pytest.approx((2, math.pi / 2, 0, 90))
+
+
+def test_secant_aligns_launch_velocity_and_recomputes_auxiliary_speed():
+    previous = TrialXSeed("g", (*_SPHERICAL, _TIME), (1, 0, 0, 90))
+    current = TrialXSeed("p", (*_XYZ, _SPEED, _TIME), (0, 1, 0, 1, 100))
+    guess, manifest = transport_trialx(current, {}, grandparent=previous, axis_values=(2, 1, 0))
+    assert guess.xdescriptions == current.xdescriptions
+    assert guess.decision_vector == pytest.approx((-1, 2, 0, math.sqrt(5), 110))
+    assert manifest.method == "secant"
+    assert manifest.source_evaluation_keys == ("p", "g")
+    fixed, _ = transport_trialx(
+        previous, {LAUNCH_C3_INPUT: 9}, grandparent=current, axis_values=(2, 1, 0),
+    )
+    assert fixed.xdescriptions == previous.xdescriptions
+    assert fixed.decision_vector == pytest.approx((3, math.atan2(-1, 2), 0, 80))
+    other = replace(previous, xdescriptions=(*_SPHERICAL, "j0p1FBLT: phase flight time"))
+    with pytest.raises(AtlasEvaluationError, match="incompatible secant"):
+        transport_trialx(current, {}, grandparent=other, axis_values=(2, 1, 0))
+
+
+def test_mixed_secant_wraps_ra_before_checking_source_bounds():
+    previous = TrialXSeed("g", _XYZ, (math.cos(0.03), math.sin(0.03), 0))
+    current = TrialXSeed("p", _SPHERICAL, (1, 0.01, 0), (0, 0, -1), (2, math.tau, 1))
+    guess, _ = transport_trialx(current, {}, grandparent=previous, axis_values=(2, 1, 0))
+    x, y = 2 * math.cos(0.01) - math.cos(0.03), 2 * math.sin(0.01) - math.sin(0.03)
+    assert guess.decision_vector == pytest.approx((math.hypot(x, y), math.tau + math.atan2(y, x), 0))
+
+
+@pytest.mark.parametrize("fields", [
+    _XYZ[:2], (_SPEED,), (*_XYZ, _SPHERICAL[0]), (_XYZ[1], _XYZ[0], _XYZ[2]),
+    (_XYZ[0], _TIME, *_XYZ[1:]), (*_XYZ[:2], _XYZ[2].replace("FBLT", "MGALT")),
+    (*_XYZ, "j0p0PeriapseLaunch: event left state vINFout"),
+])
+def test_ambiguous_launch_rejected(fields):
+    with pytest.raises(AtlasEvaluationError, match="launch"):
+        transport_trialx(TrialXSeed("bad", fields, (1,) * len(fields)), {LAUNCH_C3_INPUT: 4})
+
+
+def test_periapse_transport_ignores_later_launch_and_arrival_components():
+    fields = ("j0p0PeriapseLaunch: event left state vINFout", "j0p0Intercept: V_infinity_x",
+              *tuple(label.replace("j0p0", "j1p0") for label in _XYZ))
+    parent = TrialXSeed("p", fields, (1, 2, 3, 4, 5))
+    assert transport_trialx(parent, {LAUNCH_C3_INPUT: 9})[0].decision_vector == (3, 2, 3, 4, 5)
+
+
+def test_post_run_validation_allows_only_the_native_launch_block_to_change(tmp_path):
+    seed = TrialXSeed("p", (_EPOCH, *_SPHERICAL, _TIME), (60000, 0, 0, 0, 90))
+    labels = (_EPOCH, *_XYZ, _SPEED, _TIME)
+    metrics = {
+        "xdescriptions": labels,
+        "decision_vector": (60001, 0, -3, 4, 5, 91),
+        "decision_vector_lower_bounds": (50000, -5, -5, -5, 0, 10),
+        "decision_vector_upper_bounds": (70000, 5, 5, 5, 5, 100),
+    }
+    result = EvaluationResult("r", "c", EvaluationStatus.FEASIBLE, "full", metrics=metrics)
+    assert _transport_valid(result, seed)
+    for change in (
+        {"xdescriptions": (*labels[:-1], "j0p1FBLT: phase flight time")},
+        {"xdescriptions": (*_XYZ, _SPEED, _EPOCH, _TIME)},
+        {"xdescriptions": tuple(label.replace("FBLT", "MGALT") for label in labels)},
+        {"xdescriptions": (*labels[:3], _SPHERICAL[2], _SPEED, _TIME)},
+        {"decision_vector": (60001, 0, -3, 4, 5, 101)},
+        {"decision_vector_upper_bounds": (70000, 5, 5, 5, 100)},
+        {"decision_vector": (60001, 0, math.nan, 4, 5, 91)},
+    ):
+        assert not _transport_valid(replace(result, metrics={**metrics, **change}), seed)
+    stdout = tmp_path / "stdout.log"
+    stdout.write_text("Initial guess missing value for: " + _TIME, encoding="utf-8")
+    assert not _transport_valid(replace(result, artifacts={"stdout": str(stdout)}), seed)
 
 
 def _sample(value: int, *, classification=SampleClassification.UNKNOWN) -> FamilySample:

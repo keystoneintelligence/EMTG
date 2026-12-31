@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 from decimal import Decimal
 from pathlib import Path
@@ -13,6 +14,7 @@ from OuterLoop.atlas_evaluation import (
     HardwareVariantMaterializer,
     RescuePolicy,
     TrialXSeed,
+    _transport_valid,
     apply_prepared_atlas_case,
     atlas_candidate,
     transport_trialx,
@@ -246,18 +248,55 @@ def test_atlas_real_case_uses_transported_trialx_and_case_local_hardware(
         ),
     )
     record = CandidateRecord("atlas-real", genotype, phenotype, 0)
+
+    def solve(seed: TrialXSeed, targets: dict[str, Decimal]) -> EvaluationResult:
+        prepared = materializer.prepare(
+            options,
+            registry.plan_mutations(anchor, targets),
+            architecture_id=anchor.architecture.architecture_id,
+        )
+        request = EvaluationRequest(
+            atlas_candidate(record, prepared),
+            "short",
+            17,
+            {
+                "inner_loop": "nlp",
+                "nlp_solver_type": 2,
+                "feasibility_tolerance": 1.0e-8,
+                "nlp_max_run_time": 20,
+                "nlp_major_iterations": 2000,
+            },
+            seed.initial_guess(),
+            {
+                "evaluator": evaluator.context_identity(),
+                "atlas_case_v1": prepared.to_dict(),
+                "inner_seed_set": (17,),
+            },
+        )
+        result = evaluator.evaluate(request)
+        assert result.status is EvaluationStatus.FEASIBLE, result.failure_reason
+        assert result.solver_violation is not None and result.solver_violation <= 1.0e-8
+        assert _transport_valid(result, seed)
+        assert "Initial guess missing value" not in Path(result.artifacts["stdout"]).read_text()
+        assert Path(result.artifacts["options"]).is_file()
+        assert result.metrics["departure_c3"] >= 0
+        assert abs(
+            float(result.metrics["departure_c3"])
+            - float(result.metrics["mission_events"][0]["c3"])
+        ) <= 1.0e-6
+        if LAUNCH_C3_INPUT in targets:
+            assert tuple(result.metrics["xdescriptions"]) == seed.xdescriptions
+            expected = float(targets[LAUNCH_C3_INPUT])
+            assert result.metrics["decision_vector"][1] ** 2 == pytest.approx(expected, abs=1.0e-8)
+            # The event table reports C3 to five decimal places.
+            assert result.metrics["departure_c3"] == pytest.approx(expected, abs=5.1e-6)
+        return result
+
     targets = (
         {}
         if case_kind == "baseline"
         else _nearby_impulsive_targets(anchor)
     )
-    plan = registry.plan_mutations(anchor, targets)
-    prepared = materializer.prepare(
-        options,
-        plan,
-        architecture_id=anchor.architecture.architecture_id,
-    )
-    candidate = atlas_candidate(record, prepared)
     source = TrialXSeed(
         "fixture-mgandsm-spice",
         tuple(map(str, seed_document["xdescriptions"])),
@@ -266,34 +305,42 @@ def test_atlas_real_case_uses_transported_trialx_and_case_local_hardware(
         tuple(map(float, seed_document["xupperbounds"])),
     )
     transported, _ = transport_trialx(source, targets)
-    request = EvaluationRequest(
-        candidate,
-        "short",
-        17,
-        {
-            "inner_loop": "nlp",
-            "nlp_solver_type": 2,
-            "feasibility_tolerance": 1.0e-8,
-            "nlp_max_run_time": 20,
-            "nlp_major_iterations": 2000,
-        },
-        transported.initial_guess(),
-        {
-            "evaluator": evaluator.context_identity(),
-            "atlas_case_v1": prepared.to_dict(),
-            "inner_seed_set": (17,),
-        },
-    )
-    result = evaluator.evaluate(request)
-    assert result.status is EvaluationStatus.FEASIBLE
-    assert result.solver_violation is not None
-    assert tuple(result.metrics["xdescriptions"]) == transported.xdescriptions
-    assert result.metrics["departure_c3"] >= 0
-    assert abs(
-        float(result.metrics["departure_c3"])
-        - float(result.metrics["mission_events"][0]["c3"])
-    ) <= 1.0e-6
-    assert Path(result.artifacts["options"]).is_file()
+    result = solve(transported, targets)
+    if case_kind == "baseline":
+        # A tiny launch seed selects Cartesian variables. Fixing C3 on the
+        # next solve requires the spherical variables again.
+        parent = TrialXSeed.from_result(result)
+        prefix = "j0p0MGAnDSMsEphemerisPeggedLaunchDirectInsertion: "
+        xyz = tuple(prefix + "V_infinity_out_" + axis for axis in "xyz")
+        assert parent.xdescriptions == source.xdescriptions[:1] + xyz + source.xdescriptions[4:]
+        if repetition == 1:
+            # Explicit replay requests the auxiliary speed equality from EMTG.
+            augmented = TrialXSeed(
+                parent.source_evaluation_key,
+                (*parent.xdescriptions[:4], prefix + "V_infinity_out_speed", *parent.xdescriptions[4:]),
+                (*parent.decision_vector[:4], math.hypot(*parent.decision_vector[1:4]),
+                 *parent.decision_vector[4:]),
+            )
+            result = solve(transport_trialx(augmented, {})[0], {})
+            parent = TrialXSeed.from_result(result)
+            assert parent.xdescriptions == augmented.xdescriptions
+            assert parent.decision_vector[4] == pytest.approx(math.hypot(*parent.decision_vector[1:4]), abs=1e-8)
+        velocity = parent.decision_vector[1:4]
+        norm = math.hypot(*velocity)
+        assert norm > 0
+        assert result.metrics["departure_c3"] == pytest.approx(norm**2, abs=5.1e-6)
+        c3 = Decimal(str(norm**2))
+        limit = registry.discover_mapping(anchor)[LAUNCH_C3_INPUT].effective_bounds
+        step = Decimal("0.001")
+        target = c3 + step if limit.contains(c3 + step) else c3 - step
+        fixed = {LAUNCH_C3_INPUT: target}
+        replay, _ = transport_trialx(parent, fixed)
+        assert replay.xdescriptions == source.xdescriptions
+        speed, ra, dec = replay.decision_vector[1:4]
+        assert speed**2 == pytest.approx(float(target))
+        direction = (math.cos(ra) * math.cos(dec), math.sin(ra) * math.cos(dec), math.sin(dec))
+        assert direction == pytest.approx(tuple(component / norm for component in velocity))
+        solve(replay, fixed)
 
 
 def _nearby_aeps_targets(anchor: AtlasAnchor) -> dict[str, Decimal]:

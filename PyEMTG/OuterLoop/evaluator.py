@@ -444,6 +444,8 @@ class EMTGCaseBuilder:
         if not options.Journeys:
             raise CaseGenerationError("decoded mission has no journeys")
         self._apply_boundary_genes(options, phenotype)
+        # Atlas needs the supplied launch direction when fixing the impulse.
+        self._apply_initial_guess(options, initial_guess)
         if atlas_case is not None:
             if artifact_store_root is None:
                 raise CaseGenerationError("atlas case requires an artifact store root")
@@ -454,7 +456,6 @@ class EMTGCaseBuilder:
                 artifact_store_root=artifact_store_root,
                 case_directory=case_directory,
             )
-        self._apply_initial_guess(options, initial_guess)
         # seed_MBH enables trialX; it is not the random-number seed. An empty
         # trialX otherwise invokes the native clock-seeded missing-value filler.
         options.seed_MBH = int(bool(options.trialX))
@@ -791,7 +792,7 @@ class EMTGEvaluator:
                 "hardware_manifest": _directory_manifest(self.builder.hardware_path, {".emtg_spacecraftopt", ".emtg_launchvehicleopt", ".emtg_powersystemsopt", ".emtg_propulsionsystemopt", ".throttletable"}),
                 "source_commit": git_head,
                 "extraction_version": EXTRACTION_VERSION,
-                "case_generation_version": 2,
+                "case_generation_version": 3,
                 "timeout_seconds": self.timeout_seconds,
                 "merged_solver_environment": {
                     **{name: value for name, value in os.environ.items() if name.startswith(("EMTG_", "SNOPT", "IPOPT"))},

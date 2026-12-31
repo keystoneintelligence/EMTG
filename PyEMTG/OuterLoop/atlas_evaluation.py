@@ -30,6 +30,7 @@ from .canonical import content_hash, file_sha256
 from .hardware import (
     HardwareInspectionError,
     LaunchVehicleLibrary,
+    LaunchVehicleRecord,
     PowerSystemLibrary,
     PropulsionSystemLibrary,
     SpacecraftInspection,
@@ -59,7 +60,7 @@ from .storage import ArtifactStore, EvaluationCache, exclusive_file_lock
 
 ATLAS_CASE_SCHEMA = 1
 HARDWARE_MATERIALIZER_VERSION = "atlas-hardware-v1"
-TRIALX_TRANSPORT_VERSION = "atlas-trialx-v1"
+TRIALX_TRANSPORT_VERSION = "atlas-trialx-v2"
 
 
 class AtlasEvaluationError(ValueError):
@@ -569,8 +570,15 @@ def _stage_file(source: Path, destination: Path, digest: str) -> None:
         raise AtlasEvaluationError(f"staged hardware failed hash verification: {destination}")
 
 
+def _launch_vehicle(options: Any, hardware_root: Path) -> LaunchVehicleRecord:
+    return LaunchVehicleLibrary.from_file(
+        hardware_root / options.LaunchVehicleLibraryFile
+    ).get(options.LaunchVehicleKey)
+
+
 def _apply_parameter_plan(options: Any, plan: ParameterApplicationPlan, hardware_root: Path) -> None:
     first = options.Journeys[0]
+    vehicle = None
     for mutation in plan.mutations:
         key = mutation.parameter_key
         value = mutation.value
@@ -586,13 +594,11 @@ def _apply_parameter_plan(options: Any, plan: ParameterApplicationPlan, hardware
             ) not in {0, 3}:
                 raise AtlasEvaluationError("requested C3 is not launch-vehicle-backed")
             c3 = decimal_value(value, where=key)
-            launch = LaunchVehicleLibrary.from_file(
-                hardware_root / str(getattr(options, "LaunchVehicleLibraryFile"))
-            ).get(str(getattr(options, "LaunchVehicleKey")))
-            if c3 < launch.c3_lower_km2_s2 or c3 > launch.c3_upper_km2_s2:
+            vehicle = _launch_vehicle(options, hardware_root)
+            if c3 < vehicle.c3_lower_km2_s2 or c3 > vehicle.c3_upper_km2_s2:
                 raise AtlasEvaluationError(
-                    f"C3 {c3} is outside {launch.name} bounds "
-                    f"[{launch.c3_lower_km2_s2}, {launch.c3_upper_km2_s2}]"
+                    f"C3 {c3} is outside {vehicle.name} bounds "
+                    f"[{vehicle.c3_lower_km2_s2}, {vehicle.c3_upper_km2_s2}]"
                 )
             speed = math.sqrt(float(c3))
             first.initial_impulse_bounds = [speed, speed]
@@ -620,6 +626,13 @@ def _apply_parameter_plan(options: Any, plan: ParameterApplicationPlan, hardware
             continue
         else:
             raise AtlasEvaluationError(f"no atlas case adapter exists for {key}")
+
+    # The template or phenotype can already fix C3, even on a hardware-only step.
+    lower, upper = first.initial_impulse_bounds
+    if options.trialX and lower == upper:
+        launch = _launch([entry[0] for entry in options.trialX])
+        if launch:
+            _fit_fixed_launch(options, launch, vehicle or _launch_vehicle(options, hardware_root), lower)
 
 
 def apply_prepared_atlas_case(
@@ -799,13 +812,149 @@ def _axis_coordinate(value: Any, transform: ParameterTransform) -> float:
 def _first_description_index(descriptions: Sequence[str], suffix: str) -> int:
     matches = [
         index for index, description in enumerate(descriptions)
-        if re.match(r"^j0p0", description, re.I) and description.lower().endswith(suffix.lower())
+        if re.match(r"^j0p0(?!\d)", description, re.I) and description.lower().endswith(suffix.lower())
     ]
     if len(matches) != 1:
         raise AtlasEvaluationError(
             f"TrialX requires exactly one first-departure {suffix!r} description; found {len(matches)}"
         )
     return matches[0]
+
+
+_SPHERICAL = (
+    "magnitude of outgoing velocity asymptote",
+    "RA of departure asymptote",
+    "DEC of departure asymptote",
+)
+_CARTESIAN = ("V_infinity_out_x", "V_infinity_out_y", "V_infinity_out_z")
+_WITH_SPEED = (*_CARTESIAN, "V_infinity_out_speed")
+
+
+@dataclass(frozen=True)
+class _Launch:
+    start: int
+    prefix: str
+    fields: tuple[str, ...]
+
+    @property
+    def columns(self) -> slice:
+        return slice(self.start, self.start + len(self.fields))
+
+    def spherical_labels(self) -> tuple[str, ...]:
+        return tuple(self.prefix + field for field in _SPHERICAL)
+
+    def velocity(self, vector: Sequence[float]) -> tuple[float, float, float]:
+        if self.fields != _SPHERICAL:
+            x, y, z = vector[self.start:self.start + 3]
+            return x, y, z
+        speed, ra, dec = vector[self.columns]
+        horizontal = speed * math.cos(dec)
+        return horizontal * math.cos(ra), horizontal * math.sin(ra), speed * math.sin(dec)
+
+
+def _launch(descriptions: Sequence[str]) -> _Launch | None:
+    """Recognize only the complete, ordered first ephemeris-pegged launch block."""
+    entries = []
+    for index, description in enumerate(descriptions):
+        event, _, field = description.partition(": ")
+        if re.fullmatch(r"j0p0(?!\d)[^:]*EphemerisPeggedLaunchDirectInsertion", event):
+            if field in _SPHERICAL or field.startswith("V_infinity_out_"):
+                entries.append((index, event, field))
+    if not entries:
+        return None
+    start, event, _ = entries[0]
+    fields = tuple(field for _, _, field in entries)
+    # Legacy scalar-only seeds can still change C3, but cannot change charts.
+    if fields == _SPHERICAL[:1]:
+        return None
+    if fields not in (_SPHERICAL, _CARTESIAN, _WITH_SPEED) or any(
+        index != start + offset or name != event
+        for offset, (index, name, _) in enumerate(entries)
+    ):
+        raise AtlasEvaluationError("incomplete, mixed or misordered TrialX launch coordinates")
+    return _Launch(start, event + ": ", fields)
+
+
+def _same_layout(first: Sequence[str], second: Sequence[str]) -> bool:
+    """A native chart change may replace one launch block and nothing else."""
+    left, right = _launch(first), _launch(second)
+    if left is None or right is None:
+        return first == second
+    return (
+        left.prefix == right.prefix
+        and first[:left.start] == second[:right.start]
+        and first[left.columns.stop:] == second[right.columns.stop:]
+    )
+
+
+def _launch_angles(x: float, y: float, z: float, speed: float) -> tuple[float, float]:
+    horizontal = math.hypot(x, y)
+    if not horizontal and not z:
+        if speed > 0:
+            raise AtlasEvaluationError("zero Cartesian launch has no direction for positive C3")
+        return 0.0, 0.0
+    return math.atan2(y, x) if horizontal else 0.0, math.atan2(z, horizontal)
+
+
+def _sector_ra(ra: float, low: float, high: float) -> float:
+    # atan2 returns a principal angle, but e.g. 300..390 degrees is legal.
+    if low <= ra <= high:
+        return ra
+    return ra + math.tau * round((0.5 * (low + high) - ra) / math.tau)
+
+
+def _fit_fixed_launch(
+    options: Any, launch: _Launch, vehicle: LaunchVehicleRecord, speed: float,
+) -> None:
+    """Choose equivalent angles once the actual target sector is known."""
+    values = [float(entry[1]) for entry in options.trialX[launch.columns]]
+    if launch.fields == _SPHERICAL:
+        _, ra, dec = values
+    else:
+        ra, dec = _launch_angles(*values[:3], speed)
+    low, high = map(math.radians, options.RLA_bounds)
+    if speed == 0:
+        # At rest every direction denotes the same velocity.
+        lower, upper = options.DLA_bounds
+        lower = max(lower, float(vehicle.dla_lower_degrees))
+        upper = min(upper, float(vehicle.dla_upper_degrees))
+        dec = math.radians(0.5 * (lower + upper))
+    if speed == 0 or abs(dec) == math.pi / 2:
+        ra = 0.5 * (low + high)
+    else:
+        ra = _sector_ra(ra, low, high)
+    options.trialX[launch.columns] = [
+        [label, value] for label, value in zip(launch.spherical_labels(), (speed, ra, dec))
+    ]
+
+
+def _secant_vector(parent: TrialXSeed, grandparent: TrialXSeed, ratio: float) -> list[float]:
+    current, previous = list(parent.decision_vector), list(grandparent.decision_vector)
+    launch, prior = _launch(parent.xdescriptions), _launch(grandparent.xdescriptions)
+    # Predict in km/s across chart changes. Never subtract an angle from a
+    # velocity or extrapolate the redundant speed independently of its vector.
+    if launch and prior and (launch.fields != _SPHERICAL or prior.fields != _SPHERICAL):
+        current[launch.columns] = launch.velocity(current)
+        previous[prior.columns] = prior.velocity(previous)
+    else:
+        launch = None
+    vector = [a + ratio * (a - b) for a, b in zip(current, previous, strict=True)]
+    if any(not math.isfinite(item) for item in vector):
+        raise AtlasEvaluationError("secant TrialX prediction is non-finite")
+    if launch:
+        index = launch.start
+        xyz = vector[index:index + 3]
+        speed = math.hypot(*xyz)
+        if launch.fields == _WITH_SPEED:
+            vector.insert(index + 3, speed)
+        elif launch.fields == _SPHERICAL:
+            _, ra, dec = parent.decision_vector[launch.columns]
+            if speed:
+                angle, dec = _launch_angles(*xyz, speed)
+                if xyz[0] or xyz[1]:
+                    ra = angle + math.tau * round((ra - angle) / math.tau)
+            vector[launch.columns] = (speed, ra, dec)
+    return vector
 
 
 def transport_trialx(
@@ -817,81 +966,93 @@ def transport_trialx(
     axis_transform: ParameterTransform = ParameterTransform.LINEAR,
     max_secant_ratio: float = 2.0,
 ) -> tuple[TrialXSeed, SeedTransportManifest]:
-    """Transport an ordered TrialX vector without positional/fuzzy remapping."""
+    """Transport an ordered TrialX vector, respecting native launch coordinates."""
+    descriptions = list(parent.xdescriptions)
+    lower_bounds, upper_bounds = list(parent.lower_bounds), list(parent.upper_bounds)
+    launch = _launch(descriptions)
     vector = list(parent.decision_vector)
     method = "nearest"
     ratio: float | None = None
     sources = [parent.source_evaluation_key]
     if grandparent is not None and axis_values is not None:
-        if grandparent.xdescriptions != parent.xdescriptions:
-            raise AtlasEvaluationError("secant TrialX descriptions are not identical")
+        if not _same_layout(parent.xdescriptions, grandparent.xdescriptions):
+            raise AtlasEvaluationError("incompatible secant TrialX descriptions")
         target_axis, parent_axis, grand_axis = (
             _axis_coordinate(item, axis_transform) for item in axis_values
         )
         denominator = parent_axis - grand_axis
         candidate_ratio = (target_axis - parent_axis) / denominator if denominator else math.nan
         if math.isfinite(candidate_ratio) and 0 < candidate_ratio <= max_secant_ratio:
-            vector = [
-                current + candidate_ratio * (current - previous)
-                for current, previous in zip(parent.decision_vector, grandparent.decision_vector)
-            ]
-            if any(not math.isfinite(item) for item in vector):
-                raise AtlasEvaluationError("secant TrialX prediction is non-finite")
+            vector = _secant_vector(parent, grandparent, candidate_ratio)
+            if launch and launch.fields == _SPHERICAL and lower_bounds and upper_bounds:
+                ra = launch.start + 1
+                vector[ra] = _sector_ra(vector[ra], lower_bounds[ra], upper_bounds[ra])
             method = "secant"
             ratio = candidate_ratio
             sources.append(grandparent.source_evaluation_key)
 
     adjusted: list[str] = []
     exempt: set[int] = set()
-    if LAUNCH_EPOCH in target_parameters:
-        index = _first_description_index(parent.xdescriptions, "event left state epoch")
-        vector[index] = float(decimal_value(target_parameters[LAUNCH_EPOCH], where=LAUNCH_EPOCH))
-        exempt.add(index)
-        adjusted.append(parent.xdescriptions[index])
     if LAUNCH_C3_INPUT in target_parameters:
         c3 = decimal_value(target_parameters[LAUNCH_C3_INPUT], where=LAUNCH_C3_INPUT)
         if c3 < 0:
             raise AtlasEvaluationError("departure C3 cannot be negative")
-        direct = [
-            index for index, description in enumerate(parent.xdescriptions)
-            if re.match(r"^j0p0", description, re.I)
-            and description.lower().endswith("magnitude of outgoing velocity asymptote")
+        speed = math.sqrt(float(c3))
+        matches = [
+            index for index, description in enumerate(descriptions)
+            if re.match(r"^j0p0(?!\d)", description, re.I)
+            and description.lower().endswith((_SPHERICAL[0], "event left state vinfout"))
         ]
-        periapse = [
-            index for index, description in enumerate(parent.xdescriptions)
-            if re.match(r"^j0p0", description, re.I)
-            and description.lower().endswith("event left state vinfout")
-        ]
-        matches = direct + periapse
+        if launch and launch.fields != _SPHERICAL:
+            matches.append(launch.start)
         if len(matches) != 1:
             raise AtlasEvaluationError(
                 f"TrialX requires exactly one supported launch-C3 description; found {len(matches)}"
             )
-        index = matches[0]
-        vector[index] = math.sqrt(float(c3))
+        # A fixed impulse (even [0, 0]) disables Cartesian launch in EMTG.
+        # Replace the whole block, including any auxiliary speed and its bounds.
+        if launch and launch.fields != _SPHERICAL:
+            ra, dec = _launch_angles(*launch.velocity(vector), speed)
+            columns = launch.columns
+            labels = launch.spherical_labels()
+            descriptions[columns] = labels
+            vector[columns] = (speed, ra, dec)
+            if lower_bounds:
+                lower_bounds[columns] = (speed, -math.pi, -math.pi / 2)
+            if upper_bounds:
+                upper_bounds[columns] = (speed, math.pi, math.pi / 2)
+            adjusted.extend(labels)
+        else:
+            index = matches[0]
+            vector[index] = speed
+            exempt.add(index)
+            adjusted.append(descriptions[index])
+    if LAUNCH_EPOCH in target_parameters:
+        index = _first_description_index(descriptions, "event left state epoch")
+        vector[index] = float(decimal_value(target_parameters[LAUNCH_EPOCH], where=LAUNCH_EPOCH))
         exempt.add(index)
-        adjusted.append(parent.xdescriptions[index])
+        adjusted.insert(0, descriptions[index])
 
-    if parent.lower_bounds:
+    if lower_bounds:
         outside = [
-            parent.xdescriptions[index]
-            for index, (value, lower) in enumerate(zip(vector, parent.lower_bounds))
+            descriptions[index]
+            for index, (value, lower) in enumerate(zip(vector, lower_bounds))
             if index not in exempt and value < lower
         ]
         if outside:
             raise AtlasEvaluationError(f"predicted TrialX values are below source bounds: {outside}")
-    if parent.upper_bounds:
+    if upper_bounds:
         outside = [
-            parent.xdescriptions[index]
-            for index, (value, upper) in enumerate(zip(vector, parent.upper_bounds))
+            descriptions[index]
+            for index, (value, upper) in enumerate(zip(vector, upper_bounds))
             if index not in exempt and value > upper
         ]
         if outside:
             raise AtlasEvaluationError(f"predicted TrialX values are above source bounds: {outside}")
 
     transported = TrialXSeed(
-        parent.source_evaluation_key, parent.xdescriptions, tuple(vector),
-        parent.lower_bounds, parent.upper_bounds,
+        parent.source_evaluation_key, tuple(descriptions), tuple(vector),
+        tuple(lower_bounds), tuple(upper_bounds),
     )
     manifest = SeedTransportManifest(
         method, tuple(sources), ratio, tuple(adjusted),
@@ -1036,17 +1197,16 @@ class _AttemptEvidence:
 
 
 def _transport_valid(result: EvaluationResult, seed: TrialXSeed) -> bool:
-    descriptions = tuple(map(str, result.metrics.get("xdescriptions", ())))
-    if descriptions != seed.xdescriptions:
+    try:
+        returned = TrialXSeed.from_result(result, require_feasible=False)
+        if not _same_layout(seed.xdescriptions, returned.xdescriptions):
+            return False
+    except (TypeError, ValueError):
         return False
-    vector = tuple(float(item) for item in result.metrics.get("decision_vector", ()))
-    if len(vector) != len(descriptions) or any(not math.isfinite(item) for item in vector):
+    vector = returned.decision_vector
+    if any(value < bound for value, bound in zip(vector, returned.lower_bounds)):
         return False
-    lower = tuple(float(item) for item in result.metrics.get("decision_vector_lower_bounds", ()))
-    upper = tuple(float(item) for item in result.metrics.get("decision_vector_upper_bounds", ()))
-    if lower and (len(lower) != len(vector) or any(value < bound for value, bound in zip(vector, lower))):
-        return False
-    if upper and (len(upper) != len(vector) or any(value > bound for value, bound in zip(vector, upper))):
+    if any(value > bound for value, bound in zip(vector, returned.upper_bounds)):
         return False
     stdout = result.artifacts.get("stdout")
     if stdout and Path(stdout).is_file():
