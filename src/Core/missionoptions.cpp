@@ -28,6 +28,7 @@
 #endif
 
 #include <iostream>
+#include <cmath>
 #include <fstream>
 #include <sstream>
 #include <exception>
@@ -78,6 +79,9 @@ namespace EMTG
         this->IPOPT_scaling_method = 0;
         this->IPOPT_scaling_policy = (IPOPTScalingPolicy) 0;
         this->IPOPT_alternate_scaling_method = -1;
+        this->flight_time_additional_starts = 0;
+        this->flight_time_total_days = 0;
+        this->flight_time_start_timeout = 0;
         this->enable_NLP_chaperone = (bool) 1;
         this->seed_MBH = (bool) 0;
         this->skip_first_nlp_run = (bool) 0;
@@ -281,6 +285,12 @@ namespace EMTG
         this->IPOPT_scaling_policy_upperBound = (IPOPTScalingPolicy) 2;
         this->IPOPT_alternate_scaling_method_lowerBound = -1;
         this->IPOPT_alternate_scaling_method_upperBound = 2;
+        this->flight_time_additional_starts_lowerBound = 0;
+        this->flight_time_additional_starts_upperBound = INT_MAX;
+        this->flight_time_total_days_lowerBound = 0;
+        this->flight_time_total_days_upperBound = math::LARGE;
+        this->flight_time_start_timeout_lowerBound = 0;
+        this->flight_time_start_timeout_upperBound = INT_MAX;
         this->NLP_objective_goal_lowerBound = -math::LARGE;
         this->NLP_objective_goal_upperBound = math::LARGE;
         this->NLP_write_output_check_time_lowerBound = 1;
@@ -883,6 +893,54 @@ namespace EMTG
             if (this->IPOPT_alternate_scaling_method < this->IPOPT_alternate_scaling_method_lowerBound || this->IPOPT_alternate_scaling_method > this->IPOPT_alternate_scaling_method_upperBound)
             {
                 throw std::out_of_range("Input option IPOPT_alternate_scaling_method is out of bounds on line " + std::to_string(lineNumber) + ". Value is " + std::to_string(this->IPOPT_alternate_scaling_method) + ", bounds are [" + std::to_string(this->IPOPT_alternate_scaling_method_lowerBound) + ", " + std::to_string(this->IPOPT_alternate_scaling_method_upperBound) + "].");
+            }
+            return;
+        }
+        if (linecell[0] == "flight_time_additional_starts")
+        {
+            if (linecell.size() < 2)
+                throw std::invalid_argument("Missing flight_time_additional_starts value.");
+            size_t consumed = 0;
+            this->flight_time_additional_starts = std::stoi(linecell[1], &consumed);
+            if (consumed != linecell[1].size() || !std::isfinite(this->flight_time_additional_starts))
+                throw std::invalid_argument("Invalid flight_time_additional_starts value.");
+
+            //bounds check
+            if (this->flight_time_additional_starts < this->flight_time_additional_starts_lowerBound || this->flight_time_additional_starts > this->flight_time_additional_starts_upperBound)
+            {
+                throw std::out_of_range("Input option flight_time_additional_starts is out of bounds on line " + std::to_string(lineNumber) + ". Value is " + std::to_string(this->flight_time_additional_starts) + ", bounds are [" + std::to_string(this->flight_time_additional_starts_lowerBound) + ", " + std::to_string(this->flight_time_additional_starts_upperBound) + "].");
+            }
+            return;
+        }
+        if (linecell[0] == "flight_time_total_days")
+        {
+            if (linecell.size() < 2)
+                throw std::invalid_argument("Missing flight_time_total_days value.");
+            size_t consumed = 0;
+            this->flight_time_total_days = std::stod(linecell[1], &consumed);
+            if (consumed != linecell[1].size() || !std::isfinite(this->flight_time_total_days))
+                throw std::invalid_argument("Invalid flight_time_total_days value.");
+
+            //bounds check
+            if (this->flight_time_total_days < this->flight_time_total_days_lowerBound || this->flight_time_total_days > this->flight_time_total_days_upperBound)
+            {
+                throw std::out_of_range("Input option flight_time_total_days is out of bounds on line " + std::to_string(lineNumber) + ". Value is " + std::to_string(this->flight_time_total_days) + ", bounds are [" + std::to_string(this->flight_time_total_days_lowerBound) + ", " + std::to_string(this->flight_time_total_days_upperBound) + "].");
+            }
+            return;
+        }
+        if (linecell[0] == "flight_time_start_timeout")
+        {
+            if (linecell.size() < 2)
+                throw std::invalid_argument("Missing flight_time_start_timeout value.");
+            size_t consumed = 0;
+            this->flight_time_start_timeout = std::stoi(linecell[1], &consumed);
+            if (consumed != linecell[1].size() || !std::isfinite(this->flight_time_start_timeout))
+                throw std::invalid_argument("Invalid flight_time_start_timeout value.");
+
+            //bounds check
+            if (this->flight_time_start_timeout < this->flight_time_start_timeout_lowerBound || this->flight_time_start_timeout > this->flight_time_start_timeout_upperBound)
+            {
+                throw std::out_of_range("Input option flight_time_start_timeout is out of bounds on line " + std::to_string(lineNumber) + ". Value is " + std::to_string(this->flight_time_start_timeout) + ", bounds are [" + std::to_string(this->flight_time_start_timeout_lowerBound) + ", " + std::to_string(this->flight_time_start_timeout_upperBound) + "].");
             }
             return;
         }
@@ -2486,6 +2544,24 @@ namespace EMTG
         {
             optionsFileStream << "#Alternate IPOPT scaling method (-1 unset, 0 EMTG only, 1 Scalatron PJRN, 2 IPOPT gradient-based). Retry and compare require a different method." << std::endl;
             optionsFileStream << "IPOPT_alternate_scaling_method " << this->IPOPT_alternate_scaling_method << std::endl;
+        }
+
+        if (this->flight_time_additional_starts != 0 || writeAll)
+        {
+            optionsFileStream << "#Maximum additional phase flight-time starts for direct Optimize (0 disables the search)" << std::endl;
+            optionsFileStream << "flight_time_additional_starts " << this->flight_time_additional_starts << std::endl;
+        }
+
+        if (this->flight_time_total_days != 0 || writeAll)
+        {
+            optionsFileStream << "#Sum of phase durations in days for new starts excluding waits (0 automatic)" << std::endl;
+            optionsFileStream << "flight_time_total_days " << this->flight_time_total_days << std::endl;
+        }
+
+        if (this->flight_time_start_timeout != 0 || writeAll)
+        {
+            optionsFileStream << "#Wall time budget per flight-time start in seconds (0 uses existing limits)" << std::endl;
+            optionsFileStream << "flight_time_start_timeout " << this->flight_time_start_timeout << std::endl;
         }
 
         if (this->enable_NLP_chaperone != 1 || writeAll)

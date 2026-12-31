@@ -42,6 +42,29 @@ def solver_panel():
         yield panel, options
 
 
+def test_flight_time_panel(solver_panel):
+    panel, options = solver_panel
+    options.run_inner_loop, options.NLP_solver_mode = 3, 1
+    panel.update()
+    panel.txtflight_time_additional_starts.Show.assert_called_with(True)
+    panel.txtflight_time_total_days.Show.assert_called_with(False)
+    for field, value in [('flight_time_additional_starts', 4), ('flight_time_total_days', 765.125),
+                         ('flight_time_start_timeout', 15)]:
+        control = getattr(panel, 'txt' + field)
+        control.Show.assert_called_with(True)
+        control.GetValue.return_value = str(value)
+        panel.ChangeFlightTimeOption(Mock(), field)
+        assert getattr(options, field) == value
+        control.GetValue.return_value = '-1'
+        panel.ChangeFlightTimeOption(Mock(), field)
+        control.ChangeValue.assert_called_with(str(value))
+        assert getattr(options, field) == value
+    panel.cmbNLP_solver_mode.GetSelection.return_value = 0
+    panel.ChangeNLP_solver_mode(Mock())
+    panel.txtflight_time_additional_starts.Show.assert_called_with(False)
+    assert options.flight_time_additional_starts == 0
+
+
 def test_scaling_policy_panel(solver_panel):
     panel, options = solver_panel
     options.run_inner_loop = 3

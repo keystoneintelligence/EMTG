@@ -24,6 +24,7 @@ def make_PyEMTG_MissionOptions(OptionsDefinitions, now, path = '.'):
 
     """
     scaling_options = {'IPOPT_scaling_method', 'IPOPT_scaling_policy', 'IPOPT_alternate_scaling_method'}
+    flight_time_options = {'flight_time_additional_starts', 'flight_time_total_days', 'flight_time_start_timeout'}
     adaptive_integrator_options = {
         'integratorType', 'integrator_tolerance', 'integrator_error_control_mode',
         'integrator_relative_tolerance', 'integrator_absolute_tolerance_position',
@@ -218,6 +219,9 @@ def make_PyEMTG_MissionOptions(OptionsDefinitions, now, path = '.'):
                 file.write('                            self.' + option['name'] + ' = ""\n')
                 
             else:
+                if option['name'] in flight_time_options:
+                    file.write('                        if len(linecell) < 2 or "_" in linecell[1]:\n')
+                    file.write('                            raise ValueError("Invalid ' + option['name'] + ' value")\n')
                 if option['name'] in scaling_options:
                     allowed = tuple(str(n) for n in range(int(option['lowerBound']), int(option['upperBound']) + 1))
                     file.write(f'                        if len(linecell) < 2 or linecell[1] not in {allowed}:\n')
@@ -226,10 +230,15 @@ def make_PyEMTG_MissionOptions(OptionsDefinitions, now, path = '.'):
                     file.write('                        self.' + option['name'] + ' = ' + converter_in + 'linecell[1]' + converter_out + '\n')
                 else:
                     file.write('                        self.' + option['name'] + ' = [' + converter_in + 'entry' + converter_out + ' for entry in linecell[1:]]\n')
+                if option['name'] in flight_time_options:
+                    field = option['name']
+                    limit = '2147483647' if option['dataType'] == 'int' else '1e30'
+                    file.write(f'                        if not 0 <= self.{field} <= {limit}:\n')
+                    file.write(f'                            raise ValueError("Invalid {field} value")\n')
                 if option['name'] == 'mission_type':
                     file.write('                        # Check for mission types that are not supported in PyEMTG\n')
                     file.write('                        if (self.mission_type < 2): print("WARNING: The selected options file contains an unsupported mission type. The supported mission types are MGALT, FBLT, PSBI, PSFB, MGAnDSMs, CoastPhase, SundmanCoastPhase, variable phase type, ProbeEntryPhase, and ControlLawThrustPhase. Please select one of these types from the Global Mission Options tab.")\n')
-            if (option['name'] in scaling_options or option['name'] == 'SPICE_high_fidelity_derivatives'
+            if (option['name'] in flight_time_options or option['name'] in scaling_options or option['name'] == 'SPICE_high_fidelity_derivatives'
                     or (option['name'] in adaptive_integrator_options and option['name'] != 'integrator_tolerance')):
                 file.write('\n')
             else:
@@ -315,7 +324,7 @@ def make_PyEMTG_MissionOptions(OptionsDefinitions, now, path = '.'):
                         file.write('                optionsFile.write("' + name + ' " + str(int(self.' + name + ')) + "\\n")\n')
                     else:
                         file.write('                optionsFile.write("' + name + ' " + str(self.' + name + ') + "\\n")\n')
-                if (name in scaling_options or name == 'SPICE_high_fidelity_derivatives'
+                if (name in flight_time_options or name in scaling_options or name == 'SPICE_high_fidelity_derivatives'
                         or (name in adaptive_integrator_options and name not in {'integratorType', 'integrator_tolerance'})):
                     file.write('\n')
                 else:

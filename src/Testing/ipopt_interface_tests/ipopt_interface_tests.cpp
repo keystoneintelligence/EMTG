@@ -3,6 +3,7 @@
 // without mission-model or SPICE noise.
 
 #include "IPOPT_interface.h"
+#include "FlightTimeStarts.h"
 #include "ScalatronPJRN.h"
 #include "NLPInterfaceFactory.h"
 #include "MinimizeTimeObjective.h"
@@ -1197,6 +1198,40 @@ namespace
         }
     }
 
+    void test_flight_time_starts()
+    {
+        using EMTG::FlightTimeStarts;
+        constexpr double day = 86400.0;
+        const std::string phase = "j0p0: phase flight time";
+        std::vector<double> x{2 * day};
+        FlightTimeStarts single({phase}, {day}, {3 * day}, x, 3, 0);
+        require(single.generate(1, x) && x[0] == 1.5 * day, "interior single-phase sample");
+        require(!single.generate(2, x), "duplicated original start");
+        require(single.generate(3, x) && x[0] == 2.5 * day, "last single-phase sample");
+        FlightTimeStarts zero({phase, "j1p0: phase flight time"}, {0, 0}, {day, day}, {0, 0}, 2, 0);
+        x = {0, 0};
+        require(!zero.generate(1, x), "zero combined duration cannot be redistributed");
+        FlightTimeStarts fixed({phase}, {day}, {day}, {day}, 3, 0);
+        require(fixed.samples() == 0, "no free durations");
+        require_throws([&]() { FlightTimeStarts({phase}, {day}, {3 * day}, x, 1, 4); }, "outside");
+        require_throws([&]() { FlightTimeStarts({"wait time"}, {day}, {3 * day}, x, 1, 0); }, "requires phase");
+
+        const std::vector<std::string> names{phase, "j0p1: wait time", "j0p1: phase flight time",
+            "j1p0: phase flight time", "j1p1: phase flight time", "j1p1: control"};
+        const std::vector<double> seed{2 * day, 600, 2 * day, day, 2 * day, -0.25};
+        FlightTimeStarts plan(names, {day, 0, day, day, day, -1},
+            {3 * day, 1000, 3 * day, day, 3 * day, 1}, seed, 7, 0);
+        for (size_t i = 1; i <= plan.samples(); ++i)
+        {
+            x = seed;
+            require(plan.generate(i, x), "distinct multi-journey allocation");
+            require(x[1] == 600 && x[3] == day && x[5] == -0.25, "wait, fixed phase and control preserved");
+            for (size_t index : {0, 2, 4})
+                require(day <= x[index] && x[index] <= 3 * day, "phase in bounds");
+            require_close(x[0] + x[2] + x[3] + x[4], 7 * day, 1.e-8, "preserve total without waits");
+        }
+    }
+
     void test_failed_final_evaluation()
     {
         AnalyticProblem mission;
@@ -1278,6 +1313,7 @@ int main(int argc, char* argv[])
         test_iteration_limit_status();
         test_objective_goal();
         test_mbh_skip_first_seed_bounds();
+        test_flight_time_starts();
         test_failed_final_evaluation();
         test_invalid_inputs_and_nan_failure();
         std::cout << "IPOPT interface tests passed" << std::endl;

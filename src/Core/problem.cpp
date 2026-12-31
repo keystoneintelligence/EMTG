@@ -28,6 +28,8 @@
 #include <cmath>
 #include <limits>
 #include <optional>
+#include <chrono>
+#include "FlightTimeStarts.h"
 
 #include "problem.h"
 #include "monotonic_basin_hopping.h"
@@ -125,7 +127,7 @@ namespace EMTG
             }
         };
 
-        // The input is a candidate once per mission, never an arbitrary earlier
+        // The input is a candidate once per start, never an arbitrary earlier
         // iterate or a random MBH hop. FilamentFinder has its own selection criteria.
         std::optional<double> feasible_start_cost(problem& mission)
         {
@@ -141,10 +143,12 @@ namespace EMTG
 
         // Each attempt owns its scaling, multipliers and chaperone. Reuse only
         // the physical input. Never seed a retry with a failed endpoint.
-        DirectAttempt solve_direct(problem& mission, int method, std::optional<double>* inputCost)
+        DirectAttempt solve_direct(problem& mission, int method, std::optional<double>* inputCost, int seconds)
         {
             Solvers::NLPoptions settings(mission.options);
             settings.set_IPOPT_scaling_method(method);
+            settings.set_max_run_time_seconds(seconds);
+            ++mission.numberOfSolutionAttempts;
             auto solver = Solvers::CreateNLPInterface(&mission, settings);
             solver->setX0_unscaled(mission.options.current_trialX);
             solver->setJGlobalIncumbent(EMTG::math::LARGE);
@@ -161,10 +165,10 @@ namespace EMTG
             }
             catch (const std::runtime_error& error)
             {
-                if (!multiple)
+                if (!multiple && !mission.options.flight_time_additional_starts)
                     throw;
                 mission.Xopt.clear();
-                std::cout << "IPOPT scaling attempt " << mission.numberOfSolutionAttempts
+                std::cout << solver->getSolverName() << " scaling attempt " << mission.numberOfSolutionAttempts
                           << " method=" << method << " failed: " << error.what() << std::endl;
             }
 
@@ -215,6 +219,135 @@ namespace EMTG
             std::cout << "Retaining feasible initial guess with J = " << cost
                       << ". No solver result improved on this input." << std::endl;
         }
+
+        struct StartResult
+        {
+            DirectAttempt winner;
+            size_t attempt = 0; // zero indicates a retained input
+            size_t sample = 0;
+            double completed = 0.0;
+        };
+
+        // Run the same scaling policy for each allocation. Both solvers use
+        // the same physical input, sharing only this start's optional timeout.
+        StartResult solve_start(problem& mission, size_t sample, clock_t origin)
+        {
+            const auto& options = mission.options;
+            const bool multiple = options.IPOPT_scaling_policy != IPOPTScalingPolicy::SingleSolve;
+            const auto began = std::chrono::steady_clock::now();
+            const int budget = options.flight_time_additional_starts ? options.flight_time_start_timeout : 0;
+            const auto remaining = [&]()
+            {
+                if (!budget)
+                    return options.NLP_max_run_time;
+                const auto elapsed = std::chrono::duration_cast<std::chrono::seconds>(
+                    std::chrono::steady_clock::now() - began).count();
+                return std::min(options.NLP_max_run_time, budget - static_cast<int>(elapsed));
+            };
+
+            std::optional<double> input;
+            StartResult run;
+            run.sample = sample;
+            auto& winner = run.winner;
+            winner = solve_direct(mission, options.IPOPT_scaling_method, &input, remaining());
+            run.attempt = mission.numberOfSolutionAttempts;
+            run.completed = double(clock() - origin) / CLOCKS_PER_SEC;
+            if (!sample && winner.result)
+            {
+                mission.firstOptimizationCost = winner.result->cost;
+                mission.firstOptimizationFeasible = winner.result->feasible;
+            }
+            if (multiple && !winner.reachedGoal
+                && (!winner.accepted || options.IPOPT_scaling_policy == IPOPTScalingPolicy::CompareScaling))
+            {
+                const int seconds = remaining();
+                if (budget && seconds <= 0)
+                    std::cout << "Flight-time start timeout reached before alternate solve." << std::endl;
+                else
+                {
+                    auto second = solve_direct(mission, options.IPOPT_alternate_scaling_method, nullptr, seconds);
+                    if (second.beats(winner, options.NLP_solver_mode))
+                    {
+                        run.attempt = mission.numberOfSolutionAttempts;
+                        winner = std::move(second);
+                        run.completed = double(clock() - origin) / CLOCKS_PER_SEC;
+                    }
+                }
+            }
+            if (prefer_start(options.NLP_solver_mode, input, winner.result))
+            {
+                std::cout << winner.solver << " returned code " << winner.code;
+                if (winner.result)
+                    std::cout << " with " << (winner.result->feasible ? "feasible" : "infeasible")
+                              << " J = " << winner.result->cost;
+                std::cout << std::endl;
+                run.attempt = 0;
+                winner.x = options.current_trialX;
+                winner.result = Candidate{*input, true};
+                winner.accepted = false;
+            }
+            if (multiple && winner.result)
+                std::cout << "IPOPT scaling selection: " << run.attempt
+                          << " feasible=" << winner.result->feasible
+                          << " accepted=" << winner.accepted << std::endl;
+            return run;
+        }
+
+        bool valid_timing(problem& mission)
+        {
+            if (!evaluate_candidate(mission, mission.options.current_trialX))
+                return false;
+            // Dynamic constraints may be infeasible at a seed. Only reject
+            // violations of timing rows, evaluated with actual waits and epochs.
+            for (size_t i = 1; i < mission.F.size(); ++i)
+                if (FlightTimeStarts::timing_row(mission.Fdescriptions[i])
+                    && (mission.F[i] < mission.Flowerbounds[i] - 1e-12
+                        || mission.F[i] > mission.Fupperbounds[i] + 1e-12))
+                    return false;
+            return true;
+        }
+
+        StartResult search_starts(problem& mission)
+        {
+            auto& options = mission.options;
+            const auto origin = clock();
+            const size_t count = options.flight_time_additional_starts;
+            if (!count)
+                return solve_start(mission, 0, origin);
+
+            const auto original = options.current_trialX;
+            FlightTimeStarts plan(mission.Xdescriptions, mission.Xlowerbounds, mission.Xupperbounds,
+                                  original, count, options.flight_time_total_days);
+            std::cout << "Flight-time search: original plus at most " << count << " additional starts." << std::endl;
+            auto best = solve_start(mission, 0, origin);
+            for (size_t i = 1; i <= plan.samples() && !best.winner.reachedGoal; ++i)
+            {
+                options.current_trialX = original;
+                if (!plan.generate(i, options.current_trialX))
+                    continue;
+                if (!valid_timing(mission))
+                {
+                    std::cout << "Skipping flight-time start " << i << " (evaluation or timing bounds)." << std::endl;
+                    continue;
+                }
+                std::cout << "Trying flight-time start " << i << std::endl;
+                auto run = solve_start(mission, i, origin);
+                const bool goal = run.winner.reachedGoal;
+                const auto& candidate = run.winner.result;
+                const auto& incumbent = best.winner.result;
+                // Rank published trajectories exactly as the standalone driver
+                // does. Keep the original on ties, including a feasible input.
+                if (candidate && (!incumbent || (candidate->feasible
+                    && (!incumbent->feasible || candidate->cost < incumbent->cost))))
+                    best = std::move(run);
+                if (goal)
+                    break;
+            }
+            options.current_trialX = original;
+            std::cout << "Selected flight-time start " << best.sample << " after "
+                      << mission.numberOfSolutionAttempts << " solver attempts." << std::endl;
+            return best;
+        }
     }
 #endif
 
@@ -222,6 +355,10 @@ namespace EMTG
     {
         bool successfully_optimized = false;
         this->retainedInitialGuess = false;
+        this->selectedFlightTimeStart = 0;
+        if (options.flight_time_additional_starts && (options.run_inner_loop != InnerLoopSolverType::NLP
+            || options.NLP_solver_mode != NLPMode::Optimize))
+            throw std::invalid_argument("Flight-time diversification requires direct NLP Optimize.");
 
         if (options.IPOPT_scaling_policy != IPOPTScalingPolicy::SingleSolve)
         {
@@ -437,73 +574,40 @@ namespace EMTG
                     //make an initial guess, 'cuz that's important and stuff
                     this->options.current_trialX = this->construct_initial_guess();
                 }
-				clock_t startTime = clock(); // start a timer
-				this->timeToCompletionOfBestSolutionAttempt = -1.0; // start at -1; gets updated if we find a solution
-				this->numberOfSolutionAttempts = 1;
-				this->indexOfBestSolutionAttempt = 0;
-				this->firstOptimizationFeasible = false; // assume false, correct ourselves later if necessary
-				this->firstOptimizationCost = EMTG::math::LARGE; // default value, overwritten later
+                this->timeToCompletionOfBestSolutionAttempt = -1.0;
+                this->numberOfSolutionAttempts = 0;
+                this->indexOfBestSolutionAttempt = 0;
+                this->firstOptimizationFeasible = false;
+                this->firstOptimizationCost = EMTG::math::LARGE;
 
-                const bool multiple = options.IPOPT_scaling_policy != IPOPTScalingPolicy::SingleSolve;
-                if (multiple)
-                    std::cout << "IPOPT scaling budget: at most 2 solves, each configured for "
+                if (options.IPOPT_scaling_policy != IPOPTScalingPolicy::SingleSolve)
+                    std::cout << "IPOPT scaling budget: at most 2 solves"
+                              << (options.flight_time_additional_starts ? " per start" : "") << ", each configured for "
                               << options.NLP_iteration_limit << " iterations and "
                               << options.NLP_max_run_time << " seconds." << std::endl;
 
-                std::optional<double> start;
-                auto winner = solve_direct(*this, options.IPOPT_scaling_method, &start);
-                if (winner.result)
-                {
-                    this->firstOptimizationCost = winner.result->cost;
-                    this->firstOptimizationFeasible = winner.result->feasible;
-                }
-                size_t selected = 1;
-                double completed = double(clock() - startTime) / CLOCKS_PER_SEC;
-                if (multiple && !winner.reachedGoal
-                    && (!winner.accepted || options.IPOPT_scaling_policy == IPOPTScalingPolicy::CompareScaling))
-                {
-                    ++numberOfSolutionAttempts;
-                    auto second = solve_direct(*this, options.IPOPT_alternate_scaling_method, nullptr);
-                    if (second.beats(winner, options.NLP_solver_mode))
-                    {
-                        selected = 2;
-                        winner = std::move(second);
-                        completed = double(clock() - startTime) / CLOCKS_PER_SEC;
-                    }
-                }
-                this->Xopt = std::move(winner.x);
-                auto result = winner.result;
-                if (prefer_start(options.NLP_solver_mode, start, result))
-                {
-                    std::cout << winner.solver << " returned code " << winner.code;
-                    if (result)
-                        std::cout << " with " << (result->feasible ? "feasible" : "infeasible")
-                                  << " J = " << result->cost;
-                    std::cout << std::endl;
-                    retain_start(*this, *start);
-                    // Restore event states, mass accounting and F from the
-                    // selected physical vector before emitting any artifacts.
-                    result = evaluate_candidate(*this, this->Xopt);
-                    if (!result || !result->feasible || result->cost != *start)
-                        return false;
-                }
-                else if (result && selected != numberOfSolutionAttempts)
-                {
-                    // The second solve overwrote mission state. Restore the
-                    // first trajectory and verify it before publishing it.
-                    const auto restored = evaluate_candidate(*this, this->Xopt);
-                    if (!restored || restored->feasible != result->feasible || restored->cost != result->cost)
-                        return false;
-                }
+                auto best = search_starts(*this);
+                const auto& result = best.winner.result;
                 if (!result)
                 {
                     std::cout << "Could not evaluate NLP solution." << std::endl;
                     return false;
                 }
-                if (multiple)
-                    std::cout << "IPOPT scaling selection: " << (retainedInitialGuess ? 0 : selected)
-                              << " feasible=" << result->feasible
-                              << " accepted=" << (!retainedInitialGuess && winner.accepted) << std::endl;
+                this->selectedFlightTimeStart = best.sample;
+                this->Xopt = std::move(best.winner.x);
+                if (!best.attempt)
+                {
+                    this->retainedInitialGuess = true;
+                    std::cout << "Retaining feasible initial guess with J = " << result->cost << std::endl;
+                }
+                if (options.flight_time_additional_starts || best.attempt != numberOfSolutionAttempts)
+                {
+                    // A later solver or timing probe may have overwritten state.
+                    // Verify the winning vector and restore physical outputs.
+                    const auto restored = evaluate_candidate(*this, this->Xopt);
+                    if (!restored || restored->feasible != result->feasible || restored->cost != result->cost)
+                        return false;
+                }
                 successfully_optimized = true;
                 this->best_cost = result->feasible ? result->cost : math::LARGE;
 
@@ -536,11 +640,8 @@ namespace EMTG
                     {
                         this->what_the_heck_am_I_called(SolutionOutputType::SUCCESS);
                         std::cout << "Acquired feasible point ";
-                        if (!this->retainedInitialGuess)
-                        {
-                            this->indexOfBestSolutionAttempt = selected;
-                            this->timeToCompletionOfBestSolutionAttempt = completed;
-                        }
+                        this->indexOfBestSolutionAttempt = best.attempt;
+                        this->timeToCompletionOfBestSolutionAttempt = best.attempt ? best.completed : 0.0;
                     }
 
                     std::cout << "with feasibility " << normalized_feasibility << std::endl;
@@ -603,7 +704,7 @@ namespace EMTG
     void problem::output_problem_bounds_and_descriptions(std::string filestring)
     {
         std::ofstream outputfile(filestring.c_str(), std::ios::trunc);
-        outputfile.precision(13);
+        outputfile.precision(XF_PRECISION);
         outputfile << "Xindex, Description, Lowerbound, Upperbound, ScaleFactor, Value" << std::endl;
         for (size_t k = 0; k < Xdescriptions.size(); ++k)
             outputfile << k << "," << Xdescriptions[k] << "," << Xlowerbounds[k] << "," << Xupperbounds[k] << "," << X_scale_factors[k] << "," << X[k] _GETVALUE<< std::endl;

@@ -59,6 +59,19 @@ class SolverOptionsPanel(wx.lib.scrolledpanel.ScrolledPanel):
         self.cmbIPOPT_alternate_scaling_method = wx.ComboBox(self, -1, style=wx.CB_READONLY,
             choices=SCALING_METHODS)
 
+        self.lblflight_time_additional_starts = wx.StaticText(self, -1, "Additional flight-time starts")
+        self.txtflight_time_additional_starts = wx.TextCtrl(self, -1)
+        self.txtflight_time_additional_starts.SetToolTip(
+            "Zero disables diversification. Each extra start can run the full solver and scaling policy.")
+        self.lblflight_time_total_days = wx.StaticText(self, -1, "Phase total (days)")
+        self.txtflight_time_total_days = wx.TextCtrl(self, -1)
+        self.txtflight_time_total_days.SetToolTip(
+            "Excludes waits. Zero redistributes the current total or samples a single free phase.")
+        self.lblflight_time_start_timeout = wx.StaticText(self, -1, "Time per start (s)")
+        self.txtflight_time_start_timeout = wx.TextCtrl(self, -1)
+        self.txtflight_time_start_timeout.SetToolTip(
+            "Shared by both scaling attempts. Zero keeps the existing solver limits.")
+
         self.lblNLP_solver_mode = wx.StaticText(self, -1, "NLP solver mode")
         NLP_solver_modes = ['Feasible point', 'Optimize', 'FilamentFinder (minimize equality violations)']
         self.cmbNLP_solver_mode = wx.ComboBox(self, -1, choices = NLP_solver_modes, style = wx.CB_READONLY)
@@ -155,6 +168,9 @@ class SolverOptionsPanel(wx.lib.scrolledpanel.ScrolledPanel):
                                 self.lblIPOPT_scaling_method, self.cmbIPOPT_scaling_method,
                                 self.lblIPOPT_scaling_policy, self.cmbIPOPT_scaling_policy,
                                 self.lblIPOPT_alternate_scaling_method, self.cmbIPOPT_alternate_scaling_method,
+                                self.lblflight_time_additional_starts, self.txtflight_time_additional_starts,
+                                self.lblflight_time_total_days, self.txtflight_time_total_days,
+                                self.lblflight_time_start_timeout, self.txtflight_time_start_timeout,
                                 self.lblquiet_NLP, self.chkquiet_NLP,
                                 self.lblenable_NLP_chaperone, self.chkenable_NLP_chaperone,
                                 self.lblNLP_stop_on_goal_attain, self.chkNLP_stop_on_goal_attain,
@@ -219,6 +235,9 @@ class SolverOptionsPanel(wx.lib.scrolledpanel.ScrolledPanel):
         self.cmbIPOPT_scaling_method.Bind(wx.EVT_COMBOBOX, self.ChangeIPOPT_scaling_method)
         self.cmbIPOPT_scaling_policy.Bind(wx.EVT_COMBOBOX, self.ChangeIPOPT_scaling_policy)
         self.cmbIPOPT_alternate_scaling_method.Bind(wx.EVT_COMBOBOX, self.ChangeIPOPT_alternate_scaling_method)
+        for field in ("flight_time_additional_starts", "flight_time_total_days", "flight_time_start_timeout"):
+            getattr(self, "txt" + field).Bind(wx.EVT_KILL_FOCUS,
+                lambda event, name=field: self.ChangeFlightTimeOption(event, name))
         self.cmbNLP_solver_mode.Bind(wx.EVT_COMBOBOX, self.ChangeNLP_solver_mode)
         self.chkquiet_NLP.Bind(wx.EVT_CHECKBOX, self.Changequiet_NLP)
         self.chkenable_NLP_chaperone.Bind(wx.EVT_CHECKBOX, self.Changeenable_NLP_chaperone)
@@ -639,6 +658,15 @@ class SolverOptionsPanel(wx.lib.scrolledpanel.ScrolledPanel):
             self.cmbIPOPT_alternate_scaling_method.SetSelection(
                 self.alternate_methods.index(alternate) if alternate in self.alternate_methods else wx.NOT_FOUND)
 
+        direct = self.supports_flight_time_starts()
+        enabled = direct and self.missionoptions.flight_time_additional_starts > 0
+        for field, visible in (("flight_time_additional_starts", direct),
+                               ("flight_time_total_days", enabled), ("flight_time_start_timeout", enabled)):
+            getattr(self, "lbl" + field).Show(visible)
+            control = getattr(self, "txt" + field)
+            control.Show(visible)
+            control.ChangeValue(str(getattr(self.missionoptions, field)))
+
         show_snopt_controls = (
             self.missionoptions.NLP_solver_type == 0
             and self.missionoptions.run_inner_loop in [1, 3, 4]
@@ -653,11 +681,36 @@ class SolverOptionsPanel(wx.lib.scrolledpanel.ScrolledPanel):
         if platform.system() == 'Windows':
             self.SetupScrolling(scrollToTop=False)
             
+    def supports_flight_time_starts(self):
+        return self.missionoptions.run_inner_loop == 3 and self.missionoptions.NLP_solver_mode == 1
+
+    def ChangeFlightTimeOption(self, event, field):
+        event.Skip()
+        control = getattr(self, "txt" + field)
+        try:
+            value = control.GetValue().strip()
+            if field == "flight_time_total_days":
+                value = float(value)
+                if not 0 <= value <= 1e30:
+                    raise ValueError
+            else:
+                value = int(value)
+                if not 0 <= value <= 2147483647:
+                    raise ValueError
+        except ValueError:
+            control.ChangeValue(str(getattr(self.missionoptions, field)))
+            wx.Bell()
+            return
+        setattr(self.missionoptions, field, value)
+        self.update()
+
     def supports_scaling_policy(self):
         options = self.missionoptions
         return options.NLP_solver_type == 2 and options.run_inner_loop == 3 and options.NLP_solver_mode in (0, 1)
 
     def reset_unsupported_policy(self):
+        if not self.supports_flight_time_starts():
+            self.missionoptions.flight_time_additional_starts = 0
         if not self.supports_scaling_policy() or self.missionoptions.IPOPT_scaling_policy == 0:
             self.missionoptions.IPOPT_scaling_policy = 0
             self.missionoptions.IPOPT_alternate_scaling_method = -1

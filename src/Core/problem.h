@@ -144,12 +144,13 @@ namespace EMTG
         // The published result can be the feasible input even when the NLP
         // converged at a different point. Solver statistics still describe the solve.
         bool retainedInitialGuess = false;
+        size_t selectedFlightTimeStart = 0; // zero is the original allocation
 
 		// value of cost function achieved by first NLP solve (regardless of whether it was a feasible solution)
 		double firstOptimizationCost;
 
 		// number of solution attempts
-		// always 1 for trialx and nlp solve
+		// one per solver call across starts and scaling attempts
 		// >= 1 for MBH
 		size_t numberOfSolutionAttempts;
 

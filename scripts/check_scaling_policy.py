@@ -95,6 +95,19 @@ def main(executable, root):
     seed = (f'HardwarePath {(ROOT / "HardwareModels").as_posix()}/\n'
             f'universe_folder {universe.as_posix()}/\n'
             + (ROOT / 'tests/fixtures/feasible_earth_mars.emtgopt').read_text(encoding='utf8'))
+    # Preserve the feasible input across starts, even after later failures
+    # overwrite the most recently evaluated mission state.
+    limited = seed.replace('NLP_iteration_limit 2000', 'NLP_iteration_limit 0').replace('quiet_NLP 0', 'quiet_NLP 1')
+    limited = 'IPOPT_scaling_policy 2\nIPOPT_alternate_scaling_method 1\n' + limited
+    push = 'bound_push 0.01\nbound_frac 0.01\n'
+    baseline = run('limit-original', limited, overrides=push)
+    search = run('limit-search', 'flight_time_additional_starts 2\n' + limited, overrides=push)
+    if (baseline[:2] != search[:2] or 'Selected flight-time start 0 after 6 solver attempts' not in search[2]
+            or 'Retaining feasible initial guess' not in search[2]):
+        raise AssertionError(search[2])
+    run('fatal-search', 'flight_time_additional_starts 2\n' + limited,
+        overrides='unrecognized_option yes\n', reject=True)
+
     for mode in (0, 1):
         options = seed.replace('NLP_solver_mode 1', f'NLP_solver_mode {mode}')
         options = options.replace('NLP_iteration_limit 2000', 'NLP_iteration_limit 0')

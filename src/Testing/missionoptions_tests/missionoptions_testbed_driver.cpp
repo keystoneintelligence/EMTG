@@ -136,6 +136,18 @@ int main(int argc, char* argv[])
         check_true("legacy Scalatron flag does not opt in", ipopt_options.enable_Scalatron && ipopt_options.IPOPT_scaling_method == 0);
         check_true("default single solve", ipopt_options.IPOPT_scaling_policy == EMTG::SingleSolve
             && ipopt_options.IPOPT_alternate_scaling_method == -1);
+        check_true("default disabled flight-time starts", ipopt_options.flight_time_additional_starts == 0
+            && ipopt_options.flight_time_total_days == 0 && ipopt_options.flight_time_start_timeout == 0);
+        {
+            auto configured = regression_options;
+            configured.flight_time_additional_starts = 4;
+            configured.flight_time_total_days = 765.125;
+            configured.flight_time_start_timeout = 15;
+            configured.write(ipopt_roundtrip_file, false);
+            EMTG::missionoptions parsed(ipopt_roundtrip_file);
+            check_true("flight-time options roundtrip", parsed.flight_time_additional_starts == 4
+                && parsed.flight_time_total_days == 765.125 && parsed.flight_time_start_timeout == 15);
+        }
         for (int method : {1, 2})
         {
             regression_options.IPOPT_scaling_method = method;
@@ -156,13 +168,16 @@ int main(int argc, char* argv[])
         for (const std::string invalid : {"IPOPT_scaling_method 3", "IPOPT_scaling_method 1.5",
              "IPOPT_scaling_method -1", "IPOPT_scaling_policy -1", "IPOPT_scaling_policy 3",
              "IPOPT_scaling_policy 1.5", "IPOPT_alternate_scaling_method 1x",
-             "IPOPT_alternate_scaling_method -2", "IPOPT_alternate_scaling_method 3"})
+             "IPOPT_alternate_scaling_method -2", "IPOPT_alternate_scaling_method 3",
+             "flight_time_additional_starts -1", "flight_time_additional_starts 1.5",
+             "flight_time_total_days nan", "flight_time_total_days -1", "flight_time_total_days 1e31",
+             "flight_time_start_timeout 1x", "flight_time_start_timeout 2147483648"})
         {
             size_t line = 0;
             bool rejected = false;
             try { ipopt_options.parse_line(invalid, line); }
             catch (const std::logic_error&) { rejected = true; }
-            check_true("invalid IPOPT scaling selection", rejected);
+            check_true("invalid solver setting: " + invalid, rejected);
         }
         regression_options.SPICE_high_fidelity_derivatives = false;
         const std::string derivative_option_file = "tests/missionoptions_spice_derivative_mode.emtgopt";

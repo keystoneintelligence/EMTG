@@ -121,12 +121,67 @@ def scaling_mission(exe, root, case):
     check(path.read_text(encoding='utf8') == options, 'source options modified')
 
 
+def native_mission(exe, root, source):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'PyEMTG'))
+    from MissionOptions import MissionOptions
+
+    options = MissionOptions(str(source))
+    options.flight_time_additional_starts = 1
+    options.flight_time_total_days = 1000.0
+    options.flight_time_start_timeout = 90
+    options.IPOPT_scaling_method = 1
+    options.IPOPT_scaling_policy = 2
+    options.IPOPT_alternate_scaling_method = 0
+    path = root / 'native.emtgopt'
+
+    def run(label, error=None):
+        work = root / label
+        work.mkdir()
+        options.write_options_file(str(path), writeAll=False)
+        process = subprocess.run([exe, '--output-dir', work, path], stdout=subprocess.PIPE,
+                                 stderr=subprocess.STDOUT, text=True, errors='replace', timeout=180)
+        if error:
+            check(process.returncode and error in process.stdout, process.stdout)
+            return
+        check(process.returncode == 0, process.stdout)
+        return next(work.glob('*.emtg')).read_text(encoding='utf8'), process.stdout
+
+    report, log = run('native')
+    saved = MissionOptions(str(root / 'native' / (options.mission_name + '.emtgopt')))
+    check((saved.flight_time_additional_starts, saved.flight_time_total_days,
+           saved.flight_time_start_timeout, saved.IPOPT_scaling_policy) == (1, 1000, 90, 2), log)
+    # The independent driver must inherit all three settings without nesting
+    # a second search inside either its probes or its optimization processes.
+    driver = root / 'driver'
+    result = solve(exe, path, driver)
+    check(len(result['runs']) == 2 and result['best'], result)
+    check(math.isclose(sum(result['runs'][1]['phase_days']), 1000), result)
+    for child in ('input', 'probe-001', 'start-000', 'start-001'):
+        check('flight_time_additional_starts 0\n' in (driver / child / 'input.emtgopt').read_text(), child)
+    check('Number of solution attempts: 4\n' in report and log.count('IPOPT scaling attempt ') == 4, log)
+    winner = result['best']['directory']
+    index = int(winner.split('-')[-1]) if winner != 'input' else 0
+    check(f'Selected flight-time start (0 for original): {index}\n' in report, winner)
+    check((root / 'native/XFfile.csv').read_bytes() == (driver / winner / 'XFfile.csv').read_bytes(), winner)
+
+    # A rejected timing probe must neither spend an attempt nor overwrite the winner.
+    options.flight_time_total_days = 1001.0
+    report, log = run('skipped')
+    check('Skipping flight-time start 1' in log and 'Number of solution attempts: 2\n' in report, log)
+    check((root / 'skipped/XFfile.csv').read_bytes() == (driver / 'start-000/XFfile.csv').read_bytes(), log)
+    options.flight_time_total_days = 1.e8
+    run('impossible', 'outside the combined phase bounds')
+    options.NLP_solver_mode = 0
+    run('unsupported', 'requires direct NLP Optimize')
+
+
 def mission(exe, root):
     prepare(root / 'u')
     path = root / 'case.emtgopt'
     case = case_options('earth-return-mass', root / 'u')
     scaling_mission(exe, root, case)
     path.write_text(case, encoding='utf8')
+    native_mission(exe, root, path)
     result = solve(exe, path, root / 'search', 2, 90, 1000)
     runs = result['runs']
     check(len(runs) == 3 and all('objective' in row for row in runs), result)

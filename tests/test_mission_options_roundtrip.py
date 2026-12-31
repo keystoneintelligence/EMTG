@@ -133,6 +133,35 @@ def test_invalid_scaling_policy_fields(tmp_path, key, invalid):
         MissionOptions.MissionOptions(str(path))
 
 
+@pytest.mark.parametrize('write_all', [False, True])
+def test_flight_time_starts_roundtrip(tmp_path, write_all):
+    path = tmp_path / 'starts.emtgopt'
+    options = MissionOptions.MissionOptions()
+    settings = dict(flight_time_additional_starts=4, flight_time_total_days=765.125,
+                    flight_time_start_timeout=15)
+    options.write_options_file(str(path), writeAll=write_all)
+    for key, value in settings.items():
+        assert getattr(options, key) == 0
+        assert any(line.startswith(key + ' ') for line in path.read_text().splitlines()) == write_all
+        setattr(options, key, value)
+    options.write_options_file(str(path), writeAll=write_all)
+    parsed = MissionOptions.MissionOptions(str(path))
+    assert {key: getattr(parsed, key) for key in settings} == settings
+
+
+@pytest.mark.parametrize('key,invalid', [
+    ('flight_time_additional_starts', '1.5'), ('flight_time_additional_starts', '-1'),
+    ('flight_time_total_days', 'nan'), ('flight_time_total_days', 'inf'),
+    ('flight_time_total_days', '-0.1'), ('flight_time_total_days', '1e31'),
+    ('flight_time_start_timeout', ''), ('flight_time_start_timeout', '2_0'),
+    ('flight_time_start_timeout', '2147483648')])
+def test_invalid_flight_time_settings(tmp_path, key, invalid):
+    path = tmp_path / 'invalid.emtgopt'
+    path.write_text(f'{key} {invalid}\n')
+    with pytest.raises(ValueError):
+        MissionOptions.MissionOptions(str(path))
+
+
 def test_spice_derivative_default_and_explicit_override(tmp_path):
     options = MissionOptions.MissionOptions()
     assert options.ephemeris_source == 2
