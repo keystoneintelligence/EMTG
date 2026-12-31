@@ -51,6 +51,9 @@ namespace EMTG
         {
             this->SolverMode = options.NLP_solver_mode;
             this->IPOPT_scaling_method = options.IPOPT_scaling_method;
+            // The shared specs path is empty unless the selected backend opts in.
+            if (options.NLP_solver_type == 2 && options.IPOPT_options_file != "none")
+                this->set_specs_file_path(options.IPOPT_options_file);
             this->enable_NLP_chaperone = options.enable_NLP_chaperone;
             this->check_derivatives = options.check_derivatives;
             this->quiet_NLP = options.quiet_NLP;

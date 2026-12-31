@@ -51,13 +51,12 @@ namespace EMTG
                 return contents;
             }
 
-            void configure_options_file(IpoptProblem solver, problem& mission)
+            void configure_options_file(IpoptProblem solver, problem& mission, const std::string& specsPath)
             {
                 // IPOPT defaults to ipopt.opt in the process working directory.
                 // Set the filename on every solve, including reused MBH adapters.
-                const auto& requested = mission.options.IPOPT_options_file;
-                const bool disabled = requested == "none";
-                const auto source = disabled ? requested : std::filesystem::absolute(requested).string();
+                const bool disabled = specsPath.empty();
+                const auto source = disabled ? std::string("none") : std::filesystem::absolute(specsPath).string();
                 const auto contents = disabled ? std::string() : read_options_file(source);
                 if (mission.ipoptOptionsSource.empty())
                 {
@@ -558,7 +557,7 @@ namespace EMTG
             }
 
             ipnumber finalObjective = 0.0;
-            configure_options_file(myIPOPT, *myProblem);
+            configure_options_file(myIPOPT, *myProblem, myOptions.get_specs_file_path());
             const ApplicationReturnStatus status = IpoptSolve(this->myIPOPT,
                 this->ipopt_x.data(),
                 this->ipopt_constraints.empty() ? nullptr : this->ipopt_constraints.data(),
