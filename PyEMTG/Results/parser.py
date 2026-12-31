@@ -1,12 +1,48 @@
 """Native EMTG result parsing, independent of search or publication services."""
 from __future__ import annotations
 from dataclasses import dataclass
+import json
 import math
 from pathlib import Path
 import re
 from typing import Any, Mapping, Sequence
 
-EXTRACTION_VERSION = "emtg-result-v4"
+EXTRACTION_VERSION = "emtg-result-v5"
+
+
+def _selected_result(path: Path, objective: float, failure_file: bool) -> dict[str, Any]:
+    """Read the selected trajectory in the v1 record, never the last solver attempt."""
+    record = json.loads(path.read_text(encoding="utf-8"))
+    if (not isinstance(record, dict) or type(record.get("schema_version")) is not int
+            or record["schema_version"] != 1):
+        raise ValueError("unsupported solver result schema")
+    if record.get("run_completed") is not True:
+        raise ValueError("solver reported no final trajectory")
+    for key in ("feasible", "converged", "solver_accepted"):
+        if not isinstance(record.get(key), bool):
+            raise ValueError(f"invalid solver result field {key}")
+    for key in ("termination_reason", "solution_source", "optimality"):
+        if not isinstance(record.get(key), str) or not record[key]:
+            raise ValueError(f"invalid solver result field {key}")
+    for key in ("selected_attempt", "raw_solver_code", "iteration_count"):
+        if record.get(key) is not None and type(record[key]) is not int:
+            raise ValueError(f"invalid solver result field {key}")
+    cost = record.get("objective")
+    if (type(cost) not in (float, int) or not math.isfinite(cost)
+            or not math.isclose(cost, objective, rel_tol=1e-12, abs_tol=1e-14)):
+        raise ValueError("solver objective does not match the trajectory")
+    if failure_file and record["feasible"]:
+        raise ValueError("solver result conflicts with the failure trajectory")
+    if record["converged"] != (record["optimality"] in ("converged", "acceptable")):
+        raise ValueError("inconsistent solver convergence fields")
+    if record["converged"] and not (
+        record["feasible"] and record["solver_accepted"] and record.get("solver_mode") == "Optimize"
+        and record["solution_source"] == "solver" and record["termination_reason"] == record["optimality"]
+        and (record.get("selected_attempt") or 0) > 0
+    ):
+        raise ValueError("convergence requires an accepted feasible Optimize endpoint")
+    return record
+
 
 def _float_after_colon(text: str) -> float | None:
     try:
@@ -55,7 +91,8 @@ class EMTGResultParser:
         "chemical_oxidizer_used": re.compile(r"^Spacecraft: Chemical oxidizer used \(kg\):\s*(\S+)", re.I),
     }
 
-    def parse(self, path: str | Path, *, failure_file: bool = False) -> ParsedEMTGResult:
+    def parse(self, path: str | Path, *, failure_file: bool = False,
+              solver_result_path: Path | None = None) -> ParsedEMTGResult:
         source = Path(path)
         failure_file = failure_file or source.name.startswith("FAILURE_")
         try:
@@ -244,7 +281,18 @@ class EMTGResultParser:
         reason = None
         if not complete:
             reason = "missing objective or inconsistent decision/constraint-vector output"
-        elif failure_file or not feasible:
+        elif solver_result_path is not None:
+            try:
+                record = _selected_result(solver_result_path, objective, failure_file)
+            except (OSError, ValueError, OverflowError) as error:
+                complete = feasible = False
+                reason = f"invalid solver result: {error}"
+            else:
+                feasible = record["feasible"]
+                for key in ("converged", "termination_reason", "solution_source", "optimality",
+                            "raw_solver_code", "iteration_count", "selected_attempt"):
+                    metrics["optimizer_" + key] = record.get(key)
+        if complete and not feasible:
             reason = "EMTG completed without a feasible trajectory"
         return ParsedEMTGResult(
             complete,

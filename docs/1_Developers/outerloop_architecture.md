@@ -23,7 +23,25 @@ Logical destination names map to one-based `destination_list` universe indices. 
 
 Direct NLP uses `run_inner_loop=3`; MBH uses `1`; propagation-only TrialX uses `0`. IPOPT is `NLP_solver_type=2`. Seeds are disassembled into journey trial vectors only after structural compatibility succeeds.
 
-Output classification checks nominal versus `FAILURE_` files, objective/constraint fields, feasible-attempt fields, vector consistency, and required metrics. EMTG currently catches some failures and exits zero, so the process return code is secondary evidence.
+OuterLoop preserves cancellation and timeout status. Any other nonzero or missing
+process exit code gives `execution_failed`, even if a checkpoint looks feasible.
+Each rerun uses a fresh directory. OuterLoop retains the trajectory and solver
+record as hashed artifacts for diagnosis.
+
+After a zero exit, OuterLoop checks the trajectory's objective and vector lengths.
+When a [native solver result](solver_results.md) is present, the top-level
+selected point supplies feasibility and convergence. An unreadable, unsupported
+or inconsistent record gives `output_incomplete`. Historical trajectories
+without JSON keep their legacy feasibility checks and have unknown convergence.
+
+For repeated trials, `feasibility_probability` counts feasible trajectories and
+`convergence_probability` counts confirmed strict or acceptable convergence.
+Both divide by the configured trial count. A feasible time-limited solution
+contributes only to the first fraction. The second is a lower bound when
+convergence evidence is missing. Inspect `provenance.repeat_trials` for each
+trial's status, termination reason and convergence flag (null when unknown).
+Existing archives retain their original metrics. New evaluations use updated
+parser and aggregation versions to avoid reusing the old classification.
 
 The safe universe parser does not reuse legacy `Universe`/`Body` classes because those evaluate input strings. The current generated MissionOptions `user_data` parser and generator use `ast.literal_eval` with a top-level tuple splitter. Existing top-level imports remain supported.
 
