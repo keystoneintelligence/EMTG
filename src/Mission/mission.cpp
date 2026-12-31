@@ -25,6 +25,7 @@
 
 #include <iostream>
 #include <fstream>
+#include <sstream>
 #include <string>
 #include <vector>
 #include <set>
@@ -1029,6 +1030,17 @@ namespace EMTG
         for (int k = 0; k < 3; ++k)
             outputfile << std::endl;
 
+        if (!ipoptOptionsSource.empty())
+        {
+            outputfile << "IPOPT options file: " << ipoptOptionsSource << '\n';
+            std::istringstream overrides(ipoptOptionsContents);
+            for (std::string line; std::getline(overrides, line); )
+            {
+                line = boost::trim_copy(line.substr(0, line.find('#')));
+                if (!line.empty())
+                    outputfile << "IPOPT file override: " << line << '\n';
+            }
+        }
         if (this->options.flight_time_additional_starts > 0)
             outputfile << "Selected flight-time start (0 for original): " << this->selectedFlightTimeStart << std::endl;
         if (this->retainedInitialGuess)

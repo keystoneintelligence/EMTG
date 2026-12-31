@@ -102,6 +102,40 @@ current executable. The legacy `snopt_*` option names remain accepted for file
 compatibility, but feasibility tolerance, optimality tolerance, major iteration
 limit, and maximum run time are applied to either backend.
 
+## External IPOPT options and migration
+
+EMTG now disables automatic loading of `ipopt.opt`. A mission without an
+`IPOPT_options_file` setting uses `none`. EMTG warns if it ignores a local
+`ipopt.opt`. This also applies to MBH, scaling comparisons and flight-time
+starts.
+
+If you previously relied on an `ipopt.opt` in the solver working directory,
+add this line to the mission file or set **IPOPT options file** in PyEMTG
+to `ipopt.opt`.
+
+```text
+IPOPT_options_file ipopt.opt
+```
+
+You can also select a named file. The mission setting takes the rest of the
+line as the path, including internal spaces. Relative paths resolve from the
+process working directory. The CLI overrides the mission setting for a run
+and the saved mission options reflect that selection.
+
+```sh
+EMTGv9 --ipopt-options-file "solver settings/probe.opt" mission.emtgopt
+EMTGv9 --ipopt-options-file none mission.emtgopt
+```
+
+IPOPT parses the selected file. Its entries can override EMTG requests,
+including iteration limits, tolerances and scaling. For example, a file
+containing `max_iter 0` limits each attempt to iteration zero. The `.emtg`
+report records `none` or the resolved path and the file's non-comment
+settings. Keep the file with the saved `.emtgopt` for replay. EMTG fails if
+the selected file is missing, unreadable or changes between solves. An
+explicit file requires the IPOPT backend. NASA export omits the inactive
+default and rejects active overrides.
+
 ## Optional scaling
 
 Select **IPOPT scaling** in PyEMTG's solver panel or set `IPOPT_scaling_method`
@@ -117,7 +151,8 @@ Old files often contain `enable_Scalatron 1`. Earlier builds prepared its
 inputs but never applied factors. Both values of that legacy flag still
 round-trip and leave the choice above unchanged. Nonzero methods require
 `NLP_solver_type 2`. The NASA exporter omits the default and rejects either
-opt-in mode. For comparisons, run in a fresh directory free of `ipopt.opt`.
+opt-in mode. For scaling comparisons, keep `IPOPT_options_file none` so
+that an external file cannot override the compared methods.
 
 ### How Scalatron works
 
@@ -198,15 +233,13 @@ reproduction instructions](../benchmarks/ipopt_scaling.md).
   feasible trajectory, including a flight time at its upper bound. Infeasible
   starts use the usual `0.01` for both settings, even on a later MBH slide
   using the same solver. Feasible point and FilamentFinder modes retain
-  their own initialization. Explicit settings in `ipopt.opt` take precedence.
+  their own initialization. An explicitly selected options file takes precedence.
   This reduces initial displacement. The starting point can still move
   outside the feasibility tolerance, and the objective can change during
   optimization.
-- IPOPT reads `ipopt.opt` from the process working directory. If it rejects
-  an option, EMTG reports `Invalid_Option` and exits with solver error code
-  `4`, even when the starting point is feasible. Direct NLP and basin hopping
-  both stop before writing a mission result. Check for a local `ipopt.opt`
-  if the rejected setting is absent from the mission options.
+- If IPOPT rejects an option in a selected file, EMTG reports `Invalid_Option`
+  and exits with solver error code `4`, even when the starting point is feasible.
+  Direct NLP and basin hopping both stop before writing a mission result.
 - `snopt_major_iterations` maps to IPOPT `max_iter`; `snopt_max_run_time` maps
   to `max_wall_time` and is backed by EMTG's intermediate callback. SNOPT minor
   iterations and `NLP_max_step` have no exact IPOPT equivalent and are not

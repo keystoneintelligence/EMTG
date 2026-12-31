@@ -28,6 +28,7 @@ def run(executable, directory, options, probe=False):
     if probe:
         # Read the analytical Jacobian at exactly the supplied trialX. IPOPT's
         # own forward difference can be biased for small or zero entries.
+        options = 'IPOPT_options_file ipopt.opt\n' + options
         (directory / 'ipopt.opt').write_text(
             'derivative_test first-order\nderivative_test_print_all yes\n'
             'point_perturbation_radius 0\n', encoding='ascii')

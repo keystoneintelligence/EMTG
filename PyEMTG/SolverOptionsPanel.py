@@ -47,6 +47,11 @@ class SolverOptionsPanel(wx.lib.scrolledpanel.ScrolledPanel):
         self.NLP_solver_type_values = [solver_type for solver_type, _ in solver_choices]
         self.cmbNLP_solver_type = wx.ComboBox(self, -1, choices = [name for _, name in solver_choices], style=wx.CB_READONLY)
 
+        self.lblIPOPT_options_file = wx.StaticText(self, -1, "IPOPT options file")
+        self.txtIPOPT_options_file = wx.TextCtrl(self, -1)
+        self.txtIPOPT_options_file.SetToolTip(
+            "Use none to disable file overrides. Relative paths use the solver working directory. "
+            "Enter ipopt.opt to opt in to the local file.")
         self.lblIPOPT_scaling_method = wx.StaticText(self, -1, "IPOPT scaling")
         self.cmbIPOPT_scaling_method = wx.ComboBox(self, -1, style=wx.CB_READONLY,
             choices=SCALING_METHODS)
@@ -165,6 +170,7 @@ class SolverOptionsPanel(wx.lib.scrolledpanel.ScrolledPanel):
         innerloopgrid.AddMany(  [self.lblInnerLoopSolver, self.cmbInnerLoopSolver,
                                 self.lblNLP_solver_type, self.cmbNLP_solver_type,
                                 self.lblNLP_solver_mode, self.cmbNLP_solver_mode,
+                                self.lblIPOPT_options_file, self.txtIPOPT_options_file,
                                 self.lblIPOPT_scaling_method, self.cmbIPOPT_scaling_method,
                                 self.lblIPOPT_scaling_policy, self.cmbIPOPT_scaling_policy,
                                 self.lblIPOPT_alternate_scaling_method, self.cmbIPOPT_alternate_scaling_method,
@@ -232,6 +238,7 @@ class SolverOptionsPanel(wx.lib.scrolledpanel.ScrolledPanel):
         #bindings
         self.cmbInnerLoopSolver.Bind(wx.EVT_COMBOBOX, self.ChangeInnerLoopSolver)
         self.cmbNLP_solver_type.Bind(wx.EVT_COMBOBOX, self.ChangeNLP_solver_type)
+        self.txtIPOPT_options_file.Bind(wx.EVT_KILL_FOCUS, self.ChangeIPOPT_options_file)
         self.cmbIPOPT_scaling_method.Bind(wx.EVT_COMBOBOX, self.ChangeIPOPT_scaling_method)
         self.cmbIPOPT_scaling_policy.Bind(wx.EVT_COMBOBOX, self.ChangeIPOPT_scaling_policy)
         self.cmbIPOPT_alternate_scaling_method.Bind(wx.EVT_COMBOBOX, self.ChangeIPOPT_alternate_scaling_method)
@@ -639,6 +646,9 @@ class SolverOptionsPanel(wx.lib.scrolledpanel.ScrolledPanel):
         self.lblseed_MBH.SetLabel("Seed Filament Walker?" if self.missionoptions.run_inner_loop == 4 else "Seed MBH?")
 
         show_scaling = self.missionoptions.NLP_solver_type == 2 and self.missionoptions.run_inner_loop in (1, 3, 4)
+        self.lblIPOPT_options_file.Show(show_scaling)
+        self.txtIPOPT_options_file.Show(show_scaling)
+        self.txtIPOPT_options_file.ChangeValue(self.missionoptions.IPOPT_options_file)
         self.lblIPOPT_scaling_method.Show(show_scaling)
         self.cmbIPOPT_scaling_method.Show(show_scaling)
         self.cmbIPOPT_scaling_method.SetSelection(self.missionoptions.IPOPT_scaling_method)
@@ -731,6 +741,11 @@ class SolverOptionsPanel(wx.lib.scrolledpanel.ScrolledPanel):
                 self.missionoptions.IPOPT_scaling_method = 0
         self.reset_unsupported_policy()
         self.update()
+
+    def ChangeIPOPT_options_file(self, e):
+        self.missionoptions.IPOPT_options_file = self.txtIPOPT_options_file.GetValue().strip() or 'none'
+        self.txtIPOPT_options_file.ChangeValue(self.missionoptions.IPOPT_options_file)
+        e.Skip()
 
     def ChangeIPOPT_scaling_method(self, e):
         e.Skip()

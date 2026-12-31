@@ -224,6 +224,21 @@ def test_legacy_solver_option_attributes_normalize_and_write_canonical_names(tmp
     assert not set(legacy_values).intersection(option_names)
 
 
+@pytest.mark.parametrize('write_all', [False, True])
+def test_ipopt_options_file(tmp_path, write_all):
+    path = tmp_path / 'settings.emtgopt'
+    options = MissionOptions.MissionOptions()
+    assert options.IPOPT_options_file == 'none'
+    for filename in ('none', 'ipopt.opt', 'solver files/custom  overrides.opt'):
+        options.IPOPT_options_file = filename
+        options.write_options_file(str(path), writeAll=write_all)
+        assert ('\nIPOPT_options_file ' in path.read_text()) == (write_all or filename != 'none')
+        assert MissionOptions.MissionOptions(str(path)).IPOPT_options_file == filename
+    path.write_text('IPOPT_options_file   \n')
+    with pytest.raises(ValueError, match='IPOPT_options_file'):
+        MissionOptions.MissionOptions(str(path))
+
+
 def test_legacy_solver_option_file_names_load_into_canonical_attributes():
     options = MissionOptions.MissionOptions(
         str(REPO_ROOT / 'testatron' / 'tests' / 'output_options' / 'outputoptions_frameICRF.emtgopt')

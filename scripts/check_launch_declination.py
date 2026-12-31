@@ -51,10 +51,11 @@ def main(executable, root):
     def run(name, options, expected=None, *, error=None, optimize=False):
         directory = root / name
         directory.mkdir()
-        (directory / 'case.emtgopt').write_text(prefix + options, encoding='utf8')
         if optimize:
+            options = 'IPOPT_options_file ipopt.opt\n' + options
             # Keep this near-bound restart local, independent of solver defaults.
             (directory / 'ipopt.opt').write_text('bound_push 1e-6\nbound_frac 1e-6\n', encoding='ascii')
+        (directory / 'case.emtgopt').write_text(prefix + options, encoding='utf8')
         result = subprocess.run([executable, '--output-dir', directory, 'case.emtgopt'], cwd=directory,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace', timeout=60)
         log = result.stdout

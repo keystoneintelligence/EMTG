@@ -144,6 +144,9 @@ namespace EMTG
         // The published result can be the feasible input even when the NLP
         // converged at a different point. Solver statistics still describe the solve.
         bool retainedInitialGuess = false;
+        // Shared by independent IPOPT adapters for the same mission run.
+        std::string ipoptOptionsSource; // empty until used, "none" when disabled
+        std::string ipoptOptionsContents;
         size_t selectedFlightTimeStart = 0; // zero is the original allocation
 
 		// value of cost function achieved by first NLP solve (regardless of whether it was a feasible solution)

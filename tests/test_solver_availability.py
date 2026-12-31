@@ -65,6 +65,22 @@ def test_flight_time_panel(solver_panel):
     assert options.flight_time_additional_starts == 0
 
 
+def test_ipopt_options_file_panel(solver_panel):
+    panel, options = solver_panel
+    options.run_inner_loop = 3
+    panel.update()
+    control = panel.txtIPOPT_options_file
+    control.Show.assert_called_with(True)
+    control.ChangeValue.assert_called_with("none")
+    for value, expected in [("custom settings.opt", "custom settings.opt"), (" ", "none")]:
+        control.GetValue.return_value = value
+        panel.ChangeIPOPT_options_file(Mock())
+        assert options.IPOPT_options_file == expected
+    options.run_inner_loop = 0
+    panel.update()
+    control.Show.assert_called_with(False)
+
+
 def test_scaling_policy_panel(solver_panel):
     panel, options = solver_panel
     options.run_inner_loop = 3

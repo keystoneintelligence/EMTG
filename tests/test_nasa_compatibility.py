@@ -23,7 +23,7 @@ def test_nasa_export_preserves_options_constraints_and_trial_vector(tmp_path):
     assert 'NLP_solver_type 0\n' in text
     assert 'snopt_feasibility_tolerance 1e-05' in text
     assert 'NLP_feasibility_tolerance' not in text
-    for option in ('IPOPT_scaling_method', 'IPOPT_scaling_policy', 'IPOPT_alternate_scaling_method',
+    for option in ('IPOPT_options_file', 'IPOPT_scaling_method', 'IPOPT_scaling_policy', 'IPOPT_alternate_scaling_method',
                    'flight_time_additional_starts', 'flight_time_total_days', 'flight_time_start_timeout'):
         assert option not in text
         assert option in report['omitted_inactive_fork_defaults']
@@ -38,6 +38,7 @@ def test_nasa_export_preserves_options_constraints_and_trial_vector(tmp_path):
 
 
 @pytest.mark.parametrize('line', ['IPOPT_scaling_method 1', 'IPOPT_scaling_method 2',
+                                  'IPOPT_options_file ipopt.opt',
                                   'flight_time_additional_starts 2', 'flight_time_total_days 500',
                                   'flight_time_start_timeout 90', 'IPOPT_scaling_policy 1', 'IPOPT_alternate_scaling_method 0',
                                   'integrator_error_control_mode 1', 'SPICE_high_fidelity_derivatives 1', 'unrecognized_option 7'])

@@ -24,6 +24,7 @@ scripts/*
 !scripts/benchmark_ipopt_scaling.py
 !scripts/build_test_ephemeris.py
 !scripts/check_ipopt_feasible_start.py
+!scripts/check_ipopt_options.py
 !scripts/prepare_test_ephemeris.py
 !scripts/check_filament_finder.py
 !scripts/check_ipopt_scaling.py

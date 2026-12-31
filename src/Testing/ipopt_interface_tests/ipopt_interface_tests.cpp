@@ -630,6 +630,8 @@ namespace
         require_close(factors[2], 0.25, 0., "linear constraint");
         mixed.options.NLP_solver_type = 0;
         require_throws([&] { CreateNLPInterface(&mixed, options); }, "requires NLP_solver_type 2");
+        mixed.options.IPOPT_options_file = "custom.opt";
+        require_throws([&] { CreateNLPInterface(&mixed, default_options()); }, "IPOPT_options_file requires");
         options.set_IPOPT_scaling_method(3);
         require_throws([&] { IPOPT_interface invalid(&mixed, options); }, "IPOPT_scaling_method");
     }
@@ -1281,7 +1283,16 @@ namespace
     void test_invalid_options()
     {
         using namespace EMTG::Solvers;
+        AnalyticProblem isolated;
+        IPOPT_interface normal(&isolated, default_options());
+        normal.setX0_unscaled(isolated.construct_initial_guess());
+        normal.run_NLP(false);
+        require(normal.getLastSolveWasAcceptable(), "ambient ipopt.opt changed the default solve");
+        isolated.options.IPOPT_options_file = "ipopt.opt";
+        require_throws([&]() { normal.run_NLP(false); }, "IPOPT options changed between solves");
+
         AnalyticProblem problem;
+        problem.options.IPOPT_options_file = "ipopt.opt";
         IPOPT_interface solver(&problem, default_options());
         solver.setX0_unscaled(problem.construct_initial_guess()); // feasible: x + y = 14
         require_throws([&]() { solver.run_NLP(false); }, "Invalid_Option");
@@ -1292,6 +1303,7 @@ namespace
         for (auto mode : { EMTG::InnerLoopSolverType::NLP, EMTG::InnerLoopSolverType::MBH })
         {
             AnalyticProblem mission;
+            mission.options.IPOPT_options_file = "ipopt.opt";
             mission.options.run_inner_loop = mode;
             mission.options.seed_MBH = true;
             mission.options.MBH_max_trials = 1;

@@ -130,6 +130,8 @@ class MissionOptions(object):
         """NLP max run time (seconds)"""
         self.enable_Scalatron = 1
         """Legacy flag retained for compatibility only. Select scaling with IPOPT_scaling_method."""
+        self.IPOPT_options_file = "none"
+        """External IPOPT options path or none to disable file overrides"""
         self.IPOPT_scaling_method = 0
         """IPOPT scaling method (0 EMTG only, 1 Scalatron PJRN, 2 IPOPT gradient-based)"""
         self.IPOPT_scaling_policy = 0
@@ -593,6 +595,11 @@ class MissionOptions(object):
                     elif linecell[0] == "enable_Scalatron":
                         self.enable_Scalatron = int(linecell[1])
                   
+                    elif linecell[0] == "IPOPT_options_file":
+                        self.IPOPT_options_file = line[len("IPOPT_options_file"):].strip()
+                        if not self.IPOPT_options_file:
+                            raise ValueError("Missing IPOPT_options_file value")
+
                     elif linecell[0] == "IPOPT_scaling_method":
                         if len(linecell) < 2 or linecell[1] not in ('0', '1', '2'):
                             raise ValueError("Invalid IPOPT_scaling_method value")
@@ -1245,6 +1252,10 @@ class MissionOptions(object):
                 optionsFile.write("#Legacy flag retained for compatibility only. Select scaling with IPOPT_scaling_method.\n")
                 optionsFile.write("enable_Scalatron " + str(int(self.enable_Scalatron)) + "\n")
     
+            if (self.IPOPT_options_file != "none" or writeAll):
+                optionsFile.write("#External IPOPT options path relative to the working directory or none to disable file overrides\n")
+                optionsFile.write("IPOPT_options_file " + str(self.IPOPT_options_file) + "\n")
+
             if (self.IPOPT_scaling_method != 0 or writeAll):
                 optionsFile.write("#IPOPT scaling method (0 EMTG only, 1 Scalatron PJRN, 2 IPOPT gradient-based)\n")
                 optionsFile.write("IPOPT_scaling_method " + str(self.IPOPT_scaling_method) + "\n")

@@ -17,7 +17,8 @@ the feasibility tolerance, the initial bound multiplier uses that tolerance
 clipped to [machine epsilon, 1]. Otherwise it uses IPOPT's usual value
 of one. This limits the first step away from a matched trajectory.
 The separate primal push policy still checks all bounds and constraints.
-Explicit ipopt.opt settings take precedence.
+An [explicitly selected IPOPT options file](ipopt.md#external-ipopt-options-and-migration)
+can override these settings.
 
 The Earth-Mars tests in `scripts/check_ipopt_feasible_start.py` and
 `scripts/check_feasible_start.py` check the solver's row counts, a narrow
@@ -31,6 +32,6 @@ NLP optimality tolerance. This checks the unscaled dual residual at both
 normal and acceptable exits. Large bound and equation multipliers can
 otherwise reduce the overall error while the Lagrangian gradient remains
 large. A tiny search direction alone is a failed solver exit. A feasible
-incumbent may still be reported separately. Explicit ipopt.opt settings
-take precedence. Use quiet_NLP 0 to inspect the primal, dual and overall
+incumbent may still be reported separately. Settings in an explicitly selected
+options file take precedence. Use quiet_NLP 0 to inspect the primal, dual and overall
 errors and IPOPT termination.

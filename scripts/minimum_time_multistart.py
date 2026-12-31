@@ -64,7 +64,7 @@ def solve(executable, source, output, guesses, timeout):
         path.write_text(options, encoding='utf8')
         row = dict(directory=directory.name, feasible=False)
         try:
-            # Preserve the caller's EMTG data paths and ipopt.opt settings.
+            # Preserve relative paths to EMTG data and explicitly selected IPOPT settings.
             result = subprocess.run([executable, '--output-dir', directory, path], timeout=timeout,
                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace')
             (directory / 'run.log').write_text(result.stdout, encoding='utf8')

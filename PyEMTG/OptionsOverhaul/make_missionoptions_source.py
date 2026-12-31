@@ -13,7 +13,7 @@ def make_missionoptions_source(OptionsDefinitions, now, path = '.'):
         'integrator_maximum_step_scale', 'integrator_rejection_limit',
     }
     compact_writer_options = adaptive_integrator_options | scaling_options | flight_time_options | {
-        'integratorType', 'num_timesteps', 'spiral_segments',
+        'integratorType', 'num_timesteps', 'spiral_segments', 'IPOPT_options_file',
     }
     # first load the copyright info
     with open(path + "PyEMTG/OptionsOverhaul/copyright_block.txt", 'r') as file:  # path passed into function = EMTG_path
@@ -318,7 +318,11 @@ def make_missionoptions_source(OptionsDefinitions, now, path = '.'):
                     file.write(f'            if (linecell.size() < 2 || ({invalid}))\n')
                     file.write(f'                throw std::invalid_argument("Invalid {name} value.");\n')
                 file.write('            this->' + name + ' = ')
-                if dataType == 'std::string':
+                if name == 'IPOPT_options_file':
+                    file.write('boost::trim_copy(line.substr(linecell[0].size()));\n')
+                    file.write('            if (this->IPOPT_options_file.empty())\n')
+                    file.write('                throw std::invalid_argument("Missing IPOPT_options_file value.");\n')
+                elif dataType == 'std::string':
                     file.write('linecell[1];\n')
                 else:
                     if name in flight_time_options:

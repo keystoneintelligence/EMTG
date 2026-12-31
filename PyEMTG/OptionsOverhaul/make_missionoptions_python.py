@@ -212,7 +212,11 @@ def make_PyEMTG_MissionOptions(OptionsDefinitions, now, path = '.'):
             if option['name'] == 'user_data':
                 file.write('                        full_notes = line[len("user_data"):].lstrip(" ").rstrip(" \\r\\n")\n')
                 file.write('                        self.user_data = _parse_user_data(full_notes) if full_notes.strip() else {}\n')
-            elif option['name'] == 'spice_utility_extension':    
+            elif option['name'] == 'IPOPT_options_file':
+                file.write('                        self.IPOPT_options_file = line[len("IPOPT_options_file"):].strip()\n')
+                file.write('                        if not self.IPOPT_options_file:\n')
+                file.write('                            raise ValueError("Missing IPOPT_options_file value")\n')
+            elif option['name'] == 'spice_utility_extension':
                 file.write('                        if len(linecell) > 1:\n')
                 file.write('                            self.' + option['name'] + ' = ' + converter_in + 'linecell[1]' + converter_out + '\n')
                 file.write('                        else:\n')
@@ -238,7 +242,7 @@ def make_PyEMTG_MissionOptions(OptionsDefinitions, now, path = '.'):
                 if option['name'] == 'mission_type':
                     file.write('                        # Check for mission types that are not supported in PyEMTG\n')
                     file.write('                        if (self.mission_type < 2): print("WARNING: The selected options file contains an unsupported mission type. The supported mission types are MGALT, FBLT, PSBI, PSFB, MGAnDSMs, CoastPhase, SundmanCoastPhase, variable phase type, ProbeEntryPhase, and ControlLawThrustPhase. Please select one of these types from the Global Mission Options tab.")\n')
-            if (option['name'] in flight_time_options or option['name'] in scaling_options or option['name'] == 'SPICE_high_fidelity_derivatives'
+            if (option['name'] in flight_time_options or option['name'] in scaling_options or option['name'] in {'SPICE_high_fidelity_derivatives', 'IPOPT_options_file'}
                     or (option['name'] in adaptive_integrator_options and option['name'] != 'integrator_tolerance')):
                 file.write('\n')
             else:
@@ -324,7 +328,7 @@ def make_PyEMTG_MissionOptions(OptionsDefinitions, now, path = '.'):
                         file.write('                optionsFile.write("' + name + ' " + str(int(self.' + name + ')) + "\\n")\n')
                     else:
                         file.write('                optionsFile.write("' + name + ' " + str(self.' + name + ') + "\\n")\n')
-                if (name in flight_time_options or name in scaling_options or name == 'SPICE_high_fidelity_derivatives'
+                if (name in flight_time_options or name in scaling_options or name in {'SPICE_high_fidelity_derivatives', 'IPOPT_options_file'}
                         or (name in adaptive_integrator_options and name not in {'integratorType', 'integrator_tolerance'})):
                     file.write('\n')
                 else:

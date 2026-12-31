@@ -177,6 +177,7 @@
       "NLP_max_run_time": "snopt_max_run_time"
     },
     "fork_only_defaults": {
+      "IPOPT_options_file": "none",
       "IPOPT_scaling_method": "0",
       "IPOPT_scaling_policy": "0",
       "IPOPT_alternate_scaling_method": "-1",

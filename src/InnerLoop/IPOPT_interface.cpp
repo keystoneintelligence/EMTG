@@ -15,6 +15,8 @@
 #include <algorithm>
 #include <cmath>
 #include <ctime>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <limits>
 #include <map>
@@ -31,6 +33,47 @@ namespace EMTG
             char* mutable_string(const char* text)
             {
                 return const_cast<char*>(text);
+            }
+
+            std::string read_options_file(const std::string& path)
+            {
+                std::error_code error;
+                if (!std::filesystem::is_regular_file(path, error))
+                    throw FatalNLPError("Missing or invalid IPOPT options file: " + path);
+                std::ifstream input(path);
+                if (!input)
+                    throw FatalNLPError("Cannot open IPOPT options file: " + path);
+                std::string contents, line;
+                while (std::getline(input, line))
+                    contents += line + '\n';
+                if (input.bad())
+                    throw FatalNLPError("Cannot read IPOPT options file: " + path);
+                return contents;
+            }
+
+            void configure_options_file(IpoptProblem solver, problem& mission)
+            {
+                // IPOPT defaults to ipopt.opt in the process working directory.
+                // Set the filename on every solve, including reused MBH adapters.
+                const auto& requested = mission.options.IPOPT_options_file;
+                const bool disabled = requested == "none";
+                const auto source = disabled ? requested : std::filesystem::absolute(requested).string();
+                const auto contents = disabled ? std::string() : read_options_file(source);
+                if (mission.ipoptOptionsSource.empty())
+                {
+                    mission.ipoptOptionsSource = source;
+                    mission.ipoptOptionsContents = contents;
+                    if (!disabled)
+                        std::cout << "IPOPT options file (overrides mission settings): " << source << std::endl;
+                    else if (std::error_code ec; std::filesystem::is_regular_file("ipopt.opt", ec))
+                        std::cerr << "Ignoring local ipopt.opt. Set IPOPT_options_file ipopt.opt to enable it." << std::endl;
+                }
+                else if (source != mission.ipoptOptionsSource || contents != mission.ipoptOptionsContents)
+                    throw FatalNLPError("IPOPT options changed between solves: " + source);
+
+                if (!AddIpoptStrOption(solver, mutable_string("option_file_name"),
+                                       mutable_string(disabled ? "" : source.c_str())))
+                    throw FatalNLPError("IPOPT rejected option_file_name for " + source);
             }
 
             const char* scaling_method(int method)
@@ -73,7 +116,7 @@ namespace EMTG
                     return { NLPSolveStatus::MaxTime, false };
                 return { NLPSolveStatus::UserStopped, stoppedOnGoalAttain };
             case Invalid_Option:
-                return { NLPSolveStatus::Failed, false, "Invalid_Option, check IPOPT settings and ipopt.opt" };
+                return { NLPSolveStatus::Failed, false, "Invalid_Option, check IPOPT settings and IPOPT_options_file" };
             case Invalid_Problem_Definition:
                 return { NLPSolveStatus::Failed, false, "Invalid_Problem_Definition" };
             case Not_Enough_Degrees_Of_Freedom:
@@ -496,7 +539,7 @@ namespace EMTG
                     }
                 }
                 // Set both paths on every slide. IPOPT also accepts an explicit
-                // ipopt.opt override when it initializes the solve.
+                // options file override when it initializes the solve.
                 const double multiplier = hasEquations && equationsSatisfied
                     ? std::clamp(tolerance, std::numeric_limits<double>::epsilon(), 1.0) : 1.0;
                 if (!AddIpoptNumOption(myIPOPT, mutable_string("bound_mult_init_val"), multiplier))
@@ -515,6 +558,7 @@ namespace EMTG
             }
 
             ipnumber finalObjective = 0.0;
+            configure_options_file(myIPOPT, *myProblem);
             const ApplicationReturnStatus status = IpoptSolve(this->myIPOPT,
                 this->ipopt_x.data(),
                 this->ipopt_constraints.empty() ? nullptr : this->ipopt_constraints.data(),
@@ -523,6 +567,10 @@ namespace EMTG
                 this->ipopt_bound_multipliers_lower.data(),
                 this->ipopt_bound_multipliers_upper.data(),
                 this);
+
+            const auto& source = myProblem->ipoptOptionsSource;
+            if (source != "none" && read_options_file(source) != myProblem->ipoptOptionsContents)
+                throw FatalNLPError("IPOPT options changed during solve: " + source);
 
             // On initialization failure IpoptSolve can leave ipopt_x at the
             // input seed. Its feasibility says nothing about the failed solve.

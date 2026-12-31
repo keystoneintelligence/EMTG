@@ -132,6 +132,14 @@ int main(int argc, char* argv[])
         regression_options.write(ipopt_roundtrip_file, true);
         EMTG::missionoptions ipopt_options(ipopt_roundtrip_file);
         check_true("IPOPT numeric solver ID roundtrip", ipopt_options.NLP_solver_type == 2);
+        check_true("IPOPT file overrides default off", ipopt_options.IPOPT_options_file == "none");
+        {
+            auto configured = ipopt_options;
+            configured.IPOPT_options_file = "solver files/custom  overrides.opt";
+            configured.write(ipopt_roundtrip_file, false);
+            EMTG::missionoptions parsed(ipopt_roundtrip_file);
+            check_true("IPOPT file roundtrip", parsed.IPOPT_options_file == configured.IPOPT_options_file);
+        }
 
         check_true("legacy Scalatron flag does not opt in", ipopt_options.enable_Scalatron && ipopt_options.IPOPT_scaling_method == 0);
         check_true("default single solve", ipopt_options.IPOPT_scaling_policy == EMTG::SingleSolve
@@ -165,7 +173,7 @@ int main(int argc, char* argv[])
             check_true("scaling policy and alternate roundtrip",
                 scaled.IPOPT_scaling_policy == policy && scaled.IPOPT_alternate_scaling_method == 0);
         }
-        for (const std::string invalid : {"IPOPT_scaling_method 3", "IPOPT_scaling_method 1.5",
+        for (const std::string invalid : {"IPOPT_options_file", "IPOPT_scaling_method 3", "IPOPT_scaling_method 1.5",
              "IPOPT_scaling_method -1", "IPOPT_scaling_policy -1", "IPOPT_scaling_policy 3",
              "IPOPT_scaling_policy 1.5", "IPOPT_alternate_scaling_method 1x",
              "IPOPT_alternate_scaling_method -2", "IPOPT_alternate_scaling_method 3",
