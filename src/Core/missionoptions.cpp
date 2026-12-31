@@ -278,7 +278,7 @@ namespace EMTG
         this->NLP_iteration_limit_upperBound = SIZE_MAX;
         this->snopt_minor_iterations_lowerBound = 0;
         this->snopt_minor_iterations_upperBound = SIZE_MAX;
-        this->NLP_max_run_time_lowerBound = 0;
+        this->NLP_max_run_time_lowerBound = 1;
         this->NLP_max_run_time_upperBound = INT_MAX;
         this->IPOPT_scaling_method_lowerBound = 0;
         this->IPOPT_scaling_method_upperBound = 2;
@@ -844,8 +844,13 @@ namespace EMTG
         }
         if (linecell[0] == "NLP_max_run_time" || linecell[0] == "snopt_max_run_time")
         {
-            this->NLP_max_run_time = std::stoi(linecell[1]);
-            
+            if (linecell.size() < 2)
+                throw std::invalid_argument("Missing NLP_max_run_time value.");
+            size_t consumed = 0;
+            this->NLP_max_run_time = std::stoi(linecell[1], &consumed);
+            if (consumed != linecell[1].size() || !std::isfinite(this->NLP_max_run_time))
+                throw std::invalid_argument("Invalid NLP_max_run_time value.");
+
             //bounds check
             if (this->NLP_max_run_time < this->NLP_max_run_time_lowerBound || this->NLP_max_run_time > this->NLP_max_run_time_upperBound)
             {
@@ -2526,10 +2531,10 @@ namespace EMTG
     
         if (this->NLP_max_run_time != 15 || writeAll)
         {
-            optionsFileStream << "#NLP max run time (seconds)" << std::endl;
+            optionsFileStream << "#NLP maximum run time per solve (whole seconds with a minimum of 1)" << std::endl;
             optionsFileStream << "NLP_max_run_time " << this->NLP_max_run_time << std::endl;
         }
-    
+
         if (this->enable_Scalatron != 1 || writeAll)
         {
             optionsFileStream << "#Legacy flag retained for compatibility only. Select scaling with IPOPT_scaling_method." << std::endl;

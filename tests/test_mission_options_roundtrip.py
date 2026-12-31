@@ -162,6 +162,23 @@ def test_invalid_flight_time_settings(tmp_path, key, invalid):
         MissionOptions.MissionOptions(str(path))
 
 
+@pytest.mark.parametrize('key', ['NLP_max_run_time', 'snopt_max_run_time'])
+def test_nlp_runtime_requires_positive_whole_seconds(tmp_path, key):
+    path = tmp_path / 'runtime.emtgopt'
+    options = MissionOptions.MissionOptions()
+    assert options.NLP_max_run_time == 15
+    for value in ('', 0, -1, 1.5, '1_0', 2147483648, True):
+        path.write_text(f'{key} {value}\n')
+        with pytest.raises(ValueError, match='NLP_max_run_time'):
+            MissionOptions.MissionOptions(str(path))
+        with pytest.raises(ValueError, match='NLP_max_run_time'):
+            setattr(options, key, value)
+    setattr(options, key, 1.0)  # Atlas rescue budgets may supply whole-valued floats.
+    options.write_options_file(str(path), writeAll=False)
+    assert 'NLP_max_run_time 1\n' in path.read_text()
+    assert MissionOptions.MissionOptions(str(path)).NLP_max_run_time == 1
+
+
 def test_spice_derivative_default_and_explicit_override(tmp_path):
     options = MissionOptions.MissionOptions()
     assert options.ephemeris_source == 2

@@ -159,6 +159,11 @@ def test_bounded_real_emtg_evaluation_is_typed_and_isolated(tmp_path):
     )
     result = evaluator.evaluate(request)
     assert result.status is EvaluationStatus.FEASIBLE
+    selected = json.loads(Path(result.artifacts["solver_result"]).read_text(encoding="utf-8"))
+    assert selected["feasible"] and result.metrics["optimizer_converged"] is selected["converged"]
+    assert result.metrics["optimizer_termination_reason"] == selected["termination_reason"]
+    assert result.metrics["optimizer_selected_attempt"] == selected["selected_attempt"]
+    assert "solver_result" in result.provenance["artifact_hashes"]
     assert result.metrics["emtg_objective"] < 0.0
     assert result.metrics["flight_time"] > 0.0
     assert Path(result.artifacts["case_directory"]).is_dir()

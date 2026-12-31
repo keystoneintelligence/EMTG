@@ -11,6 +11,7 @@ import platform
 from pathlib import Path
 import re
 import subprocess
+import tempfile
 import threading
 import time
 from typing import Any, Mapping, Protocol, Sequence
@@ -166,7 +167,7 @@ class RepeatedEvaluator:
             "type": "repeated",
             "trials": self.trials,
             "base": self.base.context_identity(),
-            "aggregation_version": 3,
+            "aggregation_version": 4,
         }
 
     def evaluate(
@@ -211,12 +212,19 @@ class RepeatedEvaluator:
                 ),
             )
         metrics = dict(best.metrics)
-        metrics["convergence_probability"] = len(feasible) / self.trials
+        # Include failed trials in the denominator. A legacy trajectory can
+        # establish feasibility but supplies no evidence of convergence.
+        metrics["feasibility_probability"] = len(feasible) / self.trials
+        metrics["convergence_probability"] = sum(
+            result.metrics.get("optimizer_converged") is True for result in feasible
+        ) / self.trials
         provenance = dict(best.provenance)
         provenance["repeat_trials"] = [
             {
                 "evaluation_key": result.evaluation_key,
                 "status": result.status.value,
+                "converged": result.metrics.get("optimizer_converged"),
+                "termination_reason": result.metrics.get("optimizer_termination_reason"),
                 "violation": result.solver_violation,
                 "runtime_seconds": result.runtime_seconds,
                 "artifacts": dict(result.artifacts),
@@ -270,6 +278,8 @@ class AlternativeSeedEvaluator:
             {
                 "seed_id": alternatives[index].get("seed_id"),
                 "status": result.status.value,
+                "converged": result.metrics.get("optimizer_converged"),
+                "termination_reason": result.metrics.get("optimizer_termination_reason"),
                 "violation": result.solver_violation,
                 "runtime_seconds": result.runtime_seconds,
                 "artifacts": dict(result.artifacts),
@@ -830,6 +840,12 @@ class EMTGEvaluator:
         case_name = f"ol_{request.candidate.candidate_id[:12]}_{request.evaluation_key[:8]}"
         case_directory = self.run_directory / "cases" / request.fidelity / request.evaluation_key[:2] / request.evaluation_key
         try:
+            # A retry must never inherit a checkpoint or a sidecar from a
+            # previous execution of the same evaluation key.
+            try:
+                case_directory.mkdir(parents=True)
+            except FileExistsError:
+                case_directory = Path(tempfile.mkdtemp(dir=case_directory.parent, prefix=case_directory.name + "-"))
             options_path = self.builder.build(
                 request.candidate.phenotype,
                 case_directory,
@@ -893,28 +909,31 @@ class EMTGEvaluator:
             "budget": dict(request.budget),
             "context": self.context_identity(),
         }
+        nominal = case_directory / f"{case_name}.emtg"
+        failure = case_directory / f"FAILURE_{case_name}.emtg"
+        solver_result = case_directory / f"{case_name}.result.json"
+        if solver_result.is_file():
+            artifacts["solver_result"] = str(solver_result)
+        if nominal.is_file() or failure.is_file():
+            artifacts["emtg"] = str(nominal if nominal.is_file() else failure)
         if outcome.cancelled:
             artifacts, provenance = self._freeze_artifacts(artifacts, provenance)
             return _result(request, EvaluationStatus.CANCELLED, reason="evaluation cancelled", runtime=outcome.runtime_seconds, artifacts=artifacts, provenance=provenance)
         if outcome.timed_out:
             artifacts, provenance = self._freeze_artifacts(artifacts, provenance)
             return _result(request, EvaluationStatus.TIMED_OUT, reason="EMTG timeout", runtime=outcome.runtime_seconds, artifacts=artifacts, provenance=provenance)
-        nominal = case_directory / f"{case_name}.emtg"
-        failure = case_directory / f"FAILURE_{case_name}.emtg"
-        if nominal.is_file():
-            output_path, failure_file = nominal, False
-        elif failure.is_file():
-            output_path, failure_file = failure, True
-        else:
-            reason = f"EMTG wrote no expected output; returncode={outcome.returncode}; stderr={outcome.stderr_tail[-1000:]}"
+        if outcome.returncode != 0 or "emtg" not in artifacts:
+            detail = "EMTG process failed" if outcome.returncode != 0 else "EMTG wrote no expected output"
+            reason = f"{detail}; returncode={outcome.returncode}; stderr={outcome.stderr_tail[-1000:]}"
             artifacts, provenance = self._freeze_artifacts(artifacts, provenance)
             return _result(request, EvaluationStatus.EXECUTION_FAILED, reason=reason, runtime=outcome.runtime_seconds, artifacts=artifacts, provenance=provenance)
-        artifacts["emtg"] = str(output_path)
         for artifact in sorted(case_directory.iterdir()):
             lower = artifact.name.lower()
             if artifact.is_file() and any(token in lower for token in ("archive", "summary", "missionevents")):
                 artifacts[f"supplemental:{artifact.name}"] = str(artifact)
-        parsed = self.parser.parse(output_path, failure_file=failure_file)
+        parsed = self.parser.parse(
+            artifacts["emtg"], solver_result_path=solver_result if "solver_result" in artifacts else None
+        )
         metrics = dict(parsed.metrics)
         metrics.update({
             "xdescriptions": parsed.xdescriptions,

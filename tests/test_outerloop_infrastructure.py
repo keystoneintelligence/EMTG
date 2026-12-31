@@ -6,13 +6,14 @@ from pathlib import Path
 import threading
 import sys
 import time
+from unittest.mock import Mock
 
 import pytest
 
 from OuterLoop.campaign import Campaign
-from OuterLoop.config import CampaignConfig
+from OuterLoop.config import CampaignConfig, ConfigError, EvaluatorConfig, FidelityConfig
 from OuterLoop.control import RunDirective
-from OuterLoop.evaluator import EMTGCaseBuilder, EMTGResultParser, SyntheticEvaluator
+from OuterLoop.evaluator import EMTGCaseBuilder, EMTGEvaluator, EMTGResultParser, RepeatedEvaluator, SyntheticEvaluator
 from OuterLoop.model import (
     CandidateRecord,
     EvaluationRequest,
@@ -34,7 +35,7 @@ from OuterLoop.seeds import (
 )
 from OuterLoop.storage import ArtifactStore, CampaignStore, EvaluationCache
 from OuterLoop.reporting import export_run, promote_candidate
-from OuterLoop.process import run_process
+from OuterLoop.process import ProcessOutcome, run_process
 from OuterLoop.qualification import qualify_exhaustively
 
 
@@ -152,6 +153,132 @@ def test_safe_result_parser_classifies_truth_and_failure(tmp_path):
     failure = parser.parse(failure_file, failure_file=True)
     assert failure.complete and not failure.feasible
     assert failure.violation == pytest.approx(0.125)
+
+
+def test_runtime_budget_is_validated_before_dispatch():
+    for seconds in (0, 0.5, 1.1, True, 2147483648):
+        budget = {"nlp_max_run_time": seconds}
+        with pytest.raises(ConfigError, match="nlp_max_run_time"):
+            EvaluatorConfig.from_dict({"budget": budget})
+        with pytest.raises(ConfigError, match="nlp_max_run_time"):
+            FidelityConfig.from_dict({"name": "fast", "budget": budget})
+    config = EvaluatorConfig.from_dict({"budget": {"nlp_max_run_time": 1.0}})
+    assert config["budget"]["nlp_max_run_time"] == 1
+
+
+def _solver_record(reason="converged", **changes):
+    optimal = reason in {"converged", "acceptable"}
+    return {
+        "schema_version": 1, "run_completed": True, "objective": 2.5,
+        "solver": "IPOPT", "solver_mode": "Optimize", "feasible": True,
+        "converged": optimal, "termination_reason": reason, "solution_source": "solver",
+        "solver_accepted": optimal, "optimality": reason if optimal else "unverified",
+        "selected_attempt": 1, "raw_solver_code": 0 if optimal else -1,
+        "iteration_count": 10, **changes,
+    }
+
+
+@pytest.fixture
+def emtg_run(tmp_path, monkeypatch):
+    source = ROOT / "testatron" / "tests" / "transcription_tests" / "MGAnDSMs_EMintercept.emtgopt"
+    evaluator = EMTGEvaluator(
+        base_case=source, executable=sys.executable, run_directory=tmp_path, timeout_seconds=10,
+        universe_folder=ROOT / "testatron" / "universe", hardware_path=ROOT / "testatron" / "HardwareModels",
+    )
+    monkeypatch.setattr(evaluator, "context_identity", lambda: {})
+    _, _, request = candidate(tmp_path)
+
+    def evaluate(record=None, *, code=0, timed_out=False, cancelled=False, output=True, failure=False):
+        def run(arguments, *, cwd, stdout_path, stderr_path, **kwargs):
+            case_name = arguments[1].stem
+            if output:
+                name = ("FAILURE_" if failure else "") + case_name
+                (cwd / f"{name}.emtg").write_text("J = 2.5\nWas first NLP solve feasible: 1\n")
+            if record is not None:
+                (cwd / f"{case_name}.result.json").write_text(
+                    record if isinstance(record, str) else json.dumps(record)
+                )
+            return ProcessOutcome(tuple(map(str, arguments)), code, timed_out, cancelled, 1.0,
+                                  str(stdout_path), str(stderr_path), "", "diagnostic")
+
+        monkeypatch.setattr("OuterLoop.evaluator.run_process", run)
+        return evaluator.evaluate(request)
+
+    return evaluate
+
+
+@pytest.mark.parametrize("code,timeout,cancelled,status", [
+    (4, False, False, EvaluationStatus.EXECUTION_FAILED),
+    (-9, False, False, EvaluationStatus.EXECUTION_FAILED),
+    (None, False, False, EvaluationStatus.EXECUTION_FAILED),
+    (1, True, False, EvaluationStatus.TIMED_OUT),
+    (1, False, True, EvaluationStatus.CANCELLED),
+])
+def test_process_failure_overrides_feasible_files(emtg_run, code, timeout, cancelled, status):
+    result = emtg_run(_solver_record(), code=code, timed_out=timeout, cancelled=cancelled)
+    assert result.status is status and not result.metrics
+    assert result.provenance["returncode"] == code
+    assert {"emtg", "solver_result"} <= result.provenance["artifact_hashes"].keys()
+    if status is EvaluationStatus.EXECUTION_FAILED:
+        assert f"returncode={code}" in result.failure_reason
+
+
+@pytest.mark.parametrize("record", [
+    "{", [], _solver_record(schema_version=2), _solver_record(run_completed=False),
+    _solver_record(converged="false"), _solver_record(objective=1.25), _solver_record(feasible=False),
+    _solver_record(termination_reason="time_limit"), _solver_record(solution_source="chaperone"),
+    _solver_record(selected_attempt=0), _solver_record(iteration_count="10"),
+])
+def test_invalid_solver_record_cannot_fall_back_to_feasible_report(emtg_run, record):
+    result = emtg_run(record)
+    assert result.status is EvaluationStatus.OUTPUT_INCOMPLETE
+    assert "invalid solver result" in result.failure_reason
+    assert "optimizer_converged" not in result.metrics
+
+
+def test_legacy_and_missing_output_never_inherit_previous_result(emtg_run):
+    first = emtg_run(_solver_record())
+    assert first.feasible and first.metrics["optimizer_converged"] is True
+    legacy = emtg_run()
+    assert legacy.feasible and "optimizer_converged" not in legacy.metrics
+    assert "solver_result" not in legacy.artifacts
+    assert legacy.artifacts["case_directory"] != first.artifacts["case_directory"]
+    assert emtg_run(output=False).status is EvaluationStatus.EXECUTION_FAILED
+    infeasible = _solver_record("iteration_limit", feasible=False)
+    assert emtg_run(infeasible).status is EvaluationStatus.EMTG_INFEASIBLE
+    assert emtg_run(infeasible, failure=True).status is EvaluationStatus.EMTG_INFEASIBLE
+    assert emtg_run(_solver_record(), failure=True).status is EvaluationStatus.OUTPUT_INCOMPLETE
+
+
+def test_repeated_trials_use_selected_solution_not_feasibility_or_last_attempt(emtg_run, tmp_path):
+    _, _, request = candidate(tmp_path)
+    limited = emtg_run(_solver_record("iteration_limit", attempts=[{"converged": False}, {"converged": True}]))
+    assert limited.feasible and limited.metrics["optimizer_converged"] is False
+    assert limited.metrics["optimizer_selected_attempt"] == 1
+    assert limited.metrics["optimizer_raw_solver_code"] == -1
+
+    def repeat(results):
+        base = Mock()
+        base.evaluate.side_effect = results
+        return RepeatedEvaluator(base, len(results)).evaluate(request)
+
+    all_limited = repeat([limited] * 10)
+    assert all_limited.metrics["feasibility_probability"] == 1.0
+    assert all_limited.metrics["convergence_probability"] == 0.0
+    mixed = repeat([
+        limited, emtg_run(_solver_record()), emtg_run(_solver_record("acceptable", raw_solver_code=1)),
+        emtg_run(_solver_record("time_limit", solution_source="chaperone")),
+        emtg_run(_solver_record("objective_goal", solver_accepted=True)),
+        emtg_run(_solver_record("retained_initial_guess", solution_source="initial_guess", selected_attempt=0)),
+        emtg_run(_solver_record("evaluation_only", solver_mode=None, optimality="not_applicable")),
+        emtg_run(), emtg_run(_solver_record(), code=4), emtg_run(_solver_record("iteration_limit", feasible=False)),
+    ])
+    assert mixed.metrics["feasibility_probability"] == 0.8
+    assert mixed.metrics["convergence_probability"] == 0.2
+    trials = mixed.provenance["repeat_trials"]
+    assert [row["converged"] for row in trials] == [False, True, True, False, False, False, False, None, None, False]
+    assert trials[0]["termination_reason"] == "iteration_limit"
+    assert trials[8]["status"] == "execution_failed"
 
 
 def test_case_builder_maps_logical_body_names_and_phase_data(tmp_path):

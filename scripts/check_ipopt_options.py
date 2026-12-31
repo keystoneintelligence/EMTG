@@ -23,6 +23,11 @@ def main(executable, root):
                                 cwd=work, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 text=True, errors='replace', timeout=90)
         log = result.stdout
+        if name.startswith('zero-runtime-'):
+            if (result.returncode != 2 or 'NLP_max_run_time' not in log
+                    or list(work.glob('*.result.json')) or list(work.glob('*.emtg'))):
+                raise AssertionError(log)
+            return
         if reject:
             if result.returncode == 0 or list(work.glob('*.emtg')) or 'IPOPT' not in log:
                 raise AssertionError(log)
@@ -42,6 +47,8 @@ def main(executable, root):
         print(name, iterations[1], report.name, flush=True)
         return int(iterations[1]), report.read_text(encoding='utf8'), log
 
+    for key in ('NLP_max_run_time', 'snopt_max_run_time'):
+        run('zero-runtime-' + key, f'{key} 0\n')
     clean, _, log = run('clean')
     ambient, report, ambient_log = run('ambient')
     if not clean or clean != ambient or any('EXIT: Optimal Solution Found.' not in s for s in (log, ambient_log)):

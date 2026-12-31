@@ -141,6 +141,7 @@ def default_objective_registry() -> ObjectiveRegistry:
         "normalized_aggregate_control": ("minimize", "dimensionless"),
         "point_group_value": ("maximize", "points"),
         "convergence_probability": ("maximize", "fraction"),
+        "feasibility_probability": ("maximize", "fraction"),
         "runtime": ("minimize", "seconds"),
     }
     for name, (direction, units) in definitions.items():

@@ -57,8 +57,24 @@ class MissionOptions(object):
     """
     _OPTION_ALIASES = {'snopt_feasibility_tolerance': 'NLP_feasibility_tolerance', 'snopt_optimality_tolerance': 'NLP_optimality_tolerance', 'NLP_max_step': 'snopt_major_step_limit', 'snopt_major_iterations': 'NLP_iteration_limit', 'snopt_max_run_time': 'NLP_max_run_time'}
 
+    @staticmethod
+    def validate_nlp_max_run_time(value):
+        error = "NLP_max_run_time must be a whole number of seconds from 1 to 2147483647"
+        if isinstance(value, str):
+            if not value.isascii() or not value.removeprefix("+").isdigit():
+                raise ValueError(error)
+            value = int(value)
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError(error)
+        if not 1 <= value <= 2147483647 or int(value) != value:
+            raise ValueError(error)
+        return int(value)
+
     def __setattr__(self, name, value):
-        object.__setattr__(self, self._OPTION_ALIASES.get(name, name), value)
+        name = self._OPTION_ALIASES.get(name, name)
+        if name == "NLP_max_run_time":
+            value = self.validate_nlp_max_run_time(value)
+        object.__setattr__(self, name, value)
 
     def __getattr__(self, name):
         canonical_name = self._OPTION_ALIASES.get(name)
@@ -127,7 +143,7 @@ class MissionOptions(object):
         self.snopt_minor_iterations = 500
         """SNOPT minor iterations"""
         self.NLP_max_run_time = 15
-        """NLP max run time (seconds)"""
+        """NLP maximum run time per solve (whole seconds with a minimum of 1)"""
         self.enable_Scalatron = 1
         """Legacy flag retained for compatibility only. Select scaling with IPOPT_scaling_method."""
         self.IPOPT_options_file = "none"
@@ -590,7 +606,7 @@ class MissionOptions(object):
                         self.snopt_minor_iterations = int(linecell[1])
                   
                     elif linecell[0] in ('NLP_max_run_time', 'snopt_max_run_time'):
-                        self.NLP_max_run_time = int(linecell[1])
+                        self.NLP_max_run_time = linecell[1] if len(linecell) > 1 else None
                   
                     elif linecell[0] == "enable_Scalatron":
                         self.enable_Scalatron = int(linecell[1])
@@ -1245,7 +1261,7 @@ class MissionOptions(object):
                 optionsFile.write("snopt_minor_iterations " + str(self.snopt_minor_iterations) + "\n")
     
             if (self.NLP_max_run_time != 15 or writeAll):
-                optionsFile.write("#NLP max run time (seconds)\n")
+                optionsFile.write("#NLP maximum run time per solve (whole seconds with a minimum of 1)\n")
                 optionsFile.write("NLP_max_run_time " + str(self.NLP_max_run_time) + "\n")
     
             if (self.enable_Scalatron != 1 or writeAll):

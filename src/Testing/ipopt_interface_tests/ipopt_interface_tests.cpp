@@ -239,6 +239,7 @@ namespace
     void test_tolerance_defaults_and_overrides()
     {
         using EMTG::Solvers::NLPoptions;
+        require_throws([] { NLPoptions().set_max_run_time_seconds(0); }, "NLP_max_run_time");
         require(NLPoptions().get_feasibility_tolerance() == 1.0e-5,
             "direct NLP options must retain NASA's feasibility default");
         require(default_options().get_feasibility_tolerance() == 1.0e-8,
@@ -250,6 +251,8 @@ namespace
         mission.NLP_feasibility_tolerance = 2.0e-7;
         require(NLPoptions(mission).get_feasibility_tolerance() == 2.0e-7,
             "caller-selected mission tolerance must be preserved");
+        mission.NLP_max_run_time = 0;
+        require_throws([&] { NLPoptions settings(mission); }, "NLP_max_run_time");
 #endif
     }
 
