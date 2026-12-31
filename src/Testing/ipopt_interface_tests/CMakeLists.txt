@@ -51,6 +51,10 @@ if(BUILD_TESTING)
             COMMAND "${Python3_EXECUTABLE}" -B "${EMTG_SOURCE_DIR}/scripts/check_acs_mass.py"
                 $<TARGET_FILE:EMTGv9>)
         set_tests_properties(EMTG.cli.acs_mass PROPERTIES LABELS "cli;ipopt;spice;regression")
+        add_test(NAME EMTG.cli.scaling_policy
+            COMMAND "${Python3_EXECUTABLE}" -B "${EMTG_SOURCE_DIR}/scripts/check_scaling_policy.py"
+                $<TARGET_FILE:EMTGv9>)
+        set_tests_properties(EMTG.cli.scaling_policy PROPERTIES LABELS "cli;ipopt;spice;regression")
         add_test(NAME EMTG.cli.ipopt_stationarity
             COMMAND "${Python3_EXECUTABLE}" -B "${EMTG_SOURCE_DIR}/scripts/check_ipopt_stationarity.py"
                 $<TARGET_FILE:EMTGv9>)

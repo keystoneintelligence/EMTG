@@ -23,6 +23,7 @@ def make_PyEMTG_MissionOptions(OptionsDefinitions, now, path = '.'):
     None.
 
     """
+    scaling_options = {'IPOPT_scaling_method', 'IPOPT_scaling_policy', 'IPOPT_alternate_scaling_method'}
     adaptive_integrator_options = {
         'integratorType', 'integrator_tolerance', 'integrator_error_control_mode',
         'integrator_relative_tolerance', 'integrator_absolute_tolerance_position',
@@ -217,17 +218,18 @@ def make_PyEMTG_MissionOptions(OptionsDefinitions, now, path = '.'):
                 file.write('                            self.' + option['name'] + ' = ""\n')
                 
             else:
+                if option['name'] in scaling_options:
+                    allowed = tuple(str(n) for n in range(int(option['lowerBound']), int(option['upperBound']) + 1))
+                    file.write(f'                        if len(linecell) < 2 or linecell[1] not in {allowed}:\n')
+                    file.write('                            raise ValueError("Invalid ' + option['name'] + ' value")\n')
                 if length == 1:
                     file.write('                        self.' + option['name'] + ' = ' + converter_in + 'linecell[1]' + converter_out + '\n')
                 else:
                     file.write('                        self.' + option['name'] + ' = [' + converter_in + 'entry' + converter_out + ' for entry in linecell[1:]]\n')
-                if option['name'] == 'IPOPT_scaling_method':
-                    file.write('                        if self.IPOPT_scaling_method not in (0, 1, 2):\n')
-                    file.write('                            raise ValueError("IPOPT_scaling_method must be 0, 1 or 2")\n')
                 if option['name'] == 'mission_type':
                     file.write('                        # Check for mission types that are not supported in PyEMTG\n')
                     file.write('                        if (self.mission_type < 2): print("WARNING: The selected options file contains an unsupported mission type. The supported mission types are MGALT, FBLT, PSBI, PSFB, MGAnDSMs, CoastPhase, SundmanCoastPhase, variable phase type, ProbeEntryPhase, and ControlLawThrustPhase. Please select one of these types from the Global Mission Options tab.")\n')
-            if (option['name'] in ('SPICE_high_fidelity_derivatives', 'IPOPT_scaling_method')
+            if (option['name'] in scaling_options or option['name'] == 'SPICE_high_fidelity_derivatives'
                     or (option['name'] in adaptive_integrator_options and option['name'] != 'integrator_tolerance')):
                 file.write('\n')
             else:
@@ -313,7 +315,7 @@ def make_PyEMTG_MissionOptions(OptionsDefinitions, now, path = '.'):
                         file.write('                optionsFile.write("' + name + ' " + str(int(self.' + name + ')) + "\\n")\n')
                     else:
                         file.write('                optionsFile.write("' + name + ' " + str(self.' + name + ') + "\\n")\n')
-                if (name in ('SPICE_high_fidelity_derivatives', 'IPOPT_scaling_method')
+                if (name in scaling_options or name == 'SPICE_high_fidelity_derivatives'
                         or (name in adaptive_integrator_options and name not in {'integratorType', 'integrator_tolerance'})):
                     file.write('\n')
                 else:

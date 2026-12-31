@@ -5,6 +5,8 @@ import subprocess
 import sys
 from unittest.mock import Mock, patch
 
+import pytest
+
 from SolverAvailability import available_solver_choices, discover_solver_types, read_solver_capabilities
 
 
@@ -13,7 +15,8 @@ def test_solver_environment_preserves_non_contiguous_ids_and_hides_worhp():
     assert discover_solver_types(environ={"EMTG_AVAILABLE_NLP_SOLVERS": "SNOPT,2,1"}) == [0, 2]
 
 
-def test_filament_finder_panel_selection_and_walker_controls():
+@pytest.fixture
+def solver_panel():
     """Exercise the real panel event handlers without a display or wxPython."""
     from MissionOptions import MissionOptions
 
@@ -36,21 +39,56 @@ def test_filament_finder_panel_selection_and_walker_controls():
         options.seed_MBH = 1
         with patch.object(panel_module, "available_solver_choices", return_value=[(2, "IPOPT")]):
             panel = panel_module.SolverOptionsPanel(None, options)
-        mode = panel.cmbNLP_solver_mode
-        assert mode.choices[2].startswith("FilamentFinder")
-        mode.GetSelection.return_value = 2
-        panel.ChangeNLP_solver_mode(Mock())
-        assert options.NLP_solver_mode == options.NLP_solver_type == 2
-        for loop in (1, 3, 4):
-            options.run_inner_loop = loop
-            mode.reset_mock()
-            panel.update()
-            mode.Show.assert_called_with(True)
-            mode.SetSelection.assert_called_with(2)
-            panel.cmbNLP_solver_type.SetSelection.assert_called_with(0)
-        panel.txtMBH_max_trials.Show.assert_called_with(True)
-        panel.chkseed_MBH.Show.assert_called_with(True)
-        panel.btntrialX.Show.assert_called_with(True)
+        yield panel, options
+
+
+def test_scaling_policy_panel(solver_panel):
+    panel, options = solver_panel
+    options.run_inner_loop = 3
+    options.NLP_solver_mode = 1
+    panel.update()
+    policy = panel.cmbIPOPT_scaling_policy
+    alternate = panel.cmbIPOPT_alternate_scaling_method
+    policy.Show.assert_called_with(True)
+    alternate.Show.assert_called_with(False)
+    policy.GetSelection.return_value = 2
+    panel.ChangeIPOPT_scaling_policy(Mock())
+    alternate.Show.assert_called_with(True)
+    assert (options.IPOPT_scaling_policy, options.IPOPT_alternate_scaling_method) == (2, 2)
+    assert panel.alternate_methods == [1, 2]
+    alternate.GetSelection.return_value = 0
+    panel.ChangeIPOPT_alternate_scaling_method(Mock())
+    assert options.IPOPT_alternate_scaling_method == 1
+    panel.cmbIPOPT_scaling_method.GetSelection.return_value = 1
+    panel.ChangeIPOPT_scaling_method(Mock())
+    assert options.IPOPT_scaling_method == 1 and options.IPOPT_alternate_scaling_method == 0
+    policy.GetSelection.return_value = 1
+    panel.ChangeIPOPT_scaling_policy(Mock())
+    assert options.IPOPT_scaling_policy == 1
+    panel.cmbNLP_solver_mode.GetSelection.return_value = 2
+    panel.ChangeNLP_solver_mode(Mock())
+    policy.Show.assert_called_with(False)
+    alternate.Show.assert_called_with(False)
+    assert (options.IPOPT_scaling_policy, options.IPOPT_alternate_scaling_method) == (0, -1)
+
+
+def test_filament_finder_panel_selection_and_walker_controls(solver_panel):
+    panel, options = solver_panel
+    mode = panel.cmbNLP_solver_mode
+    assert mode.choices[2].startswith("FilamentFinder")
+    mode.GetSelection.return_value = 2
+    panel.ChangeNLP_solver_mode(Mock())
+    assert options.NLP_solver_mode == options.NLP_solver_type == 2
+    for loop in (1, 3, 4):
+        options.run_inner_loop = loop
+        mode.reset_mock()
+        panel.update()
+        mode.Show.assert_called_with(True)
+        mode.SetSelection.assert_called_with(2)
+        panel.cmbNLP_solver_type.SetSelection.assert_called_with(0)
+    panel.txtMBH_max_trials.Show.assert_called_with(True)
+    panel.chkseed_MBH.Show.assert_called_with(True)
+    panel.btntrialX.Show.assert_called_with(True)
 
 
 def test_solver_capability_manifest_controls_choices(tmp_path):

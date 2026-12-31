@@ -106,6 +106,8 @@ namespace
         bool capabilities = false;
         bool doctor = false;
         bool pause = false;
+        EMTG::IPOPTScalingPolicy scalingPolicy = EMTG::IPOPTScalingPolicy::SingleSolve;
+        int alternateScaling = -1;
     };
 
     void print_usage(std::ostream& stream)
@@ -117,6 +119,9 @@ namespace
                << "  --doctor           Check solver and runtime-data availability\n"
                << "  --capabilities     Print compiled solver capabilities as JSON\n"
                << "  --version          Print the EMTG version\n"
+               << "  --ipopt-retry-with METHOD    Retry an unsuccessful direct solve once\n"
+               << "  --ipopt-compare-with METHOD  Compare two independent direct solves\n"
+               << "    METHOD is emtg, scalatron or gradient. Overrides file policy and alternate. Limits apply per solve.\n"
                << "  --pause            Wait for Enter before exiting\n"
                << "  -h, --help         Show this help\n";
     }
@@ -135,6 +140,18 @@ namespace
                 result.capabilities = true;
             else if (argument == "--doctor")
                 result.doctor = true;
+            else if (argument == "--ipopt-retry-with" || argument == "--ipopt-compare-with")
+            {
+                if (result.alternateScaling != -1 || ++index >= argc)
+                    throw std::invalid_argument("Specify exactly one alternate IPOPT scaling method");
+                result.scalingPolicy = argument == "--ipopt-retry-with"
+                    ? EMTG::IPOPTScalingPolicy::RetryScaling : EMTG::IPOPTScalingPolicy::CompareScaling;
+                const std::string method(argv[index]);
+                if (method == "emtg") result.alternateScaling = 0;
+                else if (method == "scalatron") result.alternateScaling = 1;
+                else if (method == "gradient") result.alternateScaling = 2;
+                else throw std::invalid_argument("Expected emtg, scalatron or gradient");
+            }
             else if (argument == "--pause")
                 result.pause = true;
             else if (argument == "--data-dir" || argument == "--output-dir")
@@ -379,6 +396,12 @@ int main(int argc, char* argv[])
         try
         {
             options.parse_mission(options_file_name);
+            // Persist the effective settings in the run's options file.
+            if (commandLine.alternateScaling != -1)
+            {
+                options.IPOPT_scaling_policy = commandLine.scalingPolicy;
+                options.IPOPT_alternate_scaling_method = commandLine.alternateScaling;
+            }
         }
         catch (const std::exception& error)
         {
