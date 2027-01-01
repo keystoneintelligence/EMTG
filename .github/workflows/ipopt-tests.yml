@@ -48,6 +48,10 @@ jobs:
           -e _local/builds/windows-release/bin/EMTGv9.exe
       - name: Require each mission and NASA replay exactly once
         run: python testatron/verify_ci.py full _local/testatron/summary.json
+      - name: Check PEATSA archive, launch bounds and neighboring IPOPT cases
+        env:
+          PEATSA_EMTG: _local/builds/windows-release/bin/EMTGv9.exe
+        run: python -m pytest tests/test_peatsa.py tests/test_outerloop_infrastructure.py -q
       - name: Verify tracked sources
         run: git diff --exit-code
       - uses: actions/upload-artifact@v4
@@ -215,7 +219,7 @@ jobs:
         env:
           PEATSA_EMTG: _local/builds/ipopt-only/bin/EMTGv9
           PEATSA_PROPULATOR: _local/builds/ipopt-only/bin/PropulatorDriver
-        run: python -m pytest tests/test_peatsa.py -q
+        run: python -m pytest tests/test_peatsa.py tests/test_outerloop_infrastructure.py -q
 
       - name: Upload Testatron evidence
         if: always()

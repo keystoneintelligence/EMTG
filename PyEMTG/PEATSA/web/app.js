@@ -71,7 +71,7 @@ function design() {
 function init() {
   selected = undefined;
   $("round").innerHTML =
-    '<option value="best">Best per case</option>' +
+    '<option value="best">Best feasible per case</option>' +
     (data.source === "NASA archive" ? "" : '<option value="converged">Best converged</option>') +
     Array.from(
       { length: data.rounds },
@@ -135,7 +135,7 @@ function render() {
   const best = new Map();
   const strict = $("round").value === "converged";
   for (const r of data.rows) {
-    if (strict && !r.converged) continue;
+    if (strict && !(r.feasible && r.converged === true)) continue;
     const old = best.get(r.case);
     if (!old || !old.feasible || (r.feasible && bestFirst(r, old) < 0)) best.set(r.case, r);
   }
@@ -152,9 +152,8 @@ function render() {
   );
   const stats = [
     [
-      data.metric === "deterministic_delta_v"
-        ? "Best Δv · km/s"
-        : "Best " + data.metric.replaceAll("_", " "),
+      (strict ? "Best converged " : "Best feasible ") +
+        (data.metric === "deterministic_delta_v" ? "Δv · km/s" : data.metric.replaceAll("_", " ")),
       fmt(champion?.score, 5),
     ],
     [strict ? "Converged cases" : "Feasible cases", feasible.length + " / " + data.cases],
@@ -507,7 +506,9 @@ $("metric").onchange = $("view").onchange = plot;
 $("filter").oninput = table;
 $("status").onchange = table;
 $("download").onclick = () => {
-  const csv = [columns.map((c) => c[1]), ...visible.map((r) => columns.map(([k]) => value(r, k)))]
+  const fields = [...columns, ["feasible", "Feasible"], ["converged", "Converged"],
+    ["optimality", "Optimality"], ["source", "Source"], ["code", "Solver code"]];
+  const csv = [fields.map((c) => c[1]), ...visible.map((r) => fields.map(([k]) => value(r, k)))]
     .map((row) => row.map((x) => '"' + String(x ?? "").replaceAll('"', '""') + '"').join(","))
     .join("\r\n");
   const a = document.createElement("a");

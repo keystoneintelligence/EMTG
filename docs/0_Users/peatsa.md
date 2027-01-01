@@ -38,11 +38,11 @@ python -m PyEMTG.PEATSA run -e $exe --template-start -j 2 -o _local/evm-common -
 
 The CLI uses the same runner as the browser. On Linux, use the path to the IPOPT executable, typically `_local/builds/ipopt-only/bin/EMTGv9`. `--no-browser` prints the private local URL. Keep the URL local. The server binds only to IPv4 loopback and accepts control requests from its own session. It uses paths chosen when starting the application.
 
-Each solve uses direct IPOPT Optimize with a default 300 iterations and a 90-second process limit. Adjust these with `--iterations` and `--timeout`. The timeout protects the machine. A timeout is an execution failure. An iteration limit can return a valid feasible point. **Best per case** retains the best feasible score ever seen for each case. **Best converged** considers only points identified as converged by the native result record. A green campaign does not certify a global optimum. The CLI returns nonzero for execution or evidence failures and when no case was feasible. Individual infeasible attempts stay in the study.
+Each solve uses direct IPOPT Optimize with a default 300 iterations and a 90-second process limit. Adjust these with `--iterations` and `--timeout`. A process timeout is an execution failure. An iteration limit can return a valid feasible point. **Best feasible per case** retains the best feasible score ever seen for each case. **Best converged** requires verified IPOPT success or acceptable termination. Check the termination and optimality columns to distinguish those two outcomes. Neither certifies a global optimum. The CLI returns nonzero for execution or evidence failures and when no case was feasible. Individual infeasible attempts stay in the study.
 
 ## Design a study from a saved mission
 
-In the source-tree PyEMTG desktop application, choose **File → Open PEATSA trade studies**. Choose the saved mission or the tutorial. Save your edits first. Configure `EMTG_path` in PyEMTG.options for live work. The same designer is available directly.
+In the source-tree PyEMTG desktop application, save your edits and choose **File → Open PEATSA trade studies**. Select an empty folder or reopen a saved campaign. Choose the saved mission or the tutorial. Configure `EMTG_path` in PyEMTG.options for live work. Relative executable paths start in the PyEMTG directory. Relative hardware and universe paths start beside the saved mission. If those folders cannot be found, select them in the dialog. The same designer is available directly.
 
 ```powershell
 python -m PyEMTG.PEATSA gui -e $exe --template mission.emtgopt --universe Universe --hardware HardwareModels -o _local/my-study

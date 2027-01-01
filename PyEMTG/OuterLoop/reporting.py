@@ -114,7 +114,9 @@ def export_run(
     atomic_write_text(pareto_path, "".join(json.dumps(_record_dict(record), sort_keys=True, allow_nan=False) + "\n" for record in archive_records))
 
     csv_path = output / "all-evaluations.csv"
-    metric_names = sorted({name for record in unique.values() if record.get("result") for name in record["result"].metrics if isinstance(record["result"].metrics[name], (int, float))})
+    metric_names = sorted({name for record in unique.values() if record.get("result")
+                           for name, value in record["result"].metrics.items()
+                           if isinstance(value, (int, float)) or name.startswith("optimizer_")})
     with csv_path.open("w", encoding="utf-8", newline="") as stream:
         headers = ["candidate_id", "individual_id", "trial", "generation", "role", "status", "fidelity", "comparison_context_id", "runtime_seconds", "sequence", *metric_names]
         writer = csv.DictWriter(stream, fieldnames=headers, lineterminator="\n")
@@ -144,6 +146,7 @@ def export_run(
         headers = [
             "trial", "generation", "role", "position", "individual_id", "candidate_id",
             "status", "fidelity", "sequence", "parents", "operators",
+            "optimizer_converged", "optimizer_optimality", "optimizer_termination_reason",
         ]
         writer = csv.DictWriter(stream, fieldnames=headers, lineterminator="\n")
         writer.writeheader()
@@ -161,6 +164,7 @@ def export_run(
                 "sequence": candidate.phenotype.sequence_text,
                 "parents": ";".join(candidate.parents),
                 "operators": ";".join(candidate.operators),
+                **{k: result.metrics.get(k) for k in headers if k.startswith("optimizer_") and result},
             })
     paths = {
         "all_jsonl": str(all_path),
@@ -265,6 +269,8 @@ def promote_candidate(
             "schema_version": 3,
             "candidate_id": identifier,
             "evaluation_key": result.get("evaluation_key"),
+            "optimizer": {k.removeprefix("optimizer_"): v for k, v in result.get("metrics", {}).items()
+                          if k.startswith("optimizer_")},
             "non_reproducible_override": bool(stale_reasons),
             "stale_reasons": stale_reasons,
             "artifact_hashes": artifact_hashes,

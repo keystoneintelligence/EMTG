@@ -34,6 +34,8 @@ class Workspace:
         self.error = ""
         self.state = "Ready"
         manifest = self.output / "campaign.json"
+        if self.output.exists() and not manifest.exists() and any(self.output.iterdir()):
+            raise ValueError("Choose an empty folder or a saved PEATSA campaign.")
         if manifest.exists():
             identity = json.loads(manifest.read_text(encoding="utf-8"))
             if template:
@@ -42,6 +44,8 @@ class Workspace:
             self.plan = replace(plan, rounds=identity["rounds"], policy=identity["policy"])
             if identity["plan"] != content_hash(self.plan):
                 raise ValueError("This output belongs to another study")
+            if engine and identity["inputs"] != engine.identity():
+                raise ValueError("Campaign, solver or inputs changed. Choose a new output directory.")
             summary = self.output / "summary.json"
             if summary.exists():
                 self.rows = json.loads(summary.read_text(encoding="utf-8"))["rows"]

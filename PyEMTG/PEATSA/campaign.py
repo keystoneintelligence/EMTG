@@ -14,7 +14,7 @@ from PyEMTG.OuterLoop.canonical import content_hash, file_sha256
 from PyEMTG.OuterLoop.seeds import SeedArtifact, SeedInventory, direct_compatibility
 
 from .model import Campaign, descriptions, seeded
-from .engine import Engine
+from .engine import Engine, parse_report
 
 
 def atomic(path, text):
@@ -62,7 +62,8 @@ def export_seeds(rows, phenotypes, path, *, maximize=False, require_converged=Fa
     for index, row in frontier(rows, maximize, require_converged=require_converged).items():
         inventory.add(SeedArtifact.create(
             row["folder"], phenotypes[index], row["labels"], row["vector"], True,
-            objective=row["score"], family=str(index), metadata={"round": row["round"]}))
+            objective=row["score"], family=str(index),
+            metadata={k: row.get(k) for k in ("round", "converged", "optimality", "reason", "source", "code")}))
     inventory.to_file(path)
     return inventory
 
@@ -82,7 +83,7 @@ def import_seeds(plan, phenotypes, seeds):
     return replace(plan, cases=tuple(cases))
 
 
-def checkpoint(path, root, key):
+def checkpoint(path, root, key, metric):
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
         row = data["row"]
@@ -91,6 +92,11 @@ def checkpoint(path, root, key):
         for name, digest in row["artifacts"].items():
             if file_sha256(root / row["folder"] / name) != digest:
                 return None
+        # Also upgrade pre-validation checkpoints from the original evidence.
+        if "filename" in row:
+            folder = root / row["folder"]
+            sidecar, = [name for name in row["artifacts"] if name.endswith(".result.json")]
+            row.update(parse_report(folder / row["filename"], metric, folder / sidecar))
         return row
     except (OSError, ValueError, KeyError, TypeError):
         return None
@@ -136,7 +142,7 @@ def run(plan: Campaign, engine: Engine, output, *, workers=1, resume=False, canc
                 seed = best.get(parent)
                 key = content_hash([identity["plan"], iteration, index, parent, seed and seed["vector"]])
                 path = directory / f"Case{index}.json"
-                saved = checkpoint(path, root, key)
+                saved = checkpoint(path, root, key, plan.metric)
                 if saved:
                     return saved
                 work = directory / f"Case{index}-{uuid4().hex[:8]}"

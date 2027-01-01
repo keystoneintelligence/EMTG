@@ -26,6 +26,14 @@ With the common initial guess, cases 13, 48 and 61 first became feasible in the 
 
 For the archived-vector experiment, serial, four-worker and paused/resumed executions agreed across all 144 attempts on parent, score, final mass, constraint violation, feasibility, iteration count, convergence and termination reason. The common-template run also repeated with identical values on this machine. This reproducibility claim excludes paths, timestamps, resource usage, wall-time cutoffs, other binaries and other platforms.
 
+## Launch declination audit
+
+The EVM template leaves the mission declination interval at its default of ±90°. The archived report for the best vector also lists these bounds on X[3]. The selected vehicle, ExampleRocket, specifies ±28.5° in the archived hardware file. Community takes the intersection in [LaunchVehicle.cpp](../../src/HardwareModels/LaunchVehicle.cpp) and uses radians in the optimizer. This is a model constraint for this fixture, not a claim about a real launch site.
+
+The archive regression rotates each printed launch impulse from ecliptic to equatorial J2000 using the mean obliquity 84381.448 arcseconds. It computes declination as asin((vy sin ε + vz cos ε) / |v|) without reading the solver's angle. The reconstructed angles agree with the decision vector within 0.0000002° and the rounded event column within 0.000501° across all 143 reports. In total, 32 reports covering 16 cases fall outside the vehicle envelope. Of the 111 remaining reports across 56 cases, the lowest Δv is 3.78369173 km/s at zero-based case 19. Filtering the archive alone raises its minimum by 0.92251270 km/s. This comparison screens only launch declination.
+
+The native regression evaluates the same second-round case 14 vector twice with optimization disabled. Its reconstructed launch declination is +33.8620814°, exceeding the upper bound by 5.3620814°. On Windows, both evaluations returned 2.861179062 km/s and a maximum constraint violation of 9.74801e-6. With the original vehicle, the normalized bound violation was 0.01489467 and the point was infeasible. Changing only a temporary copy of the vehicle to ±90° reduced that violation to zero and made the point feasible. Neither evaluation claimed convergence. This isolates the rejection of NASA's best vector. It does not attribute the entire gap between independently optimized campaigns to this bound.
+
 ## Execution contract
 
 * The case index is the order in the immutable plan. Iteration zero uses the supplied input. Later iterations draw from the best prior feasible results. Selection waits for every case in the previous iteration. A tie retains the earliest result. Incompatible or absent trial labels prevent vector transfer.
@@ -36,7 +44,9 @@ For the archived-vector experiment, serial, four-worker and paused/resumed execu
 
 ## Regression checks
 
-The separate driver build also produced an EMTG executable with SHA-256 `944ba1851045b8a617f3256f695f4f82fa9648e8739af8ee05c47035b50de8c3`. Its 144 common-template attempts matched the first build on the fields above. Testatron recorded 10 passes, 130 documented historical differences and zero unexpected failures on this build. The Python suite with Testatron results and both native PEATSA binaries recorded 473 passes and 13 skips.
+The separate driver build also produced an EMTG executable with SHA-256 `944ba1851045b8a617f3256f695f4f82fa9648e8739af8ee05c47035b50de8c3`. Its 144 common-template attempts matched the first build on the fields above. Testatron recorded 10 passes, 130 documented historical differences and zero unexpected failures on this build.
+
+The required Windows and Linux PR checks exercise PEATSA and the OuterLoop evaluator against the native solver. An IPOPT convergence claim requires an accepted feasible Optimize endpoint, the matching native code (0 for converged or 1 for acceptable), residuals within tolerance, and agreement with a unique selected attempt. Feasible timeouts, retained inputs and iteration limits do not inherit another attempt's convergence. Results without solver evidence remain unverified. The legacy PEATSA box now requires solver evidence for its convergence flag too. Use the archive reader for pre-sidecar historical data.
 
 The fast Python matrix covers archive reconstruction, trade formats, legacy menu restrictions, mode providers, OuterLoop inventory exchange, isolation, error recovery, GUI session checks and reporting. The Linux IPOPT job additionally builds the optional standalone driver, tests two neighboring cases over two rounds and compares a heliocentric coast against an analytic circular orbit. A 600-second thrust check compares propellant use and velocity change to the constant-thrust solution. The full 144-attempt solver experiments remain opt-in.
 
@@ -50,6 +60,8 @@ $env:PEATSA_PROPULATOR = (Resolve-Path _local/builds/windows-release/bin/Propula
 python -m pytest tests/test_peatsa.py -q
 ```
 
+For an interactive Windows session with wxPython and Astropy installed, also set `$env:PEATSA_DESKTOP="1"` and run `python -m pytest tests/test_peatsa.py -k desktop`. The test opens PyEMTG.py, loads a saved EVM file into its mission editor and dispatches a real menu event. It supplies picker selections and captures the browser URL to exercise the local server directly. It checks a missing executable, a nonempty unrelated folder, two live IPOPT cases and reopening with the same case folders. The native desktop check is opt-in.
+
 The [Python driver adapter](../../PyEMTG/PEATSA/propagation.py) accepts a batch of 12-column coast or 15-column controlled inputs. Each row contains JD, zero-based journey index, duty cycle, step in seconds, Cartesian position in km, velocity in km/s, mass in kg, optional three control components, and duration in seconds. It checks output count, finite state, positive mass and propagated epoch. Use a mission with verified force models and coverage.
 
 ## Findings and follow-up
@@ -57,11 +69,11 @@ The [Python driver adapter](../../PyEMTG/PEATSA/propagation.py) accepts a batch 
 | Finding | Consequence and action |
 | --- | --- |
 | Case 36 has a second input and no second report. Case 69 has an exact tie. | Keep the first feasible result for case 36. The archive chose the later filename for case 69. The Community runner keeps the earlier tied result. Both have the same mass and score. |
-| The archive and Community enforce different departure bounds. | The historical upper declination bound for case 15 was 90°. Its first-round launch was 33.862°. ExampleRocket specifies ±28.5°, and Community applies that bound. A trajectory outside it cannot be accepted as an equivalent solution. Preserve the current limit. Investigate other vintage, kernel and solver differences before attributing the whole objective gap. |
+| The archive and Community enforce different departure bounds. | Preserve the vehicle limit. See the [launch declination audit](#launch-declination-audit) for the independent calculation and paired replay. |
 | A feasible point can survive solver failure. | The archived-vector run included 45 retained inputs, 38 iteration-limit outcomes and 8 numerical failures. The common-template run included 51 iteration limits, 10 numerical failures, 3 retained inputs and one infeasible outcome. Review scaling, derivatives and convergence before using these as optimal designs. Preserve separate feasible and converged views. |
 | Original menu paths target unavailable machines. | Import literal data with explicit paths. The small developer test needs Sun_OREx and names its CSV differently on disk. With those corrections, all 12 local direct IPOPT attempts were feasible, all at their iteration limit. |
 | Legacy modes 1, 3 and 5 depend on mission-specific state reconstruction. | The standard build here lacks the PyHardware Python module. The standalone driver was exercised independently. The complete legacy outage, staged hardware and Monte Carlo chains still need reference missions and a matching Python/Boost.Python build. The Community providers and prepared inputs cover execution, with separate validation needed for each supplied physical model. |
 | Legacy Monte Carlo uses global NumPy randomness and shifted pointing draws. | The new provider uses independent deterministic zero-mean draws. Confirm the intended stochastic model and sample statistics before comparing distributions. |
 | Historical custom dispatch omitted its order argument. Hardware paths assumed trailing separators. Propulator commands used shell strings and sleeps. | The dispatcher and joins are fixed. The waiter uses argument vectors, checks fresh output and preserves the historical CSV names. The driver now returns errors on exceptions and guards journey indices. Further test staged and multi-journey propagation and STM output. |
 | Native throttle tables write diagnostics beside their source. | Direct table modes now use per-attempt copies. Embedded absolute paths in external spacecraft files still need care. Use self-contained hardware and verify isolation before parallel use. |
-| GUI and platform coverage | Chromium tests exercised the archive grid, plot and SVG download, mobile layout, case navigation, a custom study, pause and recovery. The wxPython menu entry was syntax-checked. Interactive wxPython and hosted Linux qualification still need confirmation. |
+| GUI and platform coverage | Chromium exercised the archive grid, plot and SVG download, mobile layout, case navigation, a custom study, pause and recovery. Windows wxPython 4.4.0 passed the desktop test. The existing journey editor emitted wxStaticBoxSizer parent warnings when loading the mission. Review that layout separately. |

@@ -31,6 +31,7 @@ def parse_report(report, metric, sidecar=None):
                c3=m.get("departure_c3"), launch_mjd=m.get("launch_epoch"),
                delta_v=m.get("deterministic_delta_v"), attempts=m.get("optimizer_solution_attempts"),
                converged=m.get("optimizer_converged"), reason=m.get("optimizer_termination_reason"),
+               optimality=m.get("optimizer_optimality", "unverified"), code=m.get("optimizer_raw_solver_code"),
                source=m.get("optimizer_solution_source"), iterations=m.get("optimizer_iteration_count"))
     if sidecar:
         record = json.loads(sidecar.read_text(encoding="utf-8"))

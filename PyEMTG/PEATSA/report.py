@@ -32,13 +32,15 @@ def publish(root, plan, rows, source):
         writer = csv.writer(buf, lineterminator="\n")
         writer.writerow(["Folder", "Filename", "Mission Name", "PEATSA objective", "Final Mass [kg]",
                          "Flight Time [years]", "Feasibility", "Best iteration", "Seed case",
-                         "Feasible", "Converged", "Termination", "Current error", *data["axes"]])
+                         "Feasible", "Converged", "Termination", "Current error", "Optimality", "Source",
+                         "Solver code", *data["axes"]])
         for i, attempt in sorted(current.items()):
             r = best.get(i, attempt)
             writer.writerow([r["folder"], r.get("filename"), f"TradeStudy_Case{i}", r.get("score"),
                              r.get("mass"), r.get("flight_days", 0) / 365.25 if r.get("flight_days") else "",
                              r.get("violation"), r["round"], r["seed"], r["feasible"], r.get("converged"),
-                             r.get("reason"), attempt.get("error"), *[r["coordinates"].get(k) for k in data["axes"]]])
+                             r.get("reason"), attempt.get("error"), r.get("optimality"), r.get("source"),
+                             r.get("code"), *[r["coordinates"].get(k) for k in data["axes"]]])
         atomic(docs / f"Iteration{iteration}.csv", buf.getvalue())
     buf = io.StringIO()
     csv.writer(buf, lineterminator="\n").writerows(zip(*[["Iteration", "Cases Run", "Cases Finished", "Feasible this iteration",

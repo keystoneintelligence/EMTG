@@ -1,10 +1,12 @@
 """PEATSA Community qualification. Keep the archived experiment independent of a local engine."""
 from dataclasses import replace
+import csv
 import json
 import math
 import os
 from pathlib import Path
 import subprocess
+import sys
 import threading
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
@@ -51,6 +53,70 @@ def test_archive_reproduces_both_frontiers_and_seed_history(archive, tmp_path):
     assert "/*DATA*/" not in (tmp_path / "index.html").read_text(encoding="utf-8")
 
 
+def test_archived_launch_declinations(archive):
+    """Rotate the printed launch impulse independently of EMTG's reported DEC."""
+    from PyEMTG.PEATSA.evm import BASE, archive as open_archive
+    plan, rows = archive
+    # J2000 mean obliquity, ECLIPJ2000 to the equatorial J2000 frame.
+    tilt = math.radians(84381.448 / 3600)
+    inside, outside = [], []
+    with open_archive() as z:
+        assert "LaunchVehicleKey ExampleRocket" in plan.cases[0].options
+        vehicles = z.read(BASE + "hardware_models/default.emtg_launchvehicleopt").decode().splitlines()
+        rocket, = [line.split() for line in vehicles if line.startswith("ExampleRocket ")]
+        lower, upper = map(float, rocket[2:4])
+        assert (lower, upper) == (-28.5, 28.5)
+        for row in rows:
+            if not row["feasible"]:
+                continue
+            lines = z.read(row["folder"] + "/" + row["filename"]).decode().splitlines()
+            launch, = [line.split("|") for line in lines if "|       launch" in line]
+            x, y, z_ecl = map(float, launch[18:21])
+            dec = math.degrees(math.asin((y * math.sin(tilt) + z_ecl * math.cos(tilt))
+                                         / math.hypot(x, y, z_ecl)))
+            assert row["labels"][3].endswith("DEC of departure asymptote")
+            assert abs(dec - math.degrees(row["vector"][3])) < 2e-7
+            assert abs(dec - float(launch[10])) < 0.000501
+            (inside if lower <= dec <= upper else outside).append(row)
+    assert len(outside) == 32 and len(frontier(outside)) == 16
+    assert len(inside) == 111 and len(frontier(inside)) == 56
+    best = min(inside, key=lambda row: row["score"])
+    assert best["case"] == 19 and best["score"] == pytest.approx(3.783691734377059, abs=1e-12)
+
+
+@pytest.mark.emtg_integration
+@pytest.mark.skipif(not os.environ.get("PEATSA_EMTG"), reason="Set PEATSA_EMTG to an IPOPT build")
+def test_vehicle_bound_excludes_nasa_best_without_reoptimizing(archive, tmp_path):
+    plan, rows = archive
+    best = frontier(rows)[14]
+    engine = prepare_engine(os.environ["PEATSA_EMTG"], tmp_path / "assets")
+    source = seeded(plan.cases[14].options, best["labels"], best["vector"])
+    vehicle = engine.hardware / "default.emtg_launchvehicleopt"
+    for relaxed in (False, True):
+        folder = tmp_path / ("counterfactual" if relaxed else "current")
+        folder.mkdir()
+        if relaxed:
+            # Only the temporary fixture changes. Keep the trajectory fixed.
+            vehicle.write_text(vehicle.read_text().replace("0 -28.5 28.5 0 50", "0 -90 90 0 50"))
+        settings = dict(mission_name="check", background_mode=1, short_output_file_names=1,
+                        override_working_directory=1, forced_working_directory=".",
+                        override_mission_subfolder=1, forced_mission_subfolder=".",
+                        override_default_output_file_name=0, universe_folder=engine.universe.as_posix(),
+                        HardwarePath=engine.hardware.as_posix(), NLP_solver_type=2, run_inner_loop=0)
+        (folder / "run.emtgopt").write_text(overlay(source, settings), encoding="utf-8")
+        subprocess.run([engine.executable.resolve(), "run.emtgopt"], cwd=folder, check=True, timeout=30)
+        result = json.loads((folder / "check.result.json").read_text())
+        report, = folder.glob("*.emtg")
+        for name, sign in (("Xupperbounds", 1), ("Xlowerbounds", -1)):
+            line, = [s for s in report.read_text().splitlines() if s.startswith(name)]
+            assert math.degrees(float(line.split(",")[4])) == pytest.approx(sign * (90 if relaxed else 28.5))
+        assert result["termination_reason"] == "evaluation_only" and result["converged"] is False
+        assert result["objective"] == pytest.approx(best["score"], abs=1e-6)
+        assert result["constraint_violation"] <= result["requested"]["feasibility_tolerance"]
+        assert result["bound_violation"] == pytest.approx(0 if relaxed else 0.01489467058, abs=1e-8)
+        assert result["feasible"] is relaxed
+
+
 def test_neighbor_excludes_diagonal_unavailable_and_incompatible(archive):
     plan, rows = archive
     first = frontier(rows[:72])
@@ -77,6 +143,18 @@ def test_outerloop_seeds_roundtrip(tmp_path, archive):
     path = tmp_path / "seeds.json"
     export_seeds(rows[:1], target, path)
     seed, = SeedInventory.from_file(path).values()
+    assert seed.metadata["converged"] is None and seed.metadata["optimality"] == "unverified"
+    limited = dict(later, reason="iteration_limit", code=-1, source="chaperone")
+    export_seeds([earlier, limited], target, path)
+    selected, = SeedInventory.from_file(path).values()
+    assert selected.metadata["converged"] is False and selected.metadata["code"] == -1
+    assert selected.metadata["reason"] == "iteration_limit" and selected.metadata["source"] == "chaperone"
+    publish(tmp_path, plan, [earlier, limited], "IPOPT")
+    with (tmp_path / "docs/Iteration1.csv").open() as stream:
+        row, = csv.DictReader(stream)
+    assert row["Feasible"] == "True" and row["Converged"] == "False"
+    assert row["Optimality"] == "unverified" and row["Termination"] == "iteration_limit"
+    assert row["Source"] == "chaperone" and row["Solver code"] == "-1"
     imported = import_seeds(plan, target, {0: seed})
     assert seed.seed_id in imported.cases[0].initial_source
     with pytest.raises(ValueError, match="infeasible"):
@@ -253,6 +331,24 @@ def test_native_seeded_campaign(archive, tmp_path):
     assert all(r["feasible"] and r["score"] > 0 for r in rows[:2])
     assert all(r["seed"] in (0, 1) for r in rows[2:])
     assert all(type(r["converged"]) is bool for r in rows)
+    from PyEMTG.PEATSA.PEATSAbox import verified_convergence
+    for row in rows:
+        report = tmp_path / "run" / row["folder"] / row["filename"]
+        assert verified_convergence(report, f"TradeStudy_Case{row['case']}") == row["converged"]
+        assert not verified_convergence(report, "missing")
+
+
+@pytest.mark.skipif(os.environ.get("PEATSA_DESKTOP") != "1", reason="Requires wxPython and a desktop")
+def test_desktop_handoff(archive, tmp_path):
+    engine = prepare_engine(os.environ["PEATSA_EMTG"], tmp_path / "assets")
+    mission = tmp_path / "saved mission.emtgopt"
+    template = archive[0].cases[0].options
+    settings = {"HardwarePath": engine.hardware.as_posix(), "universe_folder": engine.universe.as_posix()}
+    mission.write_text("\n".join(f"{k} {settings[k]}" if (k := line.partition(" ")[0]) in settings else line
+                                 for line in template.splitlines()) + "\n", encoding="utf-8")
+    subprocess.run([sys.executable, ROOT / "tests/peatsa_desktop.py", mission, tmp_path / "study"],
+                   cwd=ROOT / "PyEMTG", env=dict(os.environ, PEATSA_EMTG=str(engine.executable.resolve())),
+                   timeout=135, check=True)
 
 
 def test_propulator_rejects_missing_partial_or_wrong_epoch(monkeypatch):
