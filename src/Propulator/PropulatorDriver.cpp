@@ -20,6 +20,7 @@
 
 #include "EMTG_Matrix.h"
 
+#include <boost/algorithm/string.hpp>
 #include <iostream>
 
 int main(int argc, char* argv[])
@@ -34,7 +35,7 @@ int main(int argc, char* argv[])
         std::string output_states_file_name;
         std::string output_STM_file_name;
         bool printSTM = false;
-        if (argc >= 4)
+        if (argc == 4 || argc == 5)
         {
             options_file_name.assign(argv[1]);
             input_states_file_name.assign(argv[2]);
@@ -48,10 +49,10 @@ int main(int argc, char* argv[])
         }
         else
         {
-            std::cout << "Syntax is PropagatorDriver OptionsFilePath InputStatesFilePath OutputStatesFilePath [OutputSTMFilePath]" << std::endl;
+            std::cout << "Syntax is PropulatorDriver OptionsFilePath InputStatesFilePath OutputStatesFilePath [OutputSTMFilePath]" << std::endl;
             std::cout << "input columns are:" << std::endl;
-            std::cout << "#JD, journey, duty cycle, step size [sec], x [km/s], y [km/s], z [km/s], xdot [km/s], ydot [km/s], zdot [km/s], mass [kg], propagation time [sec]" << std::endl;
-            return 0;
+            std::cout << "#JD, journey, duty cycle, step size [sec], x [km], y [km], z [km], xdot [km/s], ydot [km/s], zdot [km/s], mass [kg], [ux, uy, uz,] propagation time [sec]" << std::endl;
+            return 2;
         }
 
         //parse the input file
@@ -60,12 +61,15 @@ int main(int argc, char* argv[])
         std::vector<double> PropagationTimes;
         std::string inputLine;
         std::ifstream inputfile(input_states_file_name);
+        if (!inputfile)
+            throw std::runtime_error("Cannot open Propulator input file");
         std::vector<double> dutyCycle;
         std::vector<double> stepSize;
         std::vector<int> journeyIndex;
 
         while (EMTG::file_utilities::safeGetline(inputfile, inputLine))
         {
+            boost::trim(inputLine);
             if (inputLine.size() > 0)
             {
                 if (!(inputLine.front() == *"#"))
@@ -73,7 +77,7 @@ int main(int argc, char* argv[])
                     std::vector<std::string> linecell;
                     boost::split(linecell, inputLine, boost::is_any_of(" ,"), boost::token_compress_on);
 
-                    if (linecell.size() >= 12)
+                    if (linecell.size() == 12 || linecell.size() == 15)
                     {
                         //epoch, x, y, z, xdot, ydot, zdot, mass, u_x, u_y, u_z, propagationTime
                         size_t cellIndex = 0;
@@ -111,7 +115,7 @@ int main(int argc, char* argv[])
                     }
                     else
                     {
-                        std::cout << "invalid line, '" << inputLine << "'" << std::endl;
+                        throw std::invalid_argument("Expected 12 or 15 fields in Propulator input");
                     }
                 }
             }
@@ -123,15 +127,17 @@ int main(int argc, char* argv[])
         //run the propulator
         EMTG::math::Matrix<double> OutputState(10, 1, 0.0);
         std::ofstream outputfile(output_states_file_name, std::ios::trunc);
+        outputfile.exceptions(std::ios::badbit | std::ios::failbit);
         outputfile << "#States output from propulator" << std::endl;
 
         outputfile << std::endl;
-        outputfile << "JD, x [km/s], y [km/s], z [km/s], xdot [km/s], ydot [km/s], zdot [km/s], mass [kg]" << std::endl;
+        outputfile << "JD, x [km], y [km], z [km], xdot [km/s], ydot [km/s], zdot [km/s], mass [kg]" << std::endl;
 
         std::ofstream STMfile;
         if (printSTM)
         {
             STMfile = std::ofstream(output_STM_file_name, std::ios::trunc);
+            STMfile.exceptions(std::ios::badbit | std::ios::failbit);
             STMfile << "#STM output from propulator" << std::endl;
             STMfile << "row ordered, i.e. each line goes [first row, second row, ...]" << std::endl;
             STMfile << std::endl;
@@ -146,7 +152,7 @@ int main(int argc, char* argv[])
 
             if (ControlVectorLines[caseIndex].get_n() > 1) //propagate with control
             {
-                if (fabs(dutyCycle[caseIndex] < 1.0e-10))
+                if (dutyCycle[caseIndex] < 1.0e-10)
                 {
                     myPropulator.propulate(InputStateLines[caseIndex],
                         PropagationTimes[caseIndex],
@@ -170,7 +176,7 @@ int main(int argc, char* argv[])
                     OutputState,
                     printSTM);
             }
-            outputfile.precision(14);
+            outputfile.precision(17);
             outputfile << OutputState(7) / 86400.0 + 2400000.5;
             for (size_t stateIndex = 0; stateIndex < 7; ++stateIndex)
                 outputfile << ", " << OutputState(stateIndex);
@@ -196,10 +202,11 @@ int main(int argc, char* argv[])
 
         std::cout << "Propulation complete." << std::endl;
     }
-    catch (std::exception exception)
+    catch (const std::exception& exception)
     {
         std::cout << "Propulator failed with error:" << std::endl;
         std::cout << exception.what() << std::endl;
+        return 1;
     }
     return 0;
 }

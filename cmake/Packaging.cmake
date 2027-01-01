@@ -4,8 +4,12 @@ install(TARGETS EMTGv9
     RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
     COMPONENT Runtime)
 
+if(TARGET PropulatorDriver)
+    install(TARGETS PropulatorDriver RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}" COMPONENT Runtime)
+endif()
+
 if(BUILD_PROPULATOR)
-    install(TARGETS PropulatorDriver propulator
+    install(TARGETS propulator
         RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
         LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
         COMPONENT Runtime)

@@ -25,6 +25,9 @@ File holds the PEATSAchef class, which creates the .emtgopt files for PEATSA.
 """
 
 
+from pathlib import Path
+
+
 class PEATSAchef(object):
     """
     Creates the .emtgopt files for PEATSA
@@ -166,7 +169,7 @@ class PEATSAchef(object):
         else:
             RefM = PEATSAorder.reference.PEATSAcrust        
         RefMO = PEATSAorder.reference.PEATSAdough
-        RefSO = PyHardware.SpacecraftOptions(RefMO.HardwarePath.rstrip("\r\n ") + RefMO.SpacecraftOptionsFile.rstrip("\r\n "))
+        RefSO = PyHardware.SpacecraftOptions(str(Path(RefMO.HardwarePath.rstrip()) / RefMO.SpacecraftOptionsFile.rstrip()))
         
         if MObase == None:
             MObase = RefMO
@@ -953,7 +956,7 @@ class PEATSAchef(object):
         else:
             RefM = PEATSAorder.reference.PEATSAcrust      
         RefMO = PEATSAorder.reference.PEATSAdough
-        RefSO = PyHardware.SpacecraftOptions(RefMO.HardwarePath.rstrip("\r\n ") + RefMO.SpacecraftOptionsFile.rstrip("\r\n "))
+        RefSO = PyHardware.SpacecraftOptions(str(Path(RefMO.HardwarePath.rstrip()) / RefMO.SpacecraftOptionsFile.rstrip()))
         
         if PEATSAorder.convert_3d_to_patched_conic:
             RefMO = self.ThreeD_Flybys_to_PatchedConic(RefMO)
@@ -2548,7 +2551,7 @@ class PEATSAchef(object):
         # Return the full list
         return list_of_trades                
             
-    def Custom(self):
+    def Custom(self, PEATSAorder):
         import sys
         sys.path.append(PEATSAorder.emtg_root_directory + "/PyEMTG")
         import MissionOptions

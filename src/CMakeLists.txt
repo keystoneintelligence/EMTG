@@ -238,7 +238,14 @@ endif()
 include("${PROJECT_SOURCE_DIR}/cmake/OptionalWindowsRuntime.cmake")
 emtg_stage_snopt_runtime(EMTGv9)
 
-# if desired, build the propulator
+# The command-line driver has no dependency on Boost.Python.
+if(BUILD_PROPULATOR OR EMTG_BUILD_PROPULATOR_DRIVER)
+    add_subdirectory(Propulator)
+    add_executable(PropulatorDriver ${PROPULATOR_FILES})
+    emtg_configure_executable(PropulatorDriver)
+    target_link_libraries(PropulatorDriver emtg ${EMTG_LIBRARIES})
+endif()
+
 if(BUILD_PROPULATOR)
     SET(Python_ADDITIONAL_VERSIONS ${PYTHON_VERSIONS_REQUIRED}$ )
     
@@ -275,13 +282,6 @@ if(BUILD_PROPULATOR)
     message(STATUS "PYTHON_INCLUDE_DIRS = ${PYTHON_INCLUDE_DIRS}")
     message(STATUS "Boost_LIBRARIES = ${Boost_LIBRARIES}")
 
-    add_subdirectory(Propulator)
-    
-    add_executable(PropulatorDriver ${PROPULATOR_FILES})
-    emtg_configure_executable(PropulatorDriver)
-    target_include_directories(PropulatorDriver PRIVATE)
-    target_link_libraries(PropulatorDriver emtg ${EMTG_LIBRARIES})
-    
     add_library(propulator SHARED ${PROPULATOR_MODULE_FILES})
     emtg_configure_python_extension(propulator)
     target_include_directories(propulator PRIVATE ${PYTHON_INCLUDE_DIRS} ${Boost_INCLUDE_DIRS})

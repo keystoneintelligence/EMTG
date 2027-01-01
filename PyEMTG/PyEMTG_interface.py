@@ -145,6 +145,8 @@ class PyEMTG_interface(wx.Frame):
         fsave = self.fileMenu.Append(wx.ID_SAVE, '&Save\tCtrl+s')
         self.fileMenu.AppendSeparator()
         frun = self.fileMenu.Append(wx.ID_ANY, '&Run\tCtrl+r')
+        peatsa = self.fileMenu.Append(wx.ID_ANY, 'Open &PEATSA trade studies…')
+        self.Bind(wx.EVT_MENU, self.OnPEATSA, peatsa)
         self.fileMenu.AppendSeparator()
         fedit = self.fileMenu.Append(wx.ID_EDIT, 'Open file in &Editor\tCtrl+e')        
         self.fileMenu.AppendSeparator()
@@ -270,6 +272,40 @@ class PyEMTG_interface(wx.Frame):
     def OnSave(self, e):
         self.SetFocus()
         self.SaveFile(e)
+
+    def OnPEATSA(self, event):
+        """Open a local workspace with a separate, selectable campaign directory."""
+        import sys
+        from pathlib import Path
+
+        with wx.DirDialog(self, "Select an empty or existing PEATSA campaign folder") as dialog:
+            if dialog.ShowModal() != wx.ID_OK:
+                return
+            folder = dialog.GetPath()
+        command = [sys.executable, "-m", "PyEMTG.PEATSA", "gui", "-o", folder]
+        executable = Path(self.emtgpath.strip().strip('"')).resolve()
+        if executable.is_file():
+            command.extend(["-e", str(executable)])
+        if self.mode == "options" and (Path(self.dirname) / self.filename).is_file():
+            with wx.SingleChoiceDialog(self, "Choose a starting point", "PEATSA",
+                                       ["Saved version of " + self.filename, "Earth–Venus–Mars tutorial"]) as choice:
+                if choice.ShowModal() != wx.ID_OK:
+                    return
+                if choice.GetSelection() == 0:
+                    if not executable.is_file():
+                        wx.MessageBox("Configure EMTG_path in PyEMTG.options to run a study.", "PEATSA")
+                        return
+                    command.extend(["--template", str((Path(self.dirname) / self.filename).resolve())])
+                    for flag, value in [("--hardware", self.missionoptions.HardwarePath),
+                                        ("--universe", self.missionoptions.universe_folder)]:
+                        path = Path(value).resolve()
+                        if not path.is_dir():
+                            with wx.DirDialog(self, "Select " + flag[2:] + " directory") as dialog:
+                                if dialog.ShowModal() != wx.ID_OK:
+                                    return
+                                path = Path(dialog.GetPath())
+                        command.extend([flag, str(path)])
+        subprocess.Popen(command, cwd=Path(__file__).resolve().parents[1])
 
     def OnRun(self, e):
         self.SetFocus()

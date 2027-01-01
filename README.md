@@ -80,7 +80,11 @@ print(result.complete, result.feasible, result.failure_reason)
 Results retain the distinction between incomplete output, infeasibility, and
 execution failure. The [native result interface](docs/0_Users/native_results.md)
 also exposes a versioned artifact inventory with hashes, units, and declared
-journey context. Optional [OuterLoop](docs/0_Users/outerloop.md) provides search,
+journey context. [PEATSA](docs/0_Users/peatsa.md) runs trade studies with
+neighboring seeds, resumable parallel solves and interactive results.
+Open the 72-case Earth–Venus–Mars tutorial with `python -m PyEMTG.PEATSA gui`
+from the repository root. Add `-e PATH_TO_EMTG` to run IPOPT.
+Optional [OuterLoop](docs/0_Users/outerloop.md) provides search,
 continuation, checkpoints, and computational caches. Your caller owns adapters,
 mission policy, and publication.
 

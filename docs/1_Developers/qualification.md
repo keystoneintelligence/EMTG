@@ -49,7 +49,9 @@ and is not claimed by an IPOPT-only build. Preserve the historical testatron
 qualification. Export parsing alone does not establish complete NASA mission
 compatibility or equal optima between solvers.
 
-Propulator and PyHardware require matching Python/Boost.Python toolchains.
+The Propulator and PyHardware Python modules require matching Python/Boost.Python toolchains.
+Use `-DEMTG_BUILD_PROPULATOR_DRIVER=ON` for the standalone CSV executable.
+See [PEATSA qualification](peatsa.md) for the native two-body check.
 On Windows their optional build targets produce `.pyd` modules. Licensed Windows
 SNOPT builds stage the legacy `lib/snopt.dll` or configuration-specific
 `build/libsnopt.dll` runtime beside the executable and install it in `bin`.

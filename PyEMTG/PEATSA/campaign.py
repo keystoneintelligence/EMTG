@@ -1,0 +1,176 @@
+"""Deterministic rounds, process isolation and case-granular restart."""
+from __future__ import annotations
+
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextlib import contextmanager
+from dataclasses import replace
+import json
+import os
+from pathlib import Path
+from threading import Event
+from uuid import uuid4
+
+from PyEMTG.OuterLoop.canonical import content_hash, file_sha256
+from PyEMTG.OuterLoop.seeds import SeedArtifact, SeedInventory, direct_compatibility
+
+from .model import Campaign, descriptions, seeded
+from .engine import Engine
+
+
+def atomic(path, text):
+    tmp = path.with_suffix("." + uuid4().hex + ".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    tmp.replace(path)
+
+
+def save(path, data):
+    atomic(path, json.dumps(data, indent=2, allow_nan=False, sort_keys=True) + "\n")
+
+
+@contextmanager
+def exclusive(root):
+    """Advisory writer lock released by the OS even after an unclean exit."""
+    root.mkdir(parents=True, exist_ok=True)
+    with (root / ".lock").open("a+b") as handle:
+        try:
+            if os.name == "nt":
+                import msvcrt
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            raise RuntimeError("Another process is running this study") from exc
+        yield
+
+
+def frontier(rows, maximize=False, *, require_converged=False):
+    best = {}
+    for row in sorted(rows, key=lambda r: (r["round"], r["case"])):
+        if not row.get("feasible") or (require_converged and row.get("converged") is not True):
+            continue
+        index = row["case"]
+        if index not in best or (row["score"] - best[index]["score"]) * (-1 if maximize else 1) < 0:
+            best[index] = row
+    return best
+
+
+def export_seeds(rows, phenotypes, path, *, maximize=False, require_converged=False):
+    """Use caller-supplied OuterLoop phenotypes to retain exact structural metadata."""
+    inventory = SeedInventory()
+    for index, row in frontier(rows, maximize, require_converged=require_converged).items():
+        inventory.add(SeedArtifact.create(
+            row["folder"], phenotypes[index], row["labels"], row["vector"], True,
+            objective=row["score"], family=str(index), metadata={"round": row["round"]}))
+    inventory.to_file(path)
+    return inventory
+
+
+def import_seeds(plan, phenotypes, seeds):
+    """Apply explicit case-index to OuterLoop SeedArtifact assignments."""
+    cases = list(plan.cases)
+    for i, seed in seeds.items():
+        if not 0 <= i < len(cases) or not seed.feasible:
+            raise ValueError(f"Invalid or infeasible OuterLoop seed for case {i}")
+        case = cases[i]
+        match = direct_compatibility(seed, phenotypes[i], descriptions(case.options))
+        if not match.compatible:
+            raise ValueError(match.reason)
+        cases[i] = replace(case, options=seeded(case.options, seed.xdescriptions, seed.decision_vector),
+                           initial_source="OuterLoop " + seed.seed_id)
+    return replace(plan, cases=tuple(cases))
+
+
+def checkpoint(path, root, key):
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        row = data["row"]
+        if data["hash"] != content_hash([key, row]) or "error" in row:
+            return None
+        for name, digest in row["artifacts"].items():
+            if file_sha256(root / row["folder"] / name) != digest:
+                return None
+        return row
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def run(plan: Campaign, engine: Engine, output, *, workers=1, resume=False, cancel=None, progress=None,
+        grid=None):
+    """Run fixed-budget solves. Only complete rounds supply seeds for the next round."""
+    from .report import publish
+
+    root = Path(output).resolve()
+    cancel = cancel or Event()
+    if type(workers) is not int or workers < 1:
+        raise ValueError("Expected a positive worker count")
+    with exclusive(root):
+        manifest = root / "campaign.json"
+        identity = dict(schema=1, plan=content_hash(plan), inputs=engine.identity(),
+                        rounds=plan.rounds, policy=plan.policy)
+        if grid is not None:
+            identity["grid"] = grid
+        if manifest.exists():
+            if not resume:
+                raise FileExistsError("Existing campaign. Use resume or a new directory.")
+            if json.loads(manifest.read_text(encoding="utf-8")) != identity:
+                raise ValueError("Campaign, solver or inputs changed. Choose a new output directory.")
+        else:
+            if resume or any(p.name != ".lock" for p in root.iterdir()):
+                raise ValueError("Expected a fresh empty directory or an existing checkpoint")
+            save(manifest, identity)
+
+        rows = []
+        best = {}
+        for iteration in range(plan.rounds):
+            if cancel.is_set():
+                break
+            directory = root / "results" / f"Iteration{iteration}"
+            directory.mkdir(parents=True, exist_ok=True)
+
+            def execute(index):
+                if cancel.is_set():
+                    return None
+                parent = plan.neighbor(index, best) if best else None
+                seed = best.get(parent)
+                key = content_hash([identity["plan"], iteration, index, parent, seed and seed["vector"]])
+                path = directory / f"Case{index}.json"
+                saved = checkpoint(path, root, key)
+                if saved:
+                    return saved
+                work = directory / f"Case{index}-{uuid4().hex[:8]}"
+                work.mkdir()
+                case = plan.cases[index]
+                row = dict(case=index, round=iteration, coordinates=dict(case.coordinates),
+                           folder=work.relative_to(root).as_posix(), seed=parent,
+                           seed_round=seed["round"] if seed else None,
+                           initial_source=case.initial_source if seed is None else "neighbor")
+                try:
+                    row.update(engine.solve(plan, index, iteration, seed, work, cancel))
+                except InterruptedError:
+                    cancel.set()
+                    return None
+                except (ValueError, OSError, RuntimeError, KeyError) as exc:
+                    row.update(error=f"{type(exc).__name__}: {exc}", feasible=False)
+                save(path, dict(row=row, hash=content_hash([key, row])))
+                return row
+
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                pending = [pool.submit(execute, i) for i in range(len(plan.cases))]
+                try:
+                    for future in as_completed(pending):
+                        row = future.result()
+                        if row is not None:
+                            rows.append(row)
+                            if progress:
+                                progress(row)
+                except BaseException:
+                    cancel.set()
+                    raise
+            rows.sort(key=lambda r: (r["round"], r["case"]))
+            best = frontier(rows, plan.maximize)
+            publish(root, plan, rows, "IPOPT")
+            if any("error" in row for row in rows):
+                raise RuntimeError("Incomplete campaign. Inspect summary.json and resume to retry failures.")
+        return rows
