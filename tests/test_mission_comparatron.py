@@ -83,3 +83,23 @@ def test_comparatron_reports_string_differences(monkeypatch, tmp_path):
     assert not success
     failures = comparison.loc[comparison['Match'] == False]
     assert 'Mission.Journey[0].MissionEvent[0].event_label' in set(failures['Output Name'])
+
+
+def test_comparatron_rejects_nonfinite_or_missing_state(monkeypatch, tmp_path):
+    baseline = make_mission()
+    baseline.Journeys[0].missionevents[0].state = [1., 2., 3.]
+    for state in ([1., 2., float("nan")], [1., 2.], [1., 2., "3"]):
+        candidate = make_mission()
+        candidate.Journeys[0].missionevents[0].state = state
+        success, comparison = compare(monkeypatch, tmp_path, baseline, candidate)
+        assert not success
+        assert not comparison.empty
+
+
+def test_comparatron_retains_event_count_mismatch(monkeypatch, tmp_path):
+    baseline = make_mission()
+    candidate = make_mission()
+    candidate.Journeys[0].missionevents.clear()
+    success, comparison = compare(monkeypatch, tmp_path, baseline, candidate)
+    assert not success
+    assert "Journey[0] MissionEvent Mismatch" in set(comparison["Output Name"])

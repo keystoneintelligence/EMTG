@@ -1253,7 +1253,10 @@ class Mission(object):
 
         from pandas import DataFrame, Series, concat, merge
         from numbers import Number
-        from numpy import frompyfunc
+        from numpy import frompyfunc, isfinite
+
+        if any(not isfinite(tol) or tol < 0 for tol in [default_tolerance, *tolerance_dict.values()]):
+            raise ValueError('Comparatron tolerances must be finite and non-negative')
 
         
         if csv_file_name == None:
@@ -1275,7 +1278,7 @@ class Mission(object):
             return concat([left, right], ignore_index=True)
         
         #can I test the current mission? did it actually load anything? if not, return
-        if not hasattr(self, 'Journeys'):
+        if not getattr(self, 'Journeys', None) or not getattr(baseline, 'Journeys', None):
             comparison = append_comparison_row(comparison, {'Output Name' : 'No Journeys!', 'Match' : False})
             comparison.to_csv(csv_file_name, index = False)
             return False, comparison
@@ -1480,6 +1483,8 @@ class Mission(object):
                     unpack(current_attrs['attr'].values, current_attrs['val'].values, 'new', 'E.', 2, current_attrs['full_str'].values)
 
         
+        structural_mismatches = comparison
+
         #Convert the numerical and string data in number_attrs & str_attrs into dataframes
         baseline_numbers = DataFrame(number_attrs['baseline'])
         baseline_numbers.rename({'val' : 'Baseline Value'}, axis = 1, inplace = True) #need to rename these columns for when we merge the baseline + new dfs
@@ -1494,32 +1499,14 @@ class Mission(object):
         new_strs.rename({'val' : 'New Value'}, axis = 1, inplace = True)
         
             
-        #We can now work out if any attributes appear in only 1 mission/journey/missionevent object and not the other, but don't
-        # want to use any of the existing columns to compare. We want to have a per-journey, per-missionevent comparison so we
-        # can't use the attr_internal column as is. We also don't want to be comparing each individual element/entry of a list/dict so
-        # we can't use the 'attr' column as is. For example, let's look at the Journey[0] boundary constraints. If one of the mission
-        # objects is missing this particular attribute for Journey[0], we don't want to see:
-        #     "Missing Mission.Journey[0].boundary_state[0][0], Mission.Journey[0].boundary_states[0][1], ... , Mission.Journey[0].boundary_states[1][5]
-        # in the comparatron output. We want instead want to see:
-        #    "Missing Mission.Journey[0].boundary_state
-        # We'll have to perform a couple string operations to get the desired values.
-        baseline_numbers['for_compare'] = baseline_numbers['attr'].str.split('.').str[:-1].str.join('.') + '.' + baseline_numbers['attr_internal'].str.split('.').str[-1]
-        baseline_strs['for_compare']    = baseline_strs['attr'].str.split('.').str[:-1].str.join('.') + '.' + baseline_strs['attr_internal'].str.split('.').str[-1]
+        # Include indices and value types. Inner joins alone silently discard
+        # a truncated state or an entry which changed from number to string.
+        def missing(numbers, strings, other_numbers, other_strings):
+            return sorted((set(numbers['attr']) - set(other_numbers['attr'])) |
+                          (set(strings['attr']) - set(other_strings['attr'])))
 
-        new_numbers['for_compare'] = new_numbers['attr'].str.split('.').str[:-1].str.join('.') + '.' + new_numbers['attr_internal'].str.split('.').str[-1]
-        new_strs['for_compare']    = new_strs['attr'].str.split('.').str[:-1].str.join('.') + '.' + new_strs['attr_internal'].str.split('.').str[-1]
-
-        #Now we can pull the unique values for each string in the new 'for_compare' columns.
-        baseline_numerical_attrs = baseline_numbers['for_compare'].unique()
-        baseline_string_attrs    = baseline_strs['for_compare'].unique()
-
-        new_numerical_attrs = new_numbers['for_compare'].unique()
-        new_string_attrs    = new_strs['for_compare'].unique()
-
-        #And use these strings to identify missing attributes
-        attrs_only_in_baseline = list(set(baseline_numerical_attrs) - set(new_numerical_attrs)) + list(set(baseline_string_attrs) - set(new_string_attrs))
-        attrs_only_in_new      = list(set(new_numerical_attrs) - set(baseline_numerical_attrs)) + list(set(new_string_attrs) - set(baseline_string_attrs))
-        attr_check = len(attrs_only_in_baseline) + len(attrs_only_in_new)
+        attrs_only_in_baseline = missing(baseline_numbers, baseline_strs, new_numbers, new_strs)
+        attrs_only_in_new = missing(new_numbers, new_strs, baseline_numbers, baseline_strs)
 
         #Now change gears. Need to know the correct tolerance values to use for each attribute in the numerical data.
         #First we need to work out what (unique) attributes are shared between the baseline and new data sets (want to use the
@@ -1539,7 +1526,7 @@ class Mission(object):
 
         #Now ready to merge baseline data with new data into combined dataframes (1 df for numerical data, 1 df for strings)
         #Start with the numerical df. Using an inner join so that only attributes that appear in both baseline and new are kept.
-        numbers_df = merge(baseline_numbers, new_numbers[['attr', 'New Value']], how = 'inner', on = 'attr', copy = False)
+        numbers_df = merge(baseline_numbers, new_numbers[['attr', 'New Value']], how = 'inner', on = 'attr')
         #NOTE: For some reason the merge function is makeing 36 duplicates of every row. Must be a bug but to avoid this
         #       crap we can just use the drop_duplicates function. Whenever this gets fixed we won't care about the unnecessary
         #       drop_duplicates() call.
@@ -1552,7 +1539,7 @@ class Mission(object):
         numbers_df['Tolerance'] = numbers_df['attr_internal'].map(all_tolerances)
         numbers_df['Match'] = numbers_df['Error'] <= numbers_df['Tolerance']
 
-        strs_df = merge(baseline_strs, new_strs, how = 'inner', on = 'attr', copy = False)
+        strs_df = merge(baseline_strs, new_strs, how = 'inner', on = 'attr')
         strs_df.drop_duplicates(keep = 'first', inplace = True)
         strs_df.rename({'attr' : 'Output Name'}, axis = 1, inplace = True)
 
@@ -1560,7 +1547,7 @@ class Mission(object):
         strs_df['Tolerance'] = Series(dtype = float)
         strs_df['Match'] = strs_df['Baseline Value'] == strs_df['New Value']
 
-        nonzero_numbers_df = numbers_df.loc[numbers_df['Error'] > 0]
+        nonzero_numbers_df = numbers_df.loc[numbers_df['Error'] != 0]
         mismatched_strs_df = strs_df.loc[~strs_df['Match']]
         if nonzero_numbers_df.empty and mismatched_strs_df.empty:
             comparison = DataFrame(columns=['Output Name', 'Baseline Value','New Value','Error','Tolerance','Match'])
@@ -1572,9 +1559,11 @@ class Mission(object):
             comparison = concat([nonzero_numbers_df, mismatched_strs_df])
         comparison = comparison[['Output Name', 'Baseline Value','New Value','Error','Tolerance','Match']]
             
-        #If there are any attributes in the attributes_only_in_xxx lists then append them to comparison df
+        comparison = append_dataframe_rows(structural_mismatches, comparison)
+
+        # Include missing attributes in the result.
         if len(attrs_only_in_baseline) != 0:
-            comparison = append_comparison_row(comparison, {'Output Name':'Attributes only in Baseline','Baseline Value':attributes_only_in_baseline,'Match':False})
+            comparison = append_comparison_row(comparison, {'Output Name':'Attributes only in Baseline','Baseline Value':attrs_only_in_baseline,'Match':False})
         if len(attrs_only_in_new) != 0:
             comparison = append_comparison_row(comparison, {'Output Name':'Attributes only in New','New Value':attrs_only_in_new,'Match':False})
 
@@ -1589,5 +1578,5 @@ class Mission(object):
                 comparison.to_csv(csv_file_name,index=False)
                 return False, comparison;
             else: #if full_output=False, save only values that are not within the tolerance to a csv
-                comparison.loc[~comparison['Match']].to_csv(csv_file_name, index = False)
+                comparison.loc[comparison['Match'] == False].to_csv(csv_file_name, index = False)
                 return False, comparison;

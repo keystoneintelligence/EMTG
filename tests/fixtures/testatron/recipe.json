@@ -1,0 +1,145 @@
+{
+  "schema_version": 1,
+  "time_system": "MJD TDB; ET seconds = (MJD - 51544.5) * 86400",
+  "purpose": "Testatron references and Venus flyby. Load alongside emtg-tests-v1.bsp only.",
+  "extraction": "NAIF spksub, without resampling; later source/segment precedence retained",
+  "sources_in_load_order": [
+    {
+      "name": "20000336.bsp",
+      "sha256": "4bb107c65cedccdbcc32383da1221d7b6727eb16441426dce4b265f7e234897f",
+      "bytes": 723968
+    },
+    {
+      "name": "de442.bsp",
+      "sha256": "8d5001fab315eeff222cc51f7cf7ffcdb43fb38fb9ac73ff09e09a5b361fd388",
+      "bytes": 119771136
+    },
+    {
+      "name": "jup348.bsp",
+      "sha256": "9b04592fb6d5448eba480c347b60ed5f0629d049e59417c40039021b64662701",
+      "bytes": 59772928
+    },
+    {
+      "name": "nep105.bsp",
+      "sha256": "be2ea8cd16658c957e803c7896731c81ad1a8afe2caca6fbf87d7b68bc4392c7",
+      "bytes": 210456576
+    },
+    {
+      "name": "sat458.bsp",
+      "sha256": "b2c1aeff113d3d7d62bb0b5ce8548ccdc98958b293a500655bcff141efa23945",
+      "bytes": 71158784
+    },
+    {
+      "name": "ura111xl-799.bsp",
+      "sha256": "fa55665eb129613574a5d029bf2cc7b521d3f0d2edc7de5790add3cf950714bf",
+      "bytes": 1059215360
+    }
+  ],
+  "body_windows_mjd_tdb": {
+    "2": [
+      [
+        51502,
+        88070
+      ]
+    ],
+    "299": [
+      [
+        51502,
+        88070
+      ]
+    ],
+    "1": [
+      [
+        51502,
+        88070
+      ]
+    ],
+    "199": [
+      [
+        51502,
+        88070
+      ]
+    ],
+    "5": [
+      [
+        51502,
+        88070
+      ]
+    ],
+    "599": [
+      [
+        51502,
+        88070
+      ]
+    ],
+    "301": [
+      [
+        51502,
+        55400
+      ],
+      [
+        59450,
+        59555
+      ]
+    ],
+    "6": [
+      [
+        60660,
+        77125
+      ],
+      [
+        59450,
+        59555
+      ]
+    ],
+    "699": [
+      [
+        60660,
+        77125
+      ],
+      [
+        59450,
+        59555
+      ]
+    ],
+    "20000336": [
+      [
+        51502,
+        88070
+      ]
+    ],
+    "7": [
+      [
+        59450,
+        59555
+      ]
+    ],
+    "799": [
+      [
+        59450,
+        59555
+      ]
+    ],
+    "8": [
+      [
+        59450,
+        59555
+      ]
+    ],
+    "899": [
+      [
+        59450,
+        59555
+      ]
+    ],
+    "9": [
+      [
+        59450,
+        59555
+      ]
+    ]
+  },
+  "bounds_rationale": {
+    "windows": "MJD TDB windows for archived trajectories, including spline setup and padding. Outer planet windows restricted to the Earth departure or Saturn cases."
+  }
+}

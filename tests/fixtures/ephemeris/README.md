@@ -8,8 +8,9 @@ to run these tests. The release executable must still be built separately.
 
 This is test data with deliberately limited bodies and time coverage. It is
 not installed into portable release bundles and is not a general mission kernel.
-Other missions, the full historical testatron suite, and consumer applications
-must supply their own appropriate ephemerides.
+[Testatron](../testatron/README.md) stages an additional bounded fixture for its
+137 replays and three missions. Other missions and consumer applications must
+supply their own appropriate ephemerides.
 
 ## Run the existing native tests
 

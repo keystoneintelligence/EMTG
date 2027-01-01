@@ -118,6 +118,7 @@ Universe/ephemeris_files/*.bpc
 *.aux
 *.gz
 !tests/fixtures/ephemeris/emtg-tests-v1.bsp.gz
+!tests/fixtures/testatron/ref.bsp.gz
 *.blg
 *.bbl
 *.lof

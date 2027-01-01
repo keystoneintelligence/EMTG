@@ -18,19 +18,29 @@
   "expected_failure_cases": [],
   "expected_no_truth_cases": [],
   "numerical_acceptance_cases": [
-    "integration_asteroid_missions/A20136163_AEPS_IPOPT_FBLT"
+    "integration_asteroid_missions/A20136163_AEPS_IPOPT_FBLT",
+    "mission_tests/circular_coast",
+    "mission_tests/mars_rendezvous",
+    "mission_tests/venus_flyby"
   ],
   "requires_spice_cases": [
     "integration_asteroid_missions/A20136163_AEPS_IPOPT_FBLT",
+    "mission_tests/mars_rendezvous",
+    "mission_tests/venus_flyby",
     "physics_options/physicsoptions_SPICEphem"
   ],
   "requires_ipopt_cases": [
-    "integration_asteroid_missions/A20136163_AEPS_IPOPT_FBLT"
+    "integration_asteroid_missions/A20136163_AEPS_IPOPT_FBLT",
+    "mission_tests/mars_rendezvous",
+    "mission_tests/venus_flyby"
   ],
   "requires_snopt_cases": [],
   "fixture_reference_cases": [
     "integration_asteroid_missions/A20136163_AEPS_IPOPT_FBLT",
     "journey_options/AerodynamicDrag_EarthOrbit_Maneuver",
+    "mission_tests/circular_coast",
+    "mission_tests/mars_rendezvous",
+    "mission_tests/venus_flyby",
     "output_options/outputoptions_frameICRF",
     "output_options/outputoptions_frameJ2000BCF",
     "output_options/outputoptions_frameTODBCF",

@@ -47,20 +47,17 @@ transfer starts near the lower vehicle limit at a nonzero departure speed.
 The test removes the explicit mission restriction and checks the bounds
 in the native report, then restarts IPOPT with a small initial bound push.
 
-## Testatron Unit Sweep
+## Testatron scientific regression
 
-Run the fast executable smoke lane through EMTG and Comparatron:
-
-```powershell
-cd testatron
-python testatron.py --smoke -e ..\bin\EMTGv9.exe -p ..\PyEMTG --emtg_quiet_nlp 1
-```
-
-Run the checked-in unit regression cases through EMTG and Comparatron:
+From the repository root, run the three public missions first. See the
+[Testatron and Comparatron guide](testatron.md) for NASA replay, independent
+propagation, solver acceptance, benchmark comparison and known differences.
 
 ```powershell
-cd testatron
-python testatron.py -u -e path\to\EMTGv9.exe -p ..\PyEMTG
+$exe = "_local/builds/windows-release/bin/EMTGv9.exe"
+python testatron/testatron.py -m -e $exe
+python testatron/testatron.py --smoke -e $exe
+python testatron/testatron.py --nasa -e $exe
 ```
 
 ## Automatic differentiation on Earth–Mars
@@ -92,26 +89,3 @@ evidence, and reproduction command are recorded in
 [`atlas_electric_propulsion_qualification.md`](atlas_electric_propulsion_qualification.md).
 GitHub can repeat the gate by manually dispatching `IPOPT Open-Source Solver`
 with `run_aeps_atlas_qualification` enabled.
-
-## GitHub Testatron Smoke Asset Strategy
-
-`testatron --smoke` should become a separate GitHub workflow after the EMTG executable and required runtime assets are reproducible in CI. Do not commit generated EMTG binaries, Testatron output, or large SPICE kernels directly to git.
-
-Use this asset model:
-
-1. Keep PR-required CI small and deterministic: Python checks, direct C++ smoke jobs, and `cmake --preset ci-fast`.
-2. Add a separate `testatron-smoke` workflow triggered by `workflow_dispatch`, nightly schedule, and eventually pull requests after it is stable.
-3. Build `EMTGv9` inside the workflow from a CI-specific CMake preset rather than uploading `bin/EMTGv9.exe`.
-4. Publish a versioned GitHub Release asset named like `testatron-smoke-assets-v1.zip`.
-5. Put only the minimum files needed by the 16 `SMOKE_TEST_CASES` in that archive: required `testatron/universe/ephemeris_files` kernels, required hardware model files, and any non-generated support files not already tracked.
-6. Include a manifest file in the archive with filename, byte size, SHA256, source URL, and license/source notes for each external asset.
-7. In the workflow, download the release asset, verify every SHA256 from the manifest, unpack it into `testatron/`, then run:
-
-```bash
-cd testatron
-python testatron.py --smoke -e ../bin/EMTGv9 -p ../PyEMTG --emtg_quiet_nlp 1
-```
-
-Use GitHub cache only as an optimization after checksum verification. Treat the release archive and manifest as the source of truth, not the cache.
-
-Keep the large outer-planet and asteroid kernels, IPOPT/SNOPT-dependent cases, and full `testatron -a` runs in nightly or manual workflows until runtime and flake rate are known. Those should not block ordinary PRs until they are consistently reliable.

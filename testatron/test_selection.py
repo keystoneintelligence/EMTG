@@ -90,12 +90,12 @@ def make_tests_list(test_cases, run_type, test_directory, cwd=None):
         return tests_list
     elif run_type == 'failed':
         for failpath in test_cases:
-            with open(failpath + 'failed_tests.csv', 'r') as fail_file:
+            with open(path.join(failpath, 'failed_tests.csv'), 'r', encoding='utf-8') as fail_file:
                 list_of_failed_flag = False
                 for line in fail_file.readlines():
                     if 'List of failed runs:' in line:
                         list_of_failed_flag = True
-                    elif list_of_failed_flag:
+                    elif list_of_failed_flag and line.strip():
                         _append_unique(tests_list, line.strip('\n'))
         return tests_list
     else:
