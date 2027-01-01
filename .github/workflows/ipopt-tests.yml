@@ -46,6 +46,8 @@ jobs:
         run: >-
           python testatron/testatron.py --all --output _local/testatron
           -e _local/builds/windows-release/bin/EMTGv9.exe
+      - name: Require each mission and NASA replay exactly once
+        run: python testatron/verify_ci.py full _local/testatron/summary.json
       - name: Verify tracked sources
         run: git diff --exit-code
       - uses: actions/upload-artifact@v4
@@ -187,7 +189,7 @@ jobs:
           key: ${{ steps.ccache-restore.outputs.cache-primary-key }}
 
       - name: Run IPOPT, objective and reporting regressions
-        run: ctest --preset ipopt-only -L 'ipopt|objective|reporting'
+        run: ctest --preset ipopt-only --no-tests=error -L 'ipopt|objective|reporting'
 
       - name: Check automatic differentiation on Earth–Mars
         run: ctest --preset ipopt-only --no-tests=error -R '^EMTG[.](adouble_tests|mission_testbed)$'
@@ -199,6 +201,9 @@ jobs:
         run: >-
           python testatron/testatron.py --mission --repeat 3
           -e _local/builds/ipopt-only/bin/EMTGv9 --output _local/testatron
+
+      - name: Require three complete runs of each public mission
+        run: python testatron/verify_ci.py missions _local/testatron/summary.json
 
       - name: Exercise rejection of corrupted native reports
         env:

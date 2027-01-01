@@ -81,3 +81,12 @@ python -m pytest tests/test_scientific_regression.py
 The [starting benchmark](../benchmarks/testatron_windows.json) used the Windows release build, IPOPT 3.14.11 and MUMPS 5.8.2. All ten repeats of each case passed. Median executable wall times were 24 ms for the coast, 97 ms for Venus and 276 ms for Mars. The two solves took 10 and 33 iterations. Wall time includes process startup and excludes Python validation. Compare median ratios on the same host. CI enforces convergence, iteration ceilings and timeouts. Small wall-time differences are diagnostic.
 
 The [IPOPT workflow](../../.github/workflows/ipopt-tests.yml) runs all 140 cases on Windows PR builds. Linux repeats the three missions and tests rejection of deliberately corrupted evidence. The [release workflow](../../.github/workflows/release.yml) repeats the Windows sweep. Results, differences and native logs are uploaded even on failures. Reproduction and source hashes for the supplementary SPK are in the [fixture notes](../../tests/fixtures/testatron/README.md).
+
+## Merge checks
+
+The GitHub ruleset **EMTG scientific regression** targets `master` and requires two GitHub Actions checks. Keep the job names in sync with the ruleset if renaming either job.
+
+* **Windows IPOPT bounded qualification** runs all three missions and 137 replays once.
+* **Linux IPOPT-only build and analytic regression** runs three repetitions per mission, corruption tests and native regressions.
+
+Each job uses [verify_ci.py](../../testatron/verify_ci.py) to check the exact case and repetition list against the saved summary. Missing runs, duplicates and missing closure evidence fail the job. The Windows release uses the same coverage check. The checks reuse the existing builds and do not impose a wall-time benchmark threshold. For an intentional change, review the field differences and include the scientific rationale and supporting results in the PR before updating any pinned expectations.

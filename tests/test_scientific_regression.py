@@ -12,8 +12,35 @@ from comparatron import differences, read_report
 import regression
 from mission_checks import MISSIONS, check_closure, check_solution
 from regression import TESTS, configure, inventory
+from verify_ci import verify
 
 DRIVER = TESTS.parent / "testatron.py"
+
+
+@pytest.mark.parametrize("profile", ["full", "missions"])
+def test_ci_requires_exact_coverage_even_when_failed_count_is_zero(profile):
+    rows = [dict(case="mission_tests/" + name, repeat=index, status="passed", feasible=True,
+                 returncode=0, position_km=0, velocity_km_s=0, mass_kg=0)
+            for name in MISSIONS for index in range(1, 2 if profile == "full" else 4)]
+    if profile == "full":
+        rows.extend(dict(case=name, repeat=1, status="known_difference", returncode=0,
+                         feasible=entry["feasible"], nasa_differences=1)
+                    for name, entry in inventory().items())
+    summary = dict(legacy=False, counts={"failed": 0}, results=rows)
+    verify(summary, profile)
+    last = rows.pop()
+    with pytest.raises(ValueError, match="Missing runs"):
+        verify(summary, profile)
+    rows.append(rows[0])
+    with pytest.raises(ValueError, match="extra runs"):
+        verify(summary, profile)
+    rows[-1] = dict(last, status="failed")
+    with pytest.raises(ValueError):
+        verify(summary, profile)
+    rows[-1] = last
+    del rows[0]["position_km"]
+    with pytest.raises(ValueError, match="closure"):
+        verify(summary, profile)
 
 
 def test_all_replays_have_pinned_inputs_and_solved_vectors(tmp_path):
