@@ -1,0 +1,82 @@
+mission_name venus_flyby
+override_working_directory 1
+forced_working_directory .
+override_mission_subfolder 1
+forced_mission_subfolder .
+background_mode 1
+short_output_file_names 1
+objective_type 2
+NLP_solver_type 2
+run_inner_loop 3
+NLP_feasibility_tolerance 1e-9
+NLP_optimality_tolerance 0.002
+NLP_iteration_limit 250
+NLP_max_run_time 30
+enable_NLP_chaperone 0
+quiet_NLP 0
+output_file_frame 0
+ephemeris_source 1
+NLP_solver_mode 0
+earliestPossibleEpoch 54000
+latestPossibleEpoch 57000
+LaunchVehicleKey Fixed_Initial_Mass
+maximum_mass 525.2
+DLA_bounds -90 90
+total_flight_time_bounds 0 1000
+mission_type 6
+BEGIN_JOURNEY
+initial_impulse_bounds 0 6.97
+sequence 2
+phase_type 6
+impulses_per_phase 2
+arrival_type 2
+perturbation_bodies
+BEGIN_MANEUVER_CONSTRAINT_BLOCK
+END_MANEUVER_CONSTRAINT_BLOCK
+BEGIN_BOUNDARY_CONSTRAINT_BLOCK
+pEnd_departure_distanceconstraint_3_0.01au_0.5au
+END_BOUNDARY_CONSTRAINT_BLOCK
+BEGIN_PHASE_DISTANCE_CONSTRAINT_BLOCK
+END_PHASE_DISTANCE_CONSTRAINT_BLOCK
+BEGIN_TRIALX
+p0MGAnDSMsEphemerisPeggedLaunchDirectInsertion: event left state epoch ,54782.00000000000000000000
+p0MGAnDSMsEphemerisPeggedLaunchDirectInsertion: magnitude of outgoing velocity asymptote ,5.19559091235689951560
+p0MGAnDSMsEphemerisPeggedLaunchDirectInsertion: RA of departure asymptote ,-18.41583495491169841785
+p0MGAnDSMsEphemerisPeggedLaunchDirectInsertion: DEC of departure asymptote ,-0.55802772809501988149
+p0MGAnDSMs: phase flight time ,167.92361453409992577690
+p0MGAnDSMsEphemerisPeggedFlybyIn: event left state mass ,525.20000000000004547474
+p0MGAnDSMsEphemerisPeggedFlybyIn: V_infinity_x ,3.31265729758149163331
+p0MGAnDSMsEphemerisPeggedFlybyIn: V_infinity_y ,-2.00689816297330736461
+p0MGAnDSMsEphemerisPeggedFlybyIn: V_infinity_z ,6.02952349492779759998
+p0MGAnDSMs: virtual chemical fuel ,0.00000000001561120275
+p0MGAnDSMs: virtual chemical oxidizer ,0.00000000007810382183
+p0MGAnDSMsForwardSubPhase0: burn index ,0.96177022512835852464
+p0MGAnDSMsForwardSubPhase0: DSM x component ,0.00001125405849933259
+p0MGAnDSMsForwardSubPhase0: DSM y component ,0.00000122239817557102
+p0MGAnDSMsForwardSubPhase0: DSM z component ,0.00000086798147513889
+p0MGAnDSMsBackwardSubPhase0: burn index ,0.00023430934727335226
+p0MGAnDSMsBackwardSubPhase1: burn index ,0.03799546552446861347
+p0MGAnDSMsBackwardSubPhase1: DSM x component ,0.00001128568053410106
+p0MGAnDSMsBackwardSubPhase1: DSM y component ,0.00000279834703675874
+p0MGAnDSMsBackwardSubPhase1: DSM z component ,0.00000486745605243755
+p1MGAnDSMsEphemerisPeggedUnpoweredFlyby: V_infinity_x ,6.13697857826428005978
+p1MGAnDSMsEphemerisPeggedUnpoweredFlyby: V_infinity_y ,3.14430621148548894439
+p1MGAnDSMsEphemerisPeggedUnpoweredFlyby: V_infinity_z ,1.95123697678706875536
+p1MGAnDSMs: phase flight time ,231.88996613264347956829
+p1MGAnDSMsEphemerisPeggedIntercept: event left state mass ,226.83068669870914391140
+p1MGAnDSMsEphemerisPeggedIntercept: V_infinity_x ,3.66532858840750463969
+p1MGAnDSMsEphemerisPeggedIntercept: V_infinity_y ,2.18846868277862327545
+p1MGAnDSMsEphemerisPeggedIntercept: V_infinity_z ,1.13268575615474986762
+p1MGAnDSMs: virtual chemical fuel ,154.99704587088007201601
+p1MGAnDSMs: virtual chemical oxidizer ,143.37226743056842792612
+p1MGAnDSMsForwardSubPhase0: burn index ,0.25093329364379096669
+p1MGAnDSMsForwardSubPhase0: DSM x component ,0.67474953529913150874
+p1MGAnDSMsForwardSubPhase0: DSM y component ,1.54168138928606879290
+p1MGAnDSMsForwardSubPhase0: DSM z component ,1.14324308556385467739
+p1MGAnDSMsBackwardSubPhase0: burn index ,0.74896471702057665354
+p1MGAnDSMsBackwardSubPhase1: burn index ,0.00010198933573222505
+p1MGAnDSMsBackwardSubPhase1: DSM x component ,0.19870302967777142555
+p1MGAnDSMsBackwardSubPhase1: DSM y component ,0.45529968582852298198
+p1MGAnDSMsBackwardSubPhase1: DSM z component ,0.33688155363430283273
+END_TRIALX
+END_JOURNEY

@@ -1,3 +1,5 @@
 *.sh text eol=lf
 tests/fixtures/ephemeris/*.json text eol=lf
 tests/fixtures/ephemeris/*.bsp.gz binary
+tests/fixtures/testatron/*.json text eol=lf
+tests/fixtures/testatron/*.bsp.gz binary

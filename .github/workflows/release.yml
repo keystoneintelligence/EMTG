@@ -57,6 +57,12 @@ jobs:
         with:
           path: _local/vcpkg-cache
           key: ${{ steps.vcpkg-cache.outputs.cache-primary-key }}
+      - name: Run Testatron before qualifying the release
+        run: >-
+          python testatron/testatron.py --all --output _local/testatron
+          -e _local/builds/windows-release/bin/EMTGv9.exe
+      - name: Require each mission and NASA replay exactly once
+        run: python testatron/verify_ci.py full _local/testatron/summary.json
       - name: Qualify the Windows bundle and trajectory cases
         shell: pwsh
         # Hosted runners have two physical cores. Four wall-time-bounded
@@ -74,6 +80,11 @@ jobs:
         with:
           name: windows-qualification
           path: |
+            _local/testatron/summary.json
+            _local/testatron/*.csv
+            _local/testatron/*/*.csv
+            _local/testatron/*/*.result.json
+            _local/testatron/*/*.log
             _local/q*/*.log
             _local/q*/*.xml
             _local/q*/*.json

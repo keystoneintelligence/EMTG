@@ -45,7 +45,7 @@ trajectory even when the code and options are identical.
 NASA export tests can parse supported output with an unmodified NASA PyEMTG
 checkout using `EMTG_NASA_PYEMTG`. Licensed SNOPT execution is a separate gate
 and is not claimed by an IPOPT-only build. Preserve the historical testatron
-`1e-10` comparison threshold and select `--emtg_solver SNOPT` for that
+`1e-10` comparison threshold and select `--legacy -f solver_options --emtg_solver SNOPT` for that
 qualification. Export parsing alone does not establish complete NASA mission
 compatibility or equal optima between solvers.
 

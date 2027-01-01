@@ -89,6 +89,10 @@ configurations have separate dependency and qualification requirements.
 
 ## Scientific continuity
 
+[Run Testatron and Comparatron](docs/1_Developers/testatron.md) to check three
+public missions, replay 137 NASA reference trajectories and compare convergence
+and timing with a previous build.
+
 Native mission formats remain available. The general feasibility tolerance is
 `1e-5`, and fixed-step integration remains the default; adaptive integration is
 experimental. For an existing option file, explicitly select `NLP_solver_type`:

@@ -1,0 +1,87 @@
+{
+  "schema_version": 1,
+  "platform": "Windows-10-10.0.19045-SP0",
+  "repeat": 10,
+  "timeout": 90,
+  "executable_sha256": "caf7737ba281219afbb596346c6ea56ff3d53909b0e832fadb9ae939b886457c",
+  "kernels": {
+    "emtg-tests-v1.bsp": "2b065fe18e12c27a111d035fe6e4c5f22c0fdce3cce55b4bd89757fc840ab5bc",
+    "naif0012.tls": "f15293b0747e5fb01a865596281cb0534f7c77274e78184bd64260cc92be3706",
+    "pck00010.tpc": "90324bb06f84683cd68942af9d0518586c91fb695b83017547fbaa555455e5ea",
+    "ref.bsp": "057f42123769b15d94ca8ebe3cbd8aee0d3112ed8b106846dc6fb6b40656b11e"
+  },
+  "benchmarks": {
+    "mission_tests/circular_coast": {
+      "runs": 10,
+      "failures": 0,
+      "wall_seconds": {
+        "median": 0.024096249999274733,
+        "maximum": 0.032027300003392156,
+        "minimum": 0.02234949999547098
+      },
+      "objective": {
+        "median": 0.05273837767480301,
+        "maximum": 0.05273837767480301,
+        "minimum": 0.05273837767480301
+      },
+      "runtime_seconds": {
+        "median": 0.00195495,
+        "maximum": 0.0023533,
+        "minimum": 0.001865
+      }
+    },
+    "mission_tests/venus_flyby": {
+      "runs": 10,
+      "failures": 0,
+      "wall_seconds": {
+        "median": 0.09724529999948572,
+        "maximum": 0.10961939999833703,
+        "minimum": 0.09580540000024484
+      },
+      "iteration_count": {
+        "median": 10.0,
+        "maximum": 10,
+        "minimum": 10
+      },
+      "objective": {
+        "median": -0.37760275625191614,
+        "maximum": -0.37760275625191614,
+        "minimum": -0.37760275625191614
+      },
+      "runtime_seconds": {
+        "median": 0.01438655,
+        "maximum": 0.0240189,
+        "minimum": 0.0139425
+      },
+      "accepted_solves": 10
+    },
+    "mission_tests/mars_rendezvous": {
+      "runs": 10,
+      "failures": 0,
+      "wall_seconds": {
+        "median": 0.2762505000027886,
+        "maximum": 0.28155469999910565,
+        "minimum": 0.2743101999949431
+      },
+      "iteration_count": {
+        "median": 33.0,
+        "maximum": 33,
+        "minimum": 33
+      },
+      "objective": {
+        "median": -0.5057218978923255,
+        "maximum": -0.5057218978923255,
+        "minimum": -0.5057218978923255
+      },
+      "runtime_seconds": {
+        "median": 0.0435258,
+        "maximum": 0.0441329,
+        "minimum": 0.0413771
+      },
+      "accepted_solves": 10
+    }
+  },
+  "revision": "13447ff9",
+  "preset": "windows-release",
+  "solver": "IPOPT 3.14.11, MUMPS 5.8.2"
+}

@@ -1,3 +1,5 @@
 numpy
 pandas
 pytest
+scipy
+spiceypy
