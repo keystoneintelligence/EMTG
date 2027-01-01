@@ -51,6 +51,7 @@ from .parameters import (
     LAUNCH_C3_INPUT,
     LAUNCH_EPOCH,
     MAXIMUM_MASS,
+    MISSION_TABLE_MODES,
     THRUST_SCALE,
     ParameterApplicationPlan,
 )
@@ -508,19 +509,18 @@ class HardwareVariantMaterializer:
                 role, digest, stored.name, staged_name, field_name
             ))
 
-        if mode == 2:
+        if mode == 2 and int(getattr(options, "engine_type")) in MISSION_TABLE_MODES:
             throttle_reference = str(getattr(options, "ThrottleTableFile", ""))
             throttle = resolve_hardware_reference(self.hardware_root, throttle_reference)
-            if throttle is None and int(getattr(options, "engine_type", -1)) in {30, 31}:
+            if throttle is None or throttle.name == "empty.ThrottleTable":
                 raise AtlasEvaluationError(
-                    f"mission-options propulsion requires missing throttle table {throttle_reference!r}"
+                    f"mission-options propulsion requires a valid throttle table, got {throttle_reference!r}"
                 )
-            if throttle is not None:
-                stored, digest = self.artifact_store.put(throttle)
-                files.append(StagedHardwareFile(
-                    "throttle_table", digest, stored.name,
-                    f"tt_{digest[:16]}_{throttle.name}", "ThrottleTableFile",
-                ))
+            stored, digest = self.artifact_store.put(throttle)
+            files.append(StagedHardwareFile(
+                "throttle_table", digest, stored.name,
+                f"tt_{digest[:16]}_{throttle.name}", "ThrottleTableFile",
+            ))
 
         performance: dict[str, Any] = {}
         c3_mutation = next(

@@ -1,6 +1,6 @@
 # Match the production emtg library even when the separate mission testbed uses AD.
 remove_definitions(-DAD_INSTRUMENTATION)
-add_executable(ipopt_interface_tests ipopt_interface_tests.cpp mbh_evaluation_failures.cpp hyperbolic_kepler.cpp)
+add_executable(ipopt_interface_tests ipopt_interface_tests.cpp mbh_evaluation_failures.cpp hyperbolic_kepler.cpp thruster_models.cpp)
 emtg_configure_executable(ipopt_interface_tests)
 set_property(TARGET ipopt_interface_tests PROPERTY CXX_STANDARD 17)
 target_compile_definitions(ipopt_interface_tests PRIVATE BOOST_ALL_NO_LIB)
@@ -16,6 +16,10 @@ if(WIN32)
 endif()
 
 if(BUILD_TESTING)
+    # ThrottleTable writes diagnostics alongside its input. Use a private copy.
+    configure_file("${EMTG_SOURCE_DIR}/HardwareModels/PPS5000.ThrottleTable" PPS5000.ThrottleTable COPYONLY)
+    add_test(NAME EMTG.thruster_models COMMAND ipopt_interface_tests --thruster-models)
+    set_tests_properties(EMTG.thruster_models PROPERTIES LABELS "ipopt;hardware;regression")
     add_test(NAME EMTG.ipopt_scaling COMMAND ipopt_interface_tests --scaling)
     set_tests_properties(EMTG.ipopt_scaling PROPERTIES LABELS "ipopt;solver;scaling;regression")
     add_test(NAME EMTG.hyperbolic_kepler COMMAND ipopt_interface_tests --hyperbolic-kepler)

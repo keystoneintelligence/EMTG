@@ -48,6 +48,8 @@ namespace EMTG
             this->Sharpness = Sharpness;
 
             this->ParseThrottleTableFile(inputfilename);
+            if (this->ThrottleSettings.empty())
+                throw std::invalid_argument("No throttle settings in " + inputfilename);
 
             this->CreateThrottleSets();
 
@@ -62,34 +64,31 @@ namespace EMTG
         {
 
             std::ifstream inputfile(inputfilename.c_str());
-            std::string peek;
             std::string line;
             std::vector<std::string> linecell;
-            char dump_buffer[1024];
 
             if (!inputfile.is_open())
             {
                 throw std::invalid_argument("Cannot find throttle table file: " + inputfilename + ". Place a breakpoint in " + std::string(__FILE__) + ", line " + std::to_string(__LINE__));
             }
 
-            while (!inputfile.eof())
+            while (std::getline(inputfile, line))
             {
-                peek = inputfile.peek();
-                if (peek == "#" || peek == "\r" || peek == "\n")
+                boost::trim(line);
+                if (!line.empty() && line.front() != '#')
                 {
-                    //comment or blank line, do not parse
-                    inputfile.getline(dump_buffer, 1024);
-                }
-                else
-                {
-                    getline(inputfile, line, '\n');
                     boost::split(linecell, line, boost::is_any_of(","));
 
-					if (linecell[0] == "Throttle level")
-					{
-						continue;
-					}
-                    else if (linecell[0] == "PPU efficiency")
+                    // PPS5000 tables include two-column smoothing metadata.
+                    // The native step functions use the configured sharpness.
+                    if (linecell[0] == "Throttle level" || linecell[0] == "power smoothing radius (kW)"
+                        || linecell[0] == "voltage smoothing radius (V)" || linecell[0] == "Mdot smoothing radius (mg/s)")
+                        continue;
+                    const bool polynomial = linecell[0].find("2Dpolyrow") == 0
+                        || linecell[0].find("high_thrust_") == 0 || linecell[0].find("high_Isp_") == 0;
+                    if (linecell.size() < (polynomial ? 6 : 2))
+                        throw std::invalid_argument("Incomplete row in " + inputfilename + ": " + line);
+                    if (linecell[0] == "PPU efficiency")
                     {
                         this->PPUefficiency = std::stod(linecell[1]);
                     }
@@ -148,6 +147,8 @@ namespace EMTG
                     }
                     else
                     {
+                        if (linecell.size() < 8)
+                            throw std::invalid_argument("Incomplete throttle setting in " + inputfilename + ": " + line);
                         this->ThrottleSettings.push_back(ThrottleSetting(linecell[0],
                             std::stod(linecell[1]),
                             std::stod(linecell[2]),
@@ -648,6 +649,8 @@ namespace EMTG
 
         void ThrottleTable::CalculateThrusterPerformance2D(const doubleType& inputPower, const doubleType& u_command)
         {
+            if (this->Power_max <= 0.0 || (this->control_type_2d ? this->Mdot_max : this->Voltage_max) <= 0.0)
+                throw std::invalid_argument("2D throttle table requires positive power and command ranges.");
             doubleType command;
 
             this->ThrusterInputPower = inputPower * this->PPUefficiency;    

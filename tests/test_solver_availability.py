@@ -42,6 +42,31 @@ def solver_panel():
         yield panel, options
 
 
+def test_mission_hardware_panel_uses_current_table_ids_and_persists_file():
+    from MissionOptions import MissionOptions
+
+    wx = Mock(Panel=object)
+    with patch.dict(sys.modules, {"wx": wx, "wx.adv": wx.adv, "TankPanel": Mock()}):
+        module = importlib.import_module("SpacecraftOptionsPanel.ConventionalHardwarePanel")
+        panel = Mock()
+        panel.missionoptions = MissionOptions()
+        panel.missionoptions.mission_type = 3
+        panel.missionoptions.HardwarePath = "unused-test-directory"
+        handlers = module.ConventionalHardwarePanel
+        for engine in (6, 13, 14, 15, 16, 17):
+            panel.missionoptions.engine_type = engine
+            handlers.update(panel)
+            visible = engine in (14, 15, 16)
+            panel.txtthrottle_table.Show.assert_called_with(visible)
+            panel.txtengine_input_power_bounds_lower.Show.assert_called_with(visible)
+        panel.txtthrottle_table.GetValue.return_value = "PPS5000.ThrottleTable"
+        handlers.Changethrottle_table(panel, Mock())
+        assert panel.missionoptions.ThrottleTableFile == "PPS5000.ThrottleTable"
+        panel.parent.parent.Parent.default_thruster_file = "AEPS.ThrottleTable"
+        handlers.ClickThrottleTableDefaultButton(panel, Mock())
+        assert panel.missionoptions.ThrottleTableFile == "AEPS.ThrottleTable"
+
+
 def test_runtime_panel_restores_last_valid_seconds(solver_panel):
     panel, options = solver_panel
     control = panel.txtNLP_max_run_time

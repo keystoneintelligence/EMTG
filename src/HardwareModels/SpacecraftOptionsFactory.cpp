@@ -21,6 +21,7 @@
 #include "PropulsionSystemOptions.h"
 #include "StageOptions.h"
 #include "SpacecraftOptions.h"
+#include <filesystem>
 
 #ifdef HAS_BUILT_IN_THRUSTERS
     #include "engine_model.h"
@@ -142,17 +143,11 @@ namespace EMTG
                 myElectricPropulsionSystemOptions.setConstantIsp(options.IspLT);
                 myElectricPropulsionSystemOptions.setMinimumOrMonopropIsp(options.IspLT_minimum);
                 myElectricPropulsionSystemOptions.setFixedEfficiency(options.user_defined_engine_efficiency);
-                myElectricPropulsionSystemOptions.setThrottleTableFile(options.HardwarePath + "/" + options.ThrottleTableFile);
                 myElectricPropulsionSystemOptions.setMassPerString(0.0);
                 myElectricPropulsionSystemOptions.setg0(options.g0);
                 myElectricPropulsionSystemOptions.setPmin(options.engine_input_power_bounds[0]);
                 myElectricPropulsionSystemOptions.setPmax(options.engine_input_power_bounds[1]);
 				myElectricPropulsionSystemOptions.setSharpness(options.throttle_sharpness);
-
-                //the following settings are set differently depending on which thruster model is used
-                std::vector<double> temp_thrust_coefficients(7, 0.0);
-                std::vector<double> temp_mass_flow_coefficients(7, 0.0);
-                double temp_minP, temp_maxP;
 
                 switch (options.engine_type)
                 {
@@ -179,24 +174,31 @@ namespace EMTG
                         myElectricPropulsionSystemOptions.setMassFlowCoefficients(options.engine_input_mass_flow_rate_coefficients);
 
                         break;
-                    case 29:
-                        myElectricPropulsionSystemOptions.setThrusterMode(EMTG::SpacecraftThrusterMode::Stepped2D);
-                        throw std::invalid_argument("User has selected engine_type 29: \"2D stepped model\". This engine type is not currently implemented in the phase transcriptions, although the spacecraft model does have it. Halting program.");
+                    case 14:
+                    case 15:
+                    case 16:
+                    {
+                        const std::filesystem::path table(options.ThrottleTableFile);
+                        if (table.empty() || table == "none" || table.filename() == "empty.ThrottleTable")
+                            throw std::invalid_argument("engine_type " + std::to_string(options.engine_type)
+                                + " requires a real ThrottleTableFile, not the default placeholder.");
+                        myElectricPropulsionSystemOptions.setThrottleTableFile(
+                            (std::filesystem::path(options.HardwarePath) / table).string());
+                        myElectricPropulsionSystemOptions.setThrusterMode(
+                            options.engine_type == 14 ? SpacecraftThrusterMode::Stepped2D :
+                            options.engine_type == 15 ? SpacecraftThrusterMode::SteppedHThrust1D :
+                                                        SpacecraftThrusterMode::SteppedHisp1D);
                         break;
-                    case 30:
-                        myElectricPropulsionSystemOptions.setThrusterMode(EMTG::SpacecraftThrusterMode::SteppedHThrust1D);
-                        break;
-                    case 31:
-                        myElectricPropulsionSystemOptions.setThrusterMode(EMTG::SpacecraftThrusterMode::SteppedLMdot1D);
-                        break;
-                    case 32:
-                        myElectricPropulsionSystemOptions.setThrusterMode(EMTG::SpacecraftThrusterMode::Poly2D);
-                        throw std::invalid_argument("User has selected engine_type 32: \"2D polynomial\". This engine type is not currently implemented in the phase transcriptions, although the spacecraft model does have it. Halting program.");
-                        break;
-                    default: //built-in thruster model
-
+                    }
+                    case 17:
+                        throw std::invalid_argument("engine_type 17 (2D polynomial) is not implemented by ElectricPropulsionSystem.");
+                    case 6: case 7: case 8: case 9:
+                    case 10: case 11: case 12: case 13:
+                    {
 #ifdef HAS_BUILT_IN_THRUSTERS
-                        //recover coefficients from hard-coded models, but remember that the coefficients were in the reverse order back then
+                        std::vector<double> temp_thrust_coefficients(7);
+                        std::vector<double> temp_mass_flow_coefficients(7);
+                        double temp_minP, temp_maxP;
                         myElectricPropulsionSystemOptions.setThrusterMode(EMTG::SpacecraftThrusterMode::Poly1D);
 
                         EMTG::Astrodynamics::get_thruster_coefficients_from_library(options,
@@ -205,6 +207,18 @@ namespace EMTG
                             temp_thrust_coefficients[0], temp_thrust_coefficients[1], temp_thrust_coefficients[2], temp_thrust_coefficients[3], temp_thrust_coefficients[4], temp_thrust_coefficients[5], temp_thrust_coefficients[6],
                             temp_mass_flow_coefficients[0], temp_mass_flow_coefficients[1], temp_mass_flow_coefficients[2], temp_mass_flow_coefficients[3], temp_mass_flow_coefficients[4], temp_mass_flow_coefficients[5], temp_mass_flow_coefficients[6]);
 
+                        // BIT3 and PPS5000 were fitted in watts. Poly1D and the power bounds
+                        // use kW, so a coefficient of degree n needs 1000^n.
+                        if (options.engine_type == 7 || options.engine_type == 12 || options.engine_type == 13)
+                        {
+                            double factor = 1.0;
+                            for (size_t i = 1; i < temp_thrust_coefficients.size(); ++i)
+                            {
+                                factor *= 1000.0;
+                                temp_thrust_coefficients[i] *= factor;
+                                temp_mass_flow_coefficients[i] *= factor;
+                            }
+                        }
                         myElectricPropulsionSystemOptions.setThrustCoefficients(temp_thrust_coefficients);
                         myElectricPropulsionSystemOptions.setMassFlowCoefficients(temp_mass_flow_coefficients);
 
@@ -215,6 +229,9 @@ namespace EMTG
 #endif //HAS_BUILT_IN_THRUSTERS
 
                         break;
+                    }
+                    default:
+                        throw std::invalid_argument("Unsupported engine_type " + std::to_string(options.engine_type));
                 }
 
                 //build a stage

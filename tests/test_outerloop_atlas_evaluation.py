@@ -108,6 +108,18 @@ def _build(tmp_path: Path, options: MissionOptions, source: Path, requested: dic
     return MissionOptions(str(output)), prepared
 
 
+@pytest.mark.parametrize("engine_type", [14, 15, 16])
+def test_mission_options_table_is_staged_for_current_engine_ids(tmp_path, engine_type):
+    options, source = _options_file(tmp_path, 2)
+    options.engine_type = engine_type
+    options.ThrottleTableFile = "NEXT_TT11_NewFrontiers_EOL_1_3_2017.ThrottleTable"
+    options.write_options_file(str(source), True)
+    built, _ = _build(tmp_path, options, source, {THRUST_SCALE: "0.75"})
+    staged = Path(built.HardwarePath) / built.ThrottleTableFile
+    assert built.engine_type == engine_type and staged.parent != HARDWARE
+    assert file_sha256(staged) == file_sha256(HARDWARE / options.ThrottleTableFile)
+
+
 def test_result_parser_retains_trialx_bounds_in_external_units():
     result = EMTGResultParser().parse(
         ROOT / "testatron" / "tests" / "global_mission_options"

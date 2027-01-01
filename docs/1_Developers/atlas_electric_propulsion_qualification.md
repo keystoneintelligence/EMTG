@@ -1,5 +1,8 @@
 # Electric-Propulsion Atlas Qualification
 
+For engine selection, required table inputs and changes to historical results,
+see [mission-options thruster models](mission_options_thrusters.md).
+
 ## Status
 
 The electric-propulsion Atlas baseline and nearby-hardware matrix is qualified
