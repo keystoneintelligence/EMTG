@@ -27,7 +27,7 @@ $exe = "_local/builds/windows-release/bin/EMTGv9.exe"
 python -m PyEMTG.PEATSA gui -e $exe -o _local/evm-live
 ```
 
-Use **My campaign** to set workers, rounds and seed policy. An existing run restores the original settings and lets you adjust worker count. **Pause** stops native work and preserves completed cases. **Resume & verify** checks the saved evidence and retries unfinished or failed work. Use a separate directory for a changed mission, solver budget, seed policy or executable.
+Use **My campaign** to set workers, rounds and seed policy. An existing run restores the original settings and lets you adjust worker count. **Pause** stops native work and preserves completed cases. Reopening reads the original reports and checks their hashes before showing results. If an attempt is missing or damaged, later rounds stay hidden until their parent selection can be verified. **Resume & verify** retries unfinished or failed work and reuses valid checkpoints. Use a separate directory for a changed mission, solver budget, seed policy or executable.
 
 The default live tutorial starts each case from its archived first-round vector. To see what the solver can recover without archived solutions, start from the shared tutorial guess. The following two commands run and then verify that study.
 

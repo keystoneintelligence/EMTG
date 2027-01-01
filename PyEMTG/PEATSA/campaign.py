@@ -45,9 +45,25 @@ def exclusive(root):
         yield
 
 
+def validate_outcome(row):
+    """Fail closed on inconsistent rows supplied through the public API."""
+    flag = row.get("converged")
+    status = row.get("optimality")
+    if flag is not None and type(flag) is not bool:
+        raise ValueError("Expected a boolean or unknown convergence flag")
+    if flag is True:
+        code = {"converged": 0, "acceptable": 1}.get(status)
+        if (row.get("feasible") is not True or "error" in row or row.get("source") != "solver"
+                or row.get("reason") != status or type(row.get("code")) is not int or row["code"] != code):
+            raise ValueError("Inconsistent IPOPT convergence evidence")
+    elif status not in (None, "unverified", "not_applicable"):
+        raise ValueError("Optimality requires a verified solver endpoint")
+
+
 def frontier(rows, maximize=False, *, require_converged=False):
     best = {}
     for row in sorted(rows, key=lambda r: (r["round"], r["case"])):
+        validate_outcome(row)
         if not row.get("feasible") or (require_converged and row.get("converged") is not True):
             continue
         index = row["case"]
@@ -83,6 +99,10 @@ def import_seeds(plan, phenotypes, seeds):
     return replace(plan, cases=tuple(cases))
 
 
+def attempt_key(plan_hash, iteration, index, parent, seed):
+    return content_hash([plan_hash, iteration, index, parent, seed and seed["vector"]])
+
+
 def checkpoint(path, root, key, metric):
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -97,9 +117,33 @@ def checkpoint(path, root, key, metric):
             folder = root / row["folder"]
             sidecar, = [name for name in row["artifacts"] if name.endswith(".result.json")]
             row.update(parse_report(folder / row["filename"], metric, folder / sidecar))
+        validate_outcome(row)
         return row
     except (OSError, ValueError, KeyError, TypeError):
         return None
+
+
+def saved_rows(plan, root):
+    """Recover verified attempts even if the summary was edited or publication was interrupted."""
+    rows, best = [], {}
+    plan_hash = content_hash(plan)
+    for iteration in range(plan.rounds):
+        directory = root / "results" / f"Iteration{iteration}"
+        if not directory.is_dir():
+            break
+        complete = True
+        for index in range(len(plan.cases)):
+            parent = plan.neighbor(index, best) if best else None
+            key = attempt_key(plan_hash, iteration, index, parent, best.get(parent))
+            row = checkpoint(directory / f"Case{index}.json", root, key, plan.metric)
+            if row is None:
+                complete = False
+            else:
+                rows.append(row)
+        if not complete:
+            break  # Later rounds depend on this round's seed selection.
+        best = frontier(rows, plan.maximize)
+    return rows
 
 
 def run(plan: Campaign, engine: Engine, output, *, workers=1, resume=False, cancel=None, progress=None,
@@ -140,7 +184,7 @@ def run(plan: Campaign, engine: Engine, output, *, workers=1, resume=False, canc
                     return None
                 parent = plan.neighbor(index, best) if best else None
                 seed = best.get(parent)
-                key = content_hash([identity["plan"], iteration, index, parent, seed and seed["vector"]])
+                key = attempt_key(identity["plan"], iteration, index, parent, seed)
                 path = directory / f"Case{index}.json"
                 saved = checkpoint(path, root, key, plan.metric)
                 if saved:

@@ -11,7 +11,7 @@ import webbrowser
 
 from PyEMTG.OuterLoop.canonical import content_hash
 
-from .campaign import run
+from .campaign import run, saved_rows
 from .report import page, snapshot
 from .studies import design, editable_axes
 
@@ -46,9 +46,7 @@ class Workspace:
                 raise ValueError("This output belongs to another study")
             if engine and identity["inputs"] != engine.identity():
                 raise ValueError("Campaign, solver or inputs changed. Choose a new output directory.")
-            summary = self.output / "summary.json"
-            if summary.exists():
-                self.rows = json.loads(summary.read_text(encoding="utf-8"))["rows"]
+            self.rows = saved_rows(self.plan, self.output)
             self.state = "Saved"
 
     def status(self):

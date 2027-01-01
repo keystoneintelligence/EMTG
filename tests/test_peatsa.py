@@ -134,8 +134,8 @@ def test_neighbor_excludes_diagonal_unavailable_and_incompatible(archive):
 def test_outerloop_seeds_roundtrip(tmp_path, archive):
     plan, rows = archive
     assert not frontier(rows, require_converged=True)
-    earlier = dict(rows[0], converged=True)
-    later = dict(earlier, round=1, score=0, converged=False)
+    earlier = dict(rows[0], converged=True, source="solver", reason="converged", optimality="converged", code=0)
+    later = dict(rows[0], round=1, score=0, converged=False)
     assert frontier([earlier, later], require_converged=True)[0] == earlier
     assert frontier([earlier, later])[0] == later
     phenotype = MissionPhenotype({}, (JourneyPhenotype("Earth", "Mars", ("Venus",), {"phase_type": 6}),))
@@ -145,6 +145,11 @@ def test_outerloop_seeds_roundtrip(tmp_path, archive):
     seed, = SeedInventory.from_file(path).values()
     assert seed.metadata["converged"] is None and seed.metadata["optimality"] == "unverified"
     limited = dict(later, reason="iteration_limit", code=-1, source="chaperone")
+    forged = dict(limited, converged=True, optimality="converged")
+    with pytest.raises(ValueError, match="convergence"):
+        export_seeds([forged], target, path, require_converged=True)
+    with pytest.raises(ValueError, match="convergence"):
+        publish(tmp_path, plan, [forged], "IPOPT")
     export_seeds([earlier, limited], target, path)
     selected, = SeedInventory.from_file(path).values()
     assert selected.metadata["converged"] is False and selected.metadata["code"] == -1
@@ -297,11 +302,16 @@ def test_interactive_grid_reopens_and_reuses_checkpoints(archive, tmp_path):
     workspace.start(dict(grid=grid, policy="nearest", rounds=2, workers=2))
     assert workspace.idle.wait(10)
     assert workspace.state == "Complete" and len(engine.calls) == 12
+    (tmp_path / "summary.json").write_text('{"rows":[{"feasible":true,"converged":true}]}')
     reopened = Workspace(batch, None, engine, tmp_path, 1, template)
+    assert len(reopened.rows) == 12 and not frontier(reopened.rows, require_converged=True)
     assert reopened.plan == workspace.plan
     reopened.start(dict(policy="nearest", rounds=2, workers=1))
     assert reopened.idle.wait(10)
     assert reopened.state == "Complete" and len(engine.calls) == 12
+    (tmp_path / reopened.rows[0]["folder"] / "evidence").write_text("corrupt")
+    recovered = Workspace(batch, None, engine, tmp_path, 1, template)
+    assert len(recovered.rows) == 5 and all(row["round"] == 0 for row in recovered.rows)
 
 
 def test_custom_case_generator_has_reproducible_local_randomness(archive):

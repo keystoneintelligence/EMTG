@@ -687,7 +687,8 @@ def test_modern_archive_warm_start_redecodes_and_reevaluates(tmp_path):
     assert all(result is not None for _, result in rows)
 
 
-def test_promote_embeds_the_optimized_vector_in_a_standalone_case(tmp_path):
+def test_promotion_and_exports_preserve_unconverged_vector_status(tmp_path):
+    import csv
     from MissionOptions import MissionOptions
 
     _, record, request = candidate(tmp_path)
@@ -700,7 +701,9 @@ def test_promote_embeds_the_optimized_vector_in_a_standalone_case(tmp_path):
         record.candidate_id,
         EvaluationStatus.FEASIBLE,
         "full",
-        metrics={"xdescriptions": descriptions, "decision_vector": vector},
+        metrics={"xdescriptions": descriptions, "decision_vector": vector,
+                 "optimizer_converged": False, "optimizer_optimality": "unverified",
+                 "optimizer_termination_reason": "iteration_limit", "optimizer_raw_solver_code": -1},
         artifacts={"options": str(source)},
     )
     store = CampaignStore(tmp_path / "promotion-run")
@@ -709,6 +712,17 @@ def test_promote_embeds_the_optimized_vector_in_a_standalone_case(tmp_path):
     output = promote_candidate(
         tmp_path / "promotion-run", record.candidate_id, allow_stale_context=True
     )
+    provenance = json.loads(output.with_suffix(output.suffix + ".provenance.json").read_text())
+    assert provenance["optimizer"]["converged"] is False
+    paths = export_run(tmp_path / "promotion-run", legacy=False)
+    for name in ("all_csv", "population_csv"):
+        with Path(paths[name]).open(newline="", encoding="utf-8") as stream:
+            row, = csv.DictReader(stream)
+        assert row["optimizer_converged"] == "False" and row["optimizer_optimality"] == "unverified"
+        assert row["optimizer_termination_reason"] == "iteration_limit"
+    inventory, _ = SeedInventory.discover([Path(paths["all_jsonl"]).parent])
+    seed, = inventory.values()
+    assert seed.metadata["converged"] is False and seed.metadata["code"] == -1
     promoted = MissionOptions(str(output))
     assert promoted.success == 1
     assert promoted.run_inner_loop == 0

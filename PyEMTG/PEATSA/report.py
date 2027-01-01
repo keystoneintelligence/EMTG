@@ -4,10 +4,13 @@ import io
 import json
 from pathlib import Path
 
-from .campaign import atomic, frontier, save
+from .campaign import atomic, frontier, save, validate_outcome
 
 
 def snapshot(plan, rows, source):
+    rows = list(rows)
+    for row in rows:
+        validate_outcome(row)
     return dict(source=source, metric=plan.metric, maximize=plan.maximize, cases=len(plan.cases),
                 initial=plan.cases[0].initial_source,
                 rounds=plan.rounds, mode=plan.mode.name, axes=list(plan.cases[0].coordinates),
