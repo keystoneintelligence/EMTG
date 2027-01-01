@@ -106,7 +106,10 @@ def test_registry_definition_contract_and_stable_order():
         (0, CONSTANT_THRUST, THRUST_SCALE),
         (3, THRUST_SCALE, CONSTANT_THRUST),
         (5, THRUST_SCALE, CONSTANT_THRUST),
-        (30, THRUST_SCALE, CONSTANT_THRUST),
+        (13, THRUST_SCALE, CONSTANT_THRUST),
+        (14, THRUST_SCALE, CONSTANT_THRUST),
+        (15, THRUST_SCALE, CONSTANT_THRUST),
+        (16, THRUST_SCALE, CONSTANT_THRUST),
     ),
 )
 def test_mode2_discovers_effective_constant_fixed_polynomial_and_throttle_models(
@@ -115,11 +118,11 @@ def test_mode2_discovers_effective_constant_fixed_polynomial_and_throttle_models
     mission = options()
     mission.SpacecraftModelInput = 2
     mission.engine_type = engine_type
-    mission.ThrottleTableFile = "empty.ThrottleTable"
+    mission.ThrottleTableFile = "NEXT_TT11_NewFrontiers_EOL_1_3_2017.ThrottleTable"
     found = resolved(anchor(mission))
     assert found[available].availability is ParameterAvailability.AVAILABLE
     assert found[unavailable].availability is ParameterAvailability.UNAVAILABLE
-    assert found[available].provenance["thruster_mode"] == {0: 0, 3: 1, 5: 3, 30: 4}[engine_type]
+    assert found[available].provenance["thruster_mode"] == {0: 0, 3: 1, 5: 3, 13: 3, 14: 9, 15: 4, 16: 6}[engine_type]
     assert found[BOL_POWER].mutation_target == "MissionOptions.power_at_1_AU"
 
 
@@ -437,7 +440,13 @@ def test_missing_selected_records_and_throttle_tables_fail_discovery():
 
     mission = options()
     mission.SpacecraftModelInput = 2
-    mission.engine_type = 30
+    for engine in (17, 29, 30, 31, 32):
+        mission.engine_type = engine
+        with pytest.raises(ParameterRegistryError, match=f"engine_type {engine}"):
+            anchor(mission)
+    mission.engine_type = 15
+    with pytest.raises(ParameterRegistryError, match="ThrottleTableFile"):
+        anchor(mission)
     mission.ThrottleTableFile = "missing.ThrottleTable"
     with pytest.raises(ParameterRegistryError, match="cannot resolve"):
         anchor(mission)

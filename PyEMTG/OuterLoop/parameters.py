@@ -561,24 +561,31 @@ def _mission_options_power_system(options: object) -> PowerSystemRecord:
     )
 
 
+# Mission option IDs differ from the SpacecraftThrusterMode values.
+MISSION_TABLE_MODES = {14: 9, 15: 4, 16: 6}
+
+
 def _effective_mode_for_engine_type(engine_type: int) -> int:
-    mapping = {0: 0, 3: 1, 5: 3, 30: 4, 31: 5}
-    unsupported = {1, 2, 4, 29, 32}
-    if engine_type in unsupported:
+    if 5 <= engine_type <= 13:  # custom and built-in Poly1D fits
+        return 3
+    mapping = {0: 0, 3: 1, **MISSION_TABLE_MODES}
+    if engine_type not in mapping:
         raise ParameterRegistryError(f"engine_type {engine_type} is not executable in current EMTG")
-    # The current factory maps included legacy built-in engines to Poly1D.
-    return mapping.get(engine_type, 3)
+    return mapping[engine_type]
 
 
 def _mission_options_propulsion_system(options: object) -> PropulsionSystemRecord:
     engine_type = int(getattr(options, "engine_type"))
     mode = _effective_mode_for_engine_type(engine_type)
+    table = str(getattr(options, "ThrottleTableFile")) if engine_type in MISSION_TABLE_MODES else "none"
+    if Path(table).name == "empty.ThrottleTable":
+        raise ParameterRegistryError(f"engine_type {engine_type} requires a real ThrottleTableFile")
     power_bounds = tuple(getattr(options, "engine_input_power_bounds"))
     if len(power_bounds) != 2:
         raise ParameterRegistryError("engine_input_power_bounds must have two values")
     return PropulsionSystemRecord(
         "ElectricPropulsionSystemFromMissionOptions", mode,
-        str(getattr(options, "ThrottleTableFile")), Decimal(0),
+        table, Decimal(0),
         int(getattr(options, "number_of_electric_propulsion_systems")),
         decimal_value(power_bounds[0], where="engine power lower"),
         decimal_value(power_bounds[1], where="engine power upper"),

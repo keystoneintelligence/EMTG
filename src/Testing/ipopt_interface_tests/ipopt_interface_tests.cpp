@@ -1421,11 +1421,17 @@ namespace
 
 void test_mbh_evaluation_failures();
 void test_hyperbolic_kepler();
+void test_thruster_models();
 
 int main(int argc, char* argv[])
 {
     try
     {
+        if (argc == 2 && std::string(argv[1]) == "--thruster-models")
+        {
+            test_thruster_models();
+            return 0;
+        }
         if (argc == 2 && std::string(argv[1]) == "--scaling")
         {
             test_scalatron_rows();

@@ -90,7 +90,7 @@ class ConventionalHardwarePanel(wx.Panel):
                        '14: 2D Throttle-Table optimization',
                        '15: 1D Throttle-Table optimization (high-Thrust set)',
                        '16: 1D Throttle-Table optimization (high-Isp set)',
-                       '17: 2D polynomial fit (from throttle table)']
+                       '17: 2D polynomial fit (unsupported)']
 
         self.cmbengine_type = wx.ComboBox(self, -1, choices = enginetypes, style=wx.CB_READONLY)
 
@@ -802,7 +802,7 @@ class ConventionalHardwarePanel(wx.Panel):
                     self.txtthrottle_table.Show(False)
                     self.btnthrottle_table_default.Show(False)
                 else:
-                    #hard-coded thrust model
+                    uses_table = self.missionoptions.engine_type in (14, 15, 16)
                     self.lblnumber_of_electric_propulsion_systems.Show(True)
                     self.lblthrust_scale_factor.Show(True)
                     self.lblThrust.Show(False)
@@ -811,15 +811,15 @@ class ConventionalHardwarePanel(wx.Panel):
                     self.lbluser_defined_engine_efficiency.Show(False)
                     self.lblengine_input_thrust_coefficients.Show(False)
                     self.lblengine_input_mass_flow_rate_coefficients.Show(False)
-                    self.lblengine_input_power_bounds.Show(False)
+                    self.lblengine_input_power_bounds.Show(uses_table)
                     self.txtnumber_of_electric_propulsion_systems.Show(True)
                     self.txtthrust_scale_factor.Show(True)
                     self.txtThrust.Show(False)
                     self.txtIspLT.Show(False)
                     self.txtIspLT_minimum.Show(False)
                     self.txtuser_defined_engine_efficiency.Show(False)
-                    self.txtengine_input_power_bounds_lower.Show(False)
-                    self.txtengine_input_power_bounds_upper.Show(False)
+                    self.txtengine_input_power_bounds_lower.Show(uses_table)
+                    self.txtengine_input_power_bounds_upper.Show(uses_table)
                     self.lblengine_coefficient_spacer.Show(False)
                     self.lblengine_coefficient0.Show(False)
                     self.lblengine_coefficient1.Show(False)
@@ -844,14 +844,9 @@ class ConventionalHardwarePanel(wx.Panel):
                     self.txtengine_input_mass_flow_rate_coefficients6.Show(False)
 
                     #throttle table options
-                    if self.missionoptions.engine_type in [29, 30, 31, 32]:
-                        self.lblthrottle_table.Show(True)
-                        self.txtthrottle_table.Show(True)
-                        self.btnthrottle_table_default.Show(True)
-                    else:
-                        self.lblthrottle_table.Show(False)
-                        self.txtthrottle_table.Show(False)
-                        self.btnthrottle_table_default.Show(False)
+                    self.lblthrottle_table.Show(uses_table)
+                    self.txtthrottle_table.Show(uses_table)
+                    self.btnthrottle_table_default.Show(uses_table)
            
             needChemIsp = False
             for Journey in self.missionoptions.Journeys:
@@ -1044,12 +1039,12 @@ class ConventionalHardwarePanel(wx.Panel):
 
     def Changethrottle_table(self, e):
         e.Skip()
-        self.missionoptions.throttle_table = self.txtthrottle_table.GetValue()
+        self.missionoptions.ThrottleTableFile = self.txtthrottle_table.GetValue().strip()
         self.update()
 
     def ClickThrottleTableDefaultButton(self, e):
         e.Skip()
-        self.missionoptions.throttle_table = self.parent.parent.Parent.default_thruster_file
+        self.missionoptions.ThrottleTableFile = self.parent.parent.Parent.default_thruster_file
         self.update()
 
     def Changepower_at_1_AU(self, e):

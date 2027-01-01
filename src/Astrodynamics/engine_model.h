@@ -18,6 +18,7 @@
 
 //EMTGv8 thruster library
 #include "missionoptions.h"
+#include <stdexcept>
 
 #pragma once
 
@@ -47,14 +48,11 @@ namespace EMTG
             static const double min_power[] = { 2.7, 0.055, 0.0963, 0.0963, 0.64, 0.64, 2.5, 2.5 };
             static const double max_power[] = { 13.1, 0.075, 0.544, 0.544, 7.33, 7.33, 5, 4.5 };
             
-            // need to adjust the index to account for non-engine options (0-5 & 14-17)
-            // options.engine_type = 6 corresponds to the first item in each of these arrays
-            // options.engine_type > 13 means you are using options beyond these default thrusters
-            int k = 0;
-            if (options.engine_type < 13 && options.engine_type > 5)
-            {
-                k = options.engine_type - 6;
-            }
+            // Only the eight named polynomial models have library rows.
+            if (options.engine_type < 6 || options.engine_type > 13)
+                throw std::invalid_argument("No built-in polynomial for engine_type "
+                    + std::to_string(options.engine_type) + ". Expected 6 through 13.");
+            const int k = options.engine_type - 6;
 
             /* For these arrays :
                 0: AEPS_High_Thrust_and_Isp
@@ -67,7 +65,7 @@ namespace EMTG
                 7: PPS5000_High_Isp
             */
 
-            //first, the coefficients for thrust (thrust in mN, power in W)
+            // Thrust in mN. Preserve the original fit units here.
             static const double Ht[] = { 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 };
             static const double Gt[] = { -1.147443E-02, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 };
             static const double Et[] = { 4.845195E-01, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 };
@@ -76,7 +74,7 @@ namespace EMTG
             static const double Bt[] = { -8.491459E+01, 3.685710E-02, -2.374800E-01, 9.136610E+00, 5.829300E+01, 2.616480E+01, 1.027110E-01, 8.750000E-02 };
             static const double At[] = { 1.504258E+02, -1.021140E+00, 1.458520E+00, -6.576110E+00, -1.339446E+01, 9.190150E+00, -6.545450E+01, -5.750000E+01 };
 
-            //next, the coefficients for mass flow rate (mdot in mg/s, power in W)
+            // Mass flow rate in mg/s.
             static const double Hf[] = { 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 };
             static const double Gf[] = { 1.375908E-04, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 };
             static const double Ef[] = { -1.125028E-02, 8.943030E-08, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 };
