@@ -17,196 +17,211 @@
 // governing permissions and limitations under the License.
 
 #include "Propulator.h"
-
-#include "EMTG_Matrix.h"
-
+#include "../Executable/RuntimeData.h"
+#include "SpiceUsr.h"
 #include <boost/algorithm/string.hpp>
+#include <cmath>
+#include <iomanip>
 #include <iostream>
+#include <limits>
+
+namespace
+{
+    namespace fs = std::filesystem;
+    using Matrix = EMTG::math::Matrix<double>;
+
+    void usage(std::ostream& out)
+    {
+        out << "PropulatorDriver MISSION.emtgopt INPUT.csv OUTPUT.csv [STM.csv]\n"
+            << "Rows: JD, journey (zero based), duty, step [s], x,y,z [km], vx,vy,vz [km/s], "
+               "mass [kg], [ux,uy,uz,] duration [s]\n"
+            << "Use signed duration for forward/backward propagation. Omit controls to coast.\n"
+            << "STM.csv contains one row-major 14 x 14 matrix per input row.\n";
+    }
+
+    struct Request
+    {
+        size_t journey;
+        double duty, step, duration, jd;
+        Matrix state = Matrix(10, 1, 0.0);
+        Matrix control = Matrix(3, 1, 0.0);
+        bool controlled;
+    };
+
+    Request parse(const std::string& line)
+    {
+        std::vector<std::string> fields;
+        if (line.find(',') == std::string::npos)
+            boost::split(fields, line, boost::is_any_of(" \t"), boost::token_compress_on);
+        else
+            boost::split(fields, line, boost::is_any_of(","));
+        if (fields.size() != 12 && fields.size() != 15)
+            throw std::invalid_argument("Expected 12 coast or 15 controlled columns");
+
+        std::vector<double> values;
+        for (auto& field : fields)
+        {
+            boost::trim(field);
+            std::istringstream stream(field);
+            double value;
+            if (!(stream >> value) || !stream.eof() || !std::isfinite(value))
+                throw std::invalid_argument("Invalid number at column " + std::to_string(values.size() + 1));
+            values.push_back(value);
+        }
+        Request request;
+        request.jd = values[0];
+        request.state(7) = (request.jd - 2400000.5) * 86400.0;
+        if (!std::isfinite(request.state(7)))
+            throw std::invalid_argument("Epoch is out of range");
+        if (values[1] < 0 || values[1] > std::numeric_limits<int>::max() || std::floor(values[1]) != values[1])
+            throw std::invalid_argument("Journey must be a nonnegative integer");
+        request.journey = static_cast<size_t>(values[1]);
+        request.duty = values[2];
+        request.step = values[3];
+        request.duration = values.back();
+        if (request.duty < 0 || request.duty > 1)
+            throw std::invalid_argument("Duty cycle must be in [0,1]");
+        if (request.step <= 0 || std::abs(request.duration) - request.step == std::abs(request.duration))
+            throw std::invalid_argument("Integration step must be positive and large enough to advance time");
+        for (size_t k = 0; k < 7; ++k)
+            request.state(k) = values[k + 4];
+        if (values[10] <= 0 || std::hypot(values[4], values[5], values[6]) == 0.0)
+            throw std::invalid_argument("Mass and radial distance must be positive");
+        request.controlled = fields.size() == 15;
+        if (request.controlled)
+        {
+            if (std::hypot(values[11], values[12], values[13]) > 1.0 + 1.0e-12)
+                throw std::invalid_argument("Control magnitude exceeds 1");
+            for (size_t k = 0; k < 3; ++k)
+                request.control(k) = values[11 + k];
+        }
+        return request;
+    }
+
+    void checkDestination(const fs::path& output, const fs::path& other)
+    {
+        if (fs::weakly_canonical(output) == fs::weakly_canonical(other)
+            || (fs::exists(output) && fs::exists(other) && fs::equivalent(output, other)))
+            throw std::invalid_argument("Input, mission and output paths must be distinct");
+        if (fs::exists(output) && !fs::is_regular_file(output))
+            throw std::invalid_argument("Expected an output file: " + output.string());
+    }
+}
 
 int main(int argc, char* argv[])
 {
+    size_t lineNumber = 0;
     try
     {
-        std::cout << "Propulation starting" << std::endl;
-
-        //parse the options file
-        std::string options_file_name;
-        std::string input_states_file_name;
-        std::string output_states_file_name;
-        std::string output_STM_file_name;
-        bool printSTM = false;
-        if (argc == 4 || argc == 5)
+        if (argc == 2 && std::string(argv[1]) == "--version")
         {
-            options_file_name.assign(argv[1]);
-            input_states_file_name.assign(argv[2]);
-            output_states_file_name.assign(argv[3]);
-
-            if (argc == 5)
-            {
-                output_STM_file_name.assign(argv[4]);
-                printSTM = true;
-            }
+            std::cout << "PropulatorDriver " << EMTG_VERSION << '\n';
+            return 0;
         }
-        else
+        if (argc == 2 && std::string(argv[1]) == "--help")
         {
-            std::cout << "Syntax is PropulatorDriver OptionsFilePath InputStatesFilePath OutputStatesFilePath [OutputSTMFilePath]" << std::endl;
-            std::cout << "input columns are:" << std::endl;
-            std::cout << "#JD, journey, duty cycle, step size [sec], x [km], y [km], z [km], xdot [km/s], ydot [km/s], zdot [km/s], mass [kg], [ux, uy, uz,] propagation time [sec]" << std::endl;
+            usage(std::cout);
+            return 0;
+        }
+        if (argc != 4 && argc != 5)
+        {
+            usage(std::cerr);
             return 2;
         }
 
-        //parse the input file
-        std::vector< EMTG::math::Matrix<double> > InputStateLines;
-        std::vector< EMTG::math::Matrix<double> > ControlVectorLines;
-        std::vector<double> PropagationTimes;
-        std::string inputLine;
-        std::ifstream inputfile(input_states_file_name);
-        if (!inputfile)
-            throw std::runtime_error("Cannot open Propulator input file");
-        std::vector<double> dutyCycle;
-        std::vector<double> stepSize;
-        std::vector<int> journeyIndex;
+        const bool needSTM = argc == 5;
+        for (int i = 3; i < argc; ++i)
+            for (int j = 1; j < i; ++j)
+                checkDestination(argv[i], argv[j]);
 
-        while (EMTG::file_utilities::safeGetline(inputfile, inputLine))
+        std::ifstream input(argv[2]);
+        if (!input)
+            throw std::runtime_error("Cannot open input file " + std::string(argv[2]));
+        EMTG::Propulator::Propulator engine;
+        engine.initialize(argv[1], EMTG::runtime::executable_directory(argv[0]));
+
+        // Only publish results after the entire batch has propagated successfully.
+        std::stringstream states, matrices;
+        states << std::setprecision(std::numeric_limits<double>::max_digits10)
+               << "#States output from propulator\n\n"
+               << "JD, x [km], y [km], z [km], xdot [km/s], ydot [km/s], zdot [km/s], mass [kg]\n";
+        matrices << std::setprecision(std::numeric_limits<double>::max_digits10)
+                 << "#STM output from propulator\nrow ordered, i.e. each line goes [first row, second row, ...]\n\n";
+        std::string line;
+        size_t count = 0;
+        bool header = false;
+        while (std::getline(input, line))
         {
-            boost::trim(inputLine);
-            if (inputLine.size() > 0)
+            ++lineNumber;
+            boost::trim(line);
+            if (line.empty() || line.front() == '#')
+                continue;
+            if (!count && !header && boost::istarts_with(line, "JD,"))
             {
-                if (!(inputLine.front() == *"#"))
-                {
-                    std::vector<std::string> linecell;
-                    boost::split(linecell, inputLine, boost::is_any_of(" ,"), boost::token_compress_on);
-
-                    if (linecell.size() == 12 || linecell.size() == 15)
-                    {
-                        //epoch, x, y, z, xdot, ydot, zdot, mass, u_x, u_y, u_z, propagationTime
-                        size_t cellIndex = 0;
-                        EMTG::math::Matrix<double> inputStateLine(10, 1, 0.0);
-                        EMTG::math::Matrix<double> inputControlLine(3, 1, 0.0);
-
-                        //epoch
-                        double JDepoch = std::stod(linecell[cellIndex++]);
-                        inputStateLine(7) = (JDepoch - 2400000.5) * 86400.0;
-
-                        //journey, duty cycle, and step size
-                        journeyIndex.push_back(std::stoi(linecell[cellIndex++]));
-                        dutyCycle.push_back(std::stod(linecell[cellIndex++]));
-                        stepSize.push_back(std::stod(linecell[cellIndex++]));
-
-                        //state
-                        for (size_t stateIndex = 0; stateIndex < 7; ++stateIndex)
-                            inputStateLine(stateIndex) = std::stod(linecell[cellIndex++]);
-
-                        InputStateLines.push_back(inputStateLine);
-
-
-                        if (linecell.size() == 15)
-                        {
-                            for (size_t controlIndex = 0; controlIndex < 3; ++controlIndex)
-                                inputControlLine(controlIndex) = std::stod(linecell[cellIndex++]);
-
-                            ControlVectorLines.push_back(inputControlLine);
-                        }
-                        else
-                            ControlVectorLines.push_back(EMTG::math::Matrix<double>(1, 1, 0.0));
-
-                        PropagationTimes.push_back(std::stod(linecell[cellIndex++]));
-
-                    }
-                    else
-                    {
-                        throw std::invalid_argument("Expected 12 or 15 fields in Propulator input");
-                    }
-                }
+                header = true;
+                continue;
             }
-        }//end loop over lines in file
-
-        //instantiate a propulator
-        EMTG::Propulator::Propulator myPropulator(options_file_name);
-
-        //run the propulator
-        EMTG::math::Matrix<double> OutputState(10, 1, 0.0);
-        std::ofstream outputfile(output_states_file_name, std::ios::trunc);
-        outputfile.exceptions(std::ios::badbit | std::ios::failbit);
-        outputfile << "#States output from propulator" << std::endl;
-
-        outputfile << std::endl;
-        outputfile << "JD, x [km], y [km], z [km], xdot [km/s], ydot [km/s], zdot [km/s], mass [kg]" << std::endl;
-
-        std::ofstream STMfile;
-        if (printSTM)
-        {
-            STMfile = std::ofstream(output_STM_file_name, std::ios::trunc);
-            STMfile.exceptions(std::ios::badbit | std::ios::failbit);
-            STMfile << "#STM output from propulator" << std::endl;
-            STMfile << "row ordered, i.e. each line goes [first row, second row, ...]" << std::endl;
-            STMfile << std::endl;
+            const auto request = parse(line);
+            engine.setJourneyIndex(request.journey);
+            engine.setStepSize(request.step);
+            Matrix result(10, 1, 0.0);
+            if (request.controlled)
+                engine.propulate(request.state, request.control, request.duty, request.duration, result, needSTM);
+            else
+                engine.propulate(request.state, request.duration, result, needSTM);
+            if (failed_c())
+                throw std::runtime_error("SPICE failed during propagation, check kernel coverage");
+            for (size_t k = 0; k < 10; ++k)
+                if (!std::isfinite(result(k)))
+                    throw std::runtime_error("Nonfinite propagated state");
+            if (result(6) <= 0.0)
+                throw std::runtime_error("Nonpositive propagated mass");
+            const double jd = result(7) / 86400.0 + 2400000.5;
+            if (std::abs(jd - (request.jd + request.duration / 86400.0)) > 1e-6)
+                throw std::runtime_error("Propagated epoch does not match duration");
+            states << jd;
+            for (size_t k = 0; k < 7; ++k)
+                states << ", " << result(k);
+            states << '\n';
+            if (needSTM)
+            {
+                const auto stm = engine.getSTM();
+                for (size_t i = 0; i < 14; ++i)
+                    for (size_t j = 0; j < 14; ++j)
+                    {
+                        if (!std::isfinite(stm(i,j)))
+                            throw std::runtime_error("Nonfinite state transition matrix");
+                        matrices << (i || j ? ", " : "") << stm(i,j);
+                    }
+                matrices << '\n';
+            }
+            ++count;
         }
-
-        for (size_t caseIndex = 0; caseIndex < InputStateLines.size(); ++caseIndex)
+        if (input.bad() || !count)
+            throw std::runtime_error("Unreadable or empty propagation batch");
+        lineNumber = 0;
+        std::ofstream output, stmFile;
+        output.exceptions(std::ios::badbit | std::ios::failbit);
+        stmFile.exceptions(std::ios::badbit | std::ios::failbit);
+        if (needSTM)
+            stmFile.open(argv[4]);
+        output.open(argv[3]);
+        if (needSTM)
         {
-
-            myPropulator.setJourneyIndex(journeyIndex[caseIndex]);
-            if (stepSize[caseIndex] > 0.0)
-                myPropulator.setStepSize(stepSize[caseIndex]);
-
-            if (ControlVectorLines[caseIndex].get_n() > 1) //propagate with control
-            {
-                if (dutyCycle[caseIndex] < 1.0e-10)
-                {
-                    myPropulator.propulate(InputStateLines[caseIndex],
-                        PropagationTimes[caseIndex],
-                        OutputState,
-                        printSTM);
-                }
-                else
-                {
-                    myPropulator.propulate(InputStateLines[caseIndex],
-                        ControlVectorLines[caseIndex],
-                        dutyCycle[caseIndex],
-                        PropagationTimes[caseIndex],
-                        OutputState,
-                        printSTM);
-                }
-            }
-            else //propagate without control
-            {
-                myPropulator.propulate(InputStateLines[caseIndex],
-                    PropagationTimes[caseIndex],
-                    OutputState,
-                    printSTM);
-            }
-            outputfile.precision(17);
-            outputfile << OutputState(7) / 86400.0 + 2400000.5;
-            for (size_t stateIndex = 0; stateIndex < 7; ++stateIndex)
-                outputfile << ", " << OutputState(stateIndex);
-            outputfile << std::endl;
-
-            if (printSTM)
-            {
-                EMTG::math::Matrix<double> STM = myPropulator.getSTM();
-                for (size_t i = 0; i < STM.get_n(); ++i)
-                {
-                    for (size_t j = 0; j < STM.get_m(); ++j)
-                    {
-                        STMfile << STM(i, j);
-
-                        if (!(i == STM.get_n() - 1 && j == STM.get_m() - 1)) //if we're not the last entry, write a comma
-                            STMfile << ", ";
-                    }
-                }
-                STMfile << std::endl;
-            }
-        }//end loop over cases
-
-
-        std::cout << "Propulation complete." << std::endl;
+            stmFile << matrices.rdbuf();
+            stmFile.close();
+        }
+        output << states.rdbuf();
+        output.close();
+        std::cout << "Propagated " << count << " state(s).\n";
+        return 0;
     }
-    catch (const std::exception& exception)
+    catch (const std::exception& error)
     {
-        std::cout << "Propulator failed with error:" << std::endl;
-        std::cout << exception.what() << std::endl;
+        std::cerr << "Propulator failed";
+        if (lineNumber)
+            std::cerr << " at input line " << lineNumber;
+        std::cerr << ": " << error.what() << '\n';
         return 1;
     }
-    return 0;
 }

@@ -70,19 +70,23 @@ namespace EMTG
 
             this->stageIndex = stageIndex;
 
+            if (this->stageIndex >= this->mySpacecraft->getNumberOfStages())
+                throw std::invalid_argument("No spacecraft stage for journey " + std::to_string(journeyIndex));
             if (this->myJourneyOptions->stage_before_arrival)
+                ++stageIndex;
+            if (this->myJourneyOptions->stage_after_arrival)
                 ++stageIndex;
 
             //dynamics and propagator
             //acceleration model object
-            std::vector<std::string> dummy_Xdescriptions;
+
             this->mySpacecraftAccelerationModel = new Astrodynamics::SpacecraftAccelerationModel(this->myOptions,
                 this->myJourneyOptions,
                 this->myUniverse,
-                &dummy_Xdescriptions,
+                &this->descriptions,
                 this->mySpacecraft,
                 14); // STM dimension
-                
+
             this->mySpacecraftAccelerationModel->setDutyCycle(1.0);
 
             //EOM
@@ -116,74 +120,53 @@ namespace EMTG
 
         }//end destructor
 
-        void PropulatorJourney::propulate(const math::Matrix<double>& InputState,
-            const math::Matrix<double>& ControlVector,
-            const double& DutyCycle,
-            const double& propagationTime,
-            math::Matrix<double>& OutputState,
-            const bool& needSTM)
+        void PropulatorJourney::integrate(const double seconds, const math::Matrix<double>* control,
+                                          const double duty, const bool needSTM)
         {
-            this->StateBeforePropagation.shallow_copy(InputState);
+            mySpacecraft->setActiveStage(stageIndex);
+            mySpacecraftAccelerationModel->setDutyCycle(duty);
+            myPropagator->setCurrentEpoch(StateBeforePropagation(7));
+            myPropagator->setIndexOfEpochInStateVec(7);
+            myPropagator->setCurrentIndependentVariable(StateBeforePropagation(7));
+            if (control)
+                myPropagator->propagate(seconds, *control, needSTM);
+            else
+                myPropagator->propagate(seconds, needSTM);
+        }
 
-            //rotate to ICRF
-
-            //propagate
-            if (this->myOptions->duty_cycle_type == DutyCycleType::Averaged || DutyCycle > 0.999)
-            {
-                this->mySpacecraftAccelerationModel->setDutyCycle(DutyCycle);
-
-                this->myPropagator->setCurrentEpoch(InputState(7));
-                this->myPropagator->setIndexOfEpochInStateVec(7);
-                this->myPropagator->setCurrentIndependentVariable(InputState(7));
-
-                this->myPropagator->propagate(propagationTime, ControlVector, needSTM);
-            }
+        void PropulatorJourney::propulate(const math::Matrix<double>& InputState,
+            const math::Matrix<double>& ControlVector, const double& DutyCycle,
+            const double& propagationTime, math::Matrix<double>& OutputState, const bool& needSTM)
+        {
+            if (!(DutyCycle >= 0.0 && DutyCycle <= 1.0))
+                throw std::invalid_argument("Duty cycle must be between 0 and 1");
+            StateBeforePropagation = InputState;
+            if (DutyCycle == 0.0)
+                integrate(propagationTime, nullptr, 1.0, needSTM);
+            else if (myOptions->duty_cycle_type == DutyCycleType::Averaged || DutyCycle == 1.0)
+                integrate(propagationTime, &ControlVector, DutyCycle, needSTM);
             else
             {
-                //propagate with thrust
-                this->mySpacecraftAccelerationModel->setDutyCycle(1.0);
-
-                this->myPropagator->setCurrentEpoch(InputState(7));
-                this->myPropagator->setIndexOfEpochInStateVec(7);
-                this->myPropagator->setCurrentIndependentVariable(InputState(7));
-
-                this->myPropagator->propagate(propagationTime * DutyCycle, ControlVector, needSTM);
-
-                math::Matrix<double> ThrustSTM = this->STM;
-
-                //propagate without thrust
-                this->StateBeforePropagation.shallow_copy(this->StateAfterPropagation);
-
-                this->myPropagator->setCurrentEpoch(StateBeforePropagation(7));
-                this->myPropagator->setIndexOfEpochInStateVec(7);
-                this->myPropagator->setCurrentIndependentVariable(StateBeforePropagation(7));
-
-                this->myPropagator->propagate(propagationTime * (1.0 - DutyCycle), needSTM);
-
-                this->STM = ThrustSTM * this->STM;
+                // The inverse of thrust followed by coast is backward coast followed by backward thrust.
+                const double thrust = propagationTime * DutyCycle;
+                const double coast = propagationTime - thrust;
+                const bool forward = propagationTime >= 0.0;
+                integrate(forward ? thrust : coast, forward ? &ControlVector : nullptr, 1.0, needSTM);
+                const auto first = STM;
+                StateBeforePropagation = StateAfterPropagation;
+                integrate(forward ? coast : thrust, forward ? nullptr : &ControlVector, 1.0, needSTM);
+                if (needSTM)
+                    STM = STM * first;
             }
-
-            //rotate from ICRF
-
-            OutputState.shallow_copy(this->StateAfterPropagation);
+            OutputState = StateAfterPropagation;
         }
 
         void PropulatorJourney::propulate(const math::Matrix<double>& InputState,
-            const double& propagationTime,
-            math::Matrix<double>& OutputState,
-            const bool& needSTM)
+            const double& propagationTime, math::Matrix<double>& OutputState, const bool& needSTM)
         {
-            this->StateBeforePropagation = InputState;
-
-            //propagate
-
-            this->myPropagator->setCurrentEpoch(InputState(7));
-            this->myPropagator->setIndexOfEpochInStateVec(7);
-            this->myPropagator->setCurrentIndependentVariable(InputState(7));
-
-            this->myPropagator->propagate(propagationTime, needSTM);
-
-            OutputState = this->StateAfterPropagation;
+            StateBeforePropagation = InputState;
+            integrate(propagationTime, nullptr, 1.0, needSTM);
+            OutputState = StateAfterPropagation;
         }
-    }//close namespace Propulator
-}//close namespace EMTG
+    }
+}

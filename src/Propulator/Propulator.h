@@ -56,7 +56,8 @@ namespace EMTG
 
             ~Propulator();
 
-            void initialize(const std::string& options_file_name);
+            void initialize(const std::string& options_file_name,
+                            const std::filesystem::path& executableDirectory = {});
 
             void setJourneyIndex(const size_t& journeyIndex)
             {
@@ -114,7 +115,7 @@ namespace EMTG
 #ifdef PROPULATOR_PYTHON_INTERFACE
 		BOOST_PYTHON_MODULE(propulator)
 		{
-			boost::python::class_<Propulator>("propulator", boost::python::init<std::string>())
+			boost::python::class_<Propulator, boost::noncopyable>("propulator", boost::python::init<std::string>())
 											  .def("propulateThrust", &Propulator::propulateThrust)
 											  .def("propulateCoast", &Propulator::propulateCoast)
 											  .def("getSTM", &Propulator::getpythonSTM)

@@ -1,0 +1,19 @@
+#EMTGv9 .emtgopt file version 2
+# Sun-centered point mass with a constant 0.25 N electric engine.
+mission_name propulator_example
+background_mode 1
+ephemeris_source 0
+propagatorType 1
+integratorType 1
+engine_type 0
+Thrust 0.25
+IspLT 3000
+duty_cycle_type 0
+maximum_mass 500
+perturb_SRP 0
+perturb_thirdbody 0
+trackACS 0
+BEGIN_JOURNEY
+journey_central_body Sun
+destination_list -1 -1
+END_JOURNEY

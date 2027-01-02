@@ -6,6 +6,13 @@ install(TARGETS EMTGv9
 
 if(TARGET PropulatorDriver)
     install(TARGETS PropulatorDriver RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}" COMPONENT Runtime)
+    install(FILES "${PROJECT_SOURCE_DIR}/PyEMTG/__init__.py" "${PROJECT_SOURCE_DIR}/PyEMTG/Propulator.py"
+        DESTINATION "python/PyEMTG" COMPONENT Runtime)
+    install(FILES "${PROJECT_SOURCE_DIR}/docs/0_Users/propulator.md"
+        DESTINATION "${CMAKE_INSTALL_DATADIR}/emtg" COMPONENT Runtime)
+    install(DIRECTORY "${PROJECT_SOURCE_DIR}/examples/propulator"
+        DESTINATION "${CMAKE_INSTALL_DATADIR}/emtg/examples" COMPONENT Runtime
+        FILES_MATCHING PATTERN "*.emtgopt" PATTERN "*.csv" PATTERN "*.py")
 endif()
 
 if(BUILD_PROPULATOR)

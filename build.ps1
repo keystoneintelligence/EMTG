@@ -117,7 +117,7 @@ if (-not $DynamicBlas -or $BlasConfig -notmatch '#define OPENBLAS_CORE_CORE2\b')
 if ($SkipTests) {
     & cmake --preset $Preset --fresh
     if ($LASTEXITCODE -ne 0) { throw 'CMake configure failed' }
-    & cmake --build --preset $Preset --target EMTGv9
+    & cmake --build --preset $Preset --target EMTGv9 PropulatorDriver
     if ($LASTEXITCODE -ne 0) { throw 'CMake build failed' }
     & cpack --preset $Preset
     if ($LASTEXITCODE -ne 0) { throw 'CPack failed' }
@@ -140,6 +140,11 @@ if ($ReportedVersion -ne "EMTG $Version") {
     throw "Built executable reports '$ReportedVersion', expected 'EMTG $Version'"
 }
 & (Join-Path $Root 'scripts\audit-windows-dependencies.ps1') -Executable $Executable
+$Driver = Join-Path $Build 'bin\PropulatorDriver.exe'
+if ((& $Driver --version | Out-String).Trim() -ne "PropulatorDriver $Version") {
+    throw 'PropulatorDriver missing or reports an unexpected version'
+}
+& (Join-Path $Root 'scripts\audit-windows-dependencies.ps1') -Executable $Driver
 $Standalone = Join-Path $Dist 'EMTGv9-windows-x64.exe'
 Copy-Item $Executable $Standalone -Force
 "{0}  {1}" -f (Get-FileHash $Standalone -Algorithm SHA256).Hash.ToLowerInvariant(), (Split-Path $Standalone -Leaf) |

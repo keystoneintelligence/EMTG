@@ -18,6 +18,8 @@
 
 //PropulatorJourney
 
+#include <cmath>
+#include <stdexcept>
 #include "missionoptions.h"
 #include "journeyoptions.h"
 #include "universe.h"
@@ -50,7 +52,12 @@ namespace EMTG
                 Astrodynamics::universe* Universe,
                 HardwareModels::Spacecraft* spacecraft);
 
-            void setStepSize(const double& stepSize) { this->myPropagator->setPropagationStepSize(stepSize); }
+            void setStepSize(const double& stepSize)
+            {
+                if (!std::isfinite(stepSize) || stepSize <= 0.0)
+                    throw std::invalid_argument("Expected a finite positive propagation step");
+                this->myPropagator->setPropagationStepSize(stepSize);
+            }
 
             math::Matrix<double> getSTM() { return this->STM; }
 
@@ -67,6 +74,9 @@ namespace EMTG
                 const bool& needSTM);
 
         protected:
+            void integrate(double seconds, const math::Matrix<double>* control, double duty, bool needSTM);
+            std::vector<std::string> descriptions;
+
             //structure
             size_t journeyIndex;
             size_t stageIndex;
@@ -82,10 +92,10 @@ namespace EMTG
             math::Matrix<double> dPropagatedStatedIndependentVariable;
 
             //propagator and dynamics
-            Astrodynamics::PropagatorBase* myPropagator;
-            Astrodynamics::SpacecraftAccelerationModel* mySpacecraftAccelerationModel;
+            Astrodynamics::PropagatorBase* myPropagator = nullptr;
+            Astrodynamics::SpacecraftAccelerationModel* mySpacecraftAccelerationModel = nullptr;
             Astrodynamics::TimeDomainSpacecraftEOM myEOM;
-            Integration::IntegrationScheme* myIntegrationScheme;
+            Integration::IntegrationScheme* myIntegrationScheme = nullptr;
             size_t total_number_of_states_to_integrate;
             double dPropagationTime_dPropagationTime;
         };

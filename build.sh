@@ -101,7 +101,7 @@ fi
 
 if [[ $skip_tests -eq 1 ]]; then
   cmake --preset "$preset"
-  cmake --build --preset "$preset" --target EMTGv9
+  cmake --build --preset "$preset" --target EMTGv9 PropulatorDriver
   cpack --preset "$preset"
 else
   cmake --workflow --preset "$preset"
@@ -116,6 +116,12 @@ reported_version="$("$executable" --version)"
   exit 1
 }
 bash "$root/scripts/audit-linux-dependencies.sh" "$executable"
+driver="$build/bin/PropulatorDriver"
+[[ "$("$driver" --version)" == "PropulatorDriver $version" ]] || {
+  echo "Missing PropulatorDriver or unexpected version" >&2
+  exit 1
+}
+bash "$root/scripts/audit-linux-dependencies.sh" "$driver"
 cp "$executable" "$dist/EMTGv9-linux-x64-experimental"
 (cd "$dist" && sha256sum EMTGv9-linux-x64-experimental > EMTGv9-linux-x64-experimental.sha256)
 cp "$root/packaging/linux/EXPERIMENTAL.md" "$dist/LINUX-EXPERIMENTAL.txt"

@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import pytest
 
 def test_extracted_bundle_has_no_local_build_paths():
@@ -10,7 +11,6 @@ def test_extracted_bundle_has_no_local_build_paths():
     if not configured:
         pytest.skip('set EMTG_RELEASE_ROOT to qualify an extracted release')
     repository = Path(__file__).resolve().parents[1]
-    import sys
     subprocess.run([
         sys.executable, str(repository/'scripts/audit-release-paths.py'),
         str(Path(configured).resolve()), '--forbid-root', str(repository),
@@ -49,3 +49,28 @@ def test_extracted_bundle_discovers_its_own_data(tmp_path):
         notice = (runtime/'gcc-runtime-copyright.txt').read_text()
         assert 'GCC RUNTIME LIBRARY EXCEPTION' in notice
         assert all((runtime/name).is_file() for name in ('GPL-3','LGPL-2.1','LGPL-3'))
+
+
+def test_extracted_propulator_runs_without_checkout_or_extra_python_dependencies(tmp_path):
+    configured = os.getenv("EMTG_RELEASE_ROOT")
+    if not configured:
+        pytest.skip("set EMTG_RELEASE_ROOT to qualify an extracted release")
+    root = Path(configured).resolve()
+    driver = root / "bin" / ("PropulatorDriver.exe" if os.name == "nt" else "PropulatorDriver")
+    data = root / "share/emtg"
+    example = data / "examples/propulator"
+    env = dict(os.environ, PYTHONPATH=str(root / "python"), PYTHONDONTWRITEBYTECODE="1")
+    for key in ("EMTG_DATA_DIR", "EMTG_PROPULATOR"):
+        env.pop(key, None)
+    def invoke(*args):
+        return subprocess.run(args, check=True, env=env, cwd=tmp_path, text=True,
+                              capture_output=True, timeout=30).stdout
+    assert invoke(driver, "--version").strip() == "PropulatorDriver " + (data / "VERSION").read_text().strip()
+    invoke(driver, example / "solar.emtgopt", example / "arcs.csv", "states.csv", "matrices.csv")
+    rows = (tmp_path / "states.csv").read_text().splitlines()[3:]
+    matrices = (tmp_path / "matrices.csv").read_text().splitlines()[3:]
+    assert len(rows) == len(matrices) == 3
+    assert all(len(line.split(",")) == 196 for line in matrices)
+    assert float(rows[2].split(",")[-1]) == pytest.approx(499.9961760642, abs=1e-8)
+    demo = invoke(sys.executable, "-S", example / "round_trip.py")
+    assert float(demo.splitlines()[-1].split()[-1]) < 1e-5

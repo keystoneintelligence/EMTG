@@ -1,0 +1,71 @@
+#EMTGv9 .emtgopt file version 2
+# Four equally spaced FBLT controls with an independent DOP853 endpoint.
+mission_name finite_thrust
+override_working_directory 1
+forced_working_directory .
+override_mission_subfolder 1
+forced_mission_subfolder .
+background_mode 1
+short_output_file_names 1
+run_inner_loop 0
+NLP_feasibility_tolerance 1e-9
+NLP_optimality_tolerance 1e-6
+NLP_iteration_limit 250
+NLP_max_run_time 30
+enable_NLP_chaperone 0
+quiet_NLP 0
+output_file_frame 0
+ephemeris_source 0
+mission_type 3
+objective_type 1
+propagatorType 1
+engine_type 0
+Thrust 0.25
+IspLT 3000
+engine_duty_cycle 0.6
+num_timesteps 4
+integration_time_step_size 3600
+maximum_mass 500
+BEGIN_JOURNEY
+journey_central_body Sun
+destination_list -1 -1
+phase_type 3
+departure_class 1
+departure_type 2
+departure_elements 149597870.691 0 0 0 29.784691832592745 0
+arrival_class 1
+arrival_type 3
+arrival_elements 3284540.020023698 157021093.32150507 -2343696.967604108 -28.905604320969907 2.630570945710385 -0.4882070299684292
+BEGIN_TRIALX
+p0FBLTFreePointFreeDirectDeparture: event left state x ,149597870.691
+p0FBLTFreePointFreeDirectDeparture: event left state y ,0
+p0FBLTFreePointFreeDirectDeparture: event left state z ,0
+p0FBLTFreePointFreeDirectDeparture: event left state vx ,0
+p0FBLTFreePointFreeDirectDeparture: event left state vy ,29.784691832592745
+p0FBLTFreePointFreeDirectDeparture: event left state vz ,0
+p0FBLTFreePointFreeDirectDeparture: event left state mass ,500
+p0FBLTFreePointFreeDirectDeparture: event left state epoch ,54000
+p0FBLT: phase flight time ,91.31422458157758
+p0FBLTFreePointLTRendezvous: event left state x ,3284540.020023698
+p0FBLTFreePointLTRendezvous: event left state y ,157021093.32150507
+p0FBLTFreePointLTRendezvous: event left state z ,-2343696.967604108
+p0FBLTFreePointLTRendezvous: event left state vx ,-28.905604320969907
+p0FBLTFreePointLTRendezvous: event left state vy ,2.630570945710385
+p0FBLTFreePointLTRendezvous: event left state vz ,-0.4882070299684292
+p0FBLTFreePointLTRendezvous: event left state mass ,471.84214638692214
+p0FBLT: virtual chemical fuel ,0
+p0FBLT: virtual electric propellant ,28.15785361307786
+p0FBLT: step 0 u_x ,0.2
+p0FBLT: step 0 u_y ,0.6
+p0FBLT: step 0 u_z ,-0.3
+p0FBLT: step 1 u_x ,0.2
+p0FBLT: step 1 u_y ,0.6
+p0FBLT: step 1 u_z ,-0.3
+p0FBLT: step 2 u_x ,0.2
+p0FBLT: step 2 u_y ,0.6
+p0FBLT: step 2 u_z ,-0.3
+p0FBLT: step 3 u_x ,0.2
+p0FBLT: step 3 u_y ,0.6
+p0FBLT: step 3 u_z ,-0.3
+END_TRIALX
+END_JOURNEY

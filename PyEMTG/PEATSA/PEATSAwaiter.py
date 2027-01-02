@@ -24,13 +24,13 @@
 
 class PEATSAwaiter(object):
     def propulate(self,PEATSAorder,all_boxes):
+        import os
+        import sys
+        sys.path.append(PEATSAorder.emtg_root_directory + "/PyEMTG")
         if __package__:
             from .propagation import propagate_legacy
         else:
             from propagation import propagate_legacy
-        import os
-        import sys
-        sys.path.append(PEATSAorder.emtg_root_directory + "/PyEMTG")
         sys.path.append(PEATSAorder.emtg_root_directory + "/PyEMTG/SimpleMonteCarlo/")
         import MissionOptions
         import maneuverExecutionError
