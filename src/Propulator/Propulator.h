@@ -34,6 +34,7 @@
 #include <vector>
 #include <string>
 #include <filesystem>
+#include <stdexcept>
 
 #include "boost/ptr_container/ptr_vector.hpp"
 
@@ -57,7 +58,12 @@ namespace EMTG
 
             void initialize(const std::string& options_file_name);
 
-            void setJourneyIndex(const size_t& journeyIndex) { this->journeyIndex = journeyIndex; }
+            void setJourneyIndex(const size_t& journeyIndex)
+            {
+                if (journeyIndex >= this->myPropulatorJourneys.size())
+                    throw std::out_of_range("Propulator journey index outside mission");
+                this->journeyIndex = journeyIndex;
+            }
 
             void setStepSize(const double& stepSize) { this->myPropulatorJourneys[this->journeyIndex].setStepSize(stepSize); }
 
@@ -99,7 +105,7 @@ namespace EMTG
             std::vector<std::filesystem::path> SPICE_files_required;
 
 #ifdef SPLINE_EPHEM
-            SplineEphem::universe* mySplineUniverse;
+            SplineEphem::universe* mySplineUniverse = nullptr;
 #endif
 
         };

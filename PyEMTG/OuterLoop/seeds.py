@@ -452,7 +452,12 @@ class SeedInventory:
                             result.get("status") == "feasible",
                             fidelity=str(result.get("fidelity", "full")),
                             family=candidate.candidate_id,
-                            metadata={"discovered_from": str(path)},
+                            metadata={"discovered_from": str(path),
+                                      "converged": metrics.get("optimizer_converged"),
+                                      "optimality": metrics.get("optimizer_optimality", "unverified"),
+                                      "reason": metrics.get("optimizer_termination_reason"),
+                                      "source": metrics.get("optimizer_solution_source"),
+                                      "code": metrics.get("optimizer_raw_solver_code")},
                         ))
                         accepted += 1
                     considered.append({"source": str(path), "accepted": accepted > 0, "count": accepted,

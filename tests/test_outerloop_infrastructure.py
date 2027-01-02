@@ -168,14 +168,17 @@ def test_runtime_budget_is_validated_before_dispatch():
 
 def _solver_record(reason="converged", **changes):
     optimal = reason in {"converged", "acceptable"}
-    return {
+    record = {
         "schema_version": 1, "run_completed": True, "objective": 2.5,
         "solver": "IPOPT", "solver_mode": "Optimize", "feasible": True,
         "converged": optimal, "termination_reason": reason, "solution_source": "solver",
         "solver_accepted": optimal, "optimality": reason if optimal else "unverified",
         "selected_attempt": 1, "raw_solver_code": 0 if optimal else -1,
-        "iteration_count": 10, **changes,
+        "iteration_count": 10, "requested": {"feasibility_tolerance": 1e-5},
+        "constraint_violation": 1e-7, "bound_violation": 0, **changes,
     }
+    record.setdefault("attempts", [dict(record, attempt=1)])
+    return record
 
 
 @pytest.fixture
@@ -228,6 +231,12 @@ def test_process_failure_overrides_feasible_files(emtg_run, code, timeout, cance
     _solver_record(converged="false"), _solver_record(objective=1.25), _solver_record(feasible=False),
     _solver_record(termination_reason="time_limit"), _solver_record(solution_source="chaperone"),
     _solver_record(selected_attempt=0), _solver_record(iteration_count="10"),
+    _solver_record(raw_solver_code=-1), _solver_record("acceptable", raw_solver_code=0),
+    _solver_record(attempts=[]), _solver_record(selected_attempt=2),
+    _solver_record(attempts=_solver_record("iteration_limit")["attempts"]),
+    _solver_record(attempts=_solver_record()["attempts"] * 2),
+    _solver_record(bound_violation=0.01), _solver_record(constraint_violation=float("nan")),
+    _solver_record("iteration_limit", optimality="optimal"),
 ])
 def test_invalid_solver_record_cannot_fall_back_to_feasible_report(emtg_run, record):
     result = emtg_run(record)
@@ -275,6 +284,8 @@ def test_repeated_trials_use_selected_solution_not_feasibility_or_last_attempt(e
     ])
     assert mixed.metrics["feasibility_probability"] == 0.8
     assert mixed.metrics["convergence_probability"] == 0.2
+    assert mixed.metrics["optimizer_converged"] is False
+    assert mixed.metrics["optimizer_optimality"] == "unverified"
     trials = mixed.provenance["repeat_trials"]
     assert [row["converged"] for row in trials] == [False, True, True, False, False, False, False, None, None, False]
     assert trials[0]["termination_reason"] == "iteration_limit"
@@ -676,7 +687,8 @@ def test_modern_archive_warm_start_redecodes_and_reevaluates(tmp_path):
     assert all(result is not None for _, result in rows)
 
 
-def test_promote_embeds_the_optimized_vector_in_a_standalone_case(tmp_path):
+def test_promotion_and_exports_preserve_unconverged_vector_status(tmp_path):
+    import csv
     from MissionOptions import MissionOptions
 
     _, record, request = candidate(tmp_path)
@@ -689,7 +701,9 @@ def test_promote_embeds_the_optimized_vector_in_a_standalone_case(tmp_path):
         record.candidate_id,
         EvaluationStatus.FEASIBLE,
         "full",
-        metrics={"xdescriptions": descriptions, "decision_vector": vector},
+        metrics={"xdescriptions": descriptions, "decision_vector": vector,
+                 "optimizer_converged": False, "optimizer_optimality": "unverified",
+                 "optimizer_termination_reason": "iteration_limit", "optimizer_raw_solver_code": -1},
         artifacts={"options": str(source)},
     )
     store = CampaignStore(tmp_path / "promotion-run")
@@ -698,6 +712,17 @@ def test_promote_embeds_the_optimized_vector_in_a_standalone_case(tmp_path):
     output = promote_candidate(
         tmp_path / "promotion-run", record.candidate_id, allow_stale_context=True
     )
+    provenance = json.loads(output.with_suffix(output.suffix + ".provenance.json").read_text())
+    assert provenance["optimizer"]["converged"] is False
+    paths = export_run(tmp_path / "promotion-run", legacy=False)
+    for name in ("all_csv", "population_csv"):
+        with Path(paths[name]).open(newline="", encoding="utf-8") as stream:
+            row, = csv.DictReader(stream)
+        assert row["optimizer_converged"] == "False" and row["optimizer_optimality"] == "unverified"
+        assert row["optimizer_termination_reason"] == "iteration_limit"
+    inventory, _ = SeedInventory.discover([Path(paths["all_jsonl"]).parent])
+    seed, = inventory.values()
+    assert seed.metadata["converged"] is False and seed.metadata["code"] == -1
     promoted = MissionOptions(str(output))
     assert promoted.success == 1
     assert promoted.run_inner_loop == 0

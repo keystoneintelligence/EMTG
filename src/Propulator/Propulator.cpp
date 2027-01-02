@@ -95,7 +95,7 @@ namespace EMTG
 #ifdef SPLINE_EPHEM
                     TheUniverse.push_back(EMTG::Astrodynamics::universe(j, this->myOptions.universe_folder + "//" + this->myOptions.Journeys[j].journey_central_body + ".emtg_universe", this->myOptions, this->mySplineUniverse));
 #else
-                    TheUniverse.push_back(EMTG::Astrodynamics::universe(j, options.universe_folder + "//" + options.Journeys[j].journey_central_body + ".emtg_universe", options));
+                    TheUniverse.push_back(EMTG::Astrodynamics::universe(j, this->myOptions.universe_folder + "//" + this->myOptions.Journeys[j].journey_central_body + ".emtg_universe", this->myOptions));
 #endif
 
                     if (TheUniverse[j].TU > this->myOptions.TU)
@@ -273,12 +273,12 @@ namespace EMTG
             {
                 for (size_t k = 0; k < this->SPICE_files_required.size(); ++k)
                 {
-                    std::string filestring = this->myOptions.universe_folder + "ephemeris_files/" + this->SPICE_files_required[k].string();
+                    std::string filestring = this->myOptions.universe_folder + "/ephemeris_files/" + this->SPICE_files_required[k].string();
                     unload_c(filestring.c_str());
                 }
 
-                unload_c((this->myOptions.universe_folder + "ephemeris_files/" + this->myOptions.SPICE_leap_seconds_kernel).c_str());
-                unload_c((this->myOptions.universe_folder + "ephemeris_files/" + this->myOptions.SPICE_reference_frame_kernel).c_str());
+                unload_c((this->myOptions.universe_folder + "/ephemeris_files/" + this->myOptions.SPICE_leap_seconds_kernel).c_str());
+                unload_c((this->myOptions.universe_folder + "/ephemeris_files/" + this->myOptions.SPICE_reference_frame_kernel).c_str());
             }
 #ifdef SPLINE_EPHEM
             delete this->mySplineUniverse;

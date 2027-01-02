@@ -7,7 +7,38 @@ from pathlib import Path
 import re
 from typing import Any, Mapping, Sequence
 
-EXTRACTION_VERSION = "emtg-result-v5"
+EXTRACTION_VERSION = "emtg-result-v6"
+
+
+def _verify_convergence(record):
+    """A successful *different* attempt says nothing about this trajectory."""
+    if record.get("solver") not in ("IPOPT", "SNOPT"):
+        raise ValueError("unknown solver for converged endpoint")
+    if record["solver"] == "IPOPT":
+        expected = {"converged": 0, "acceptable": 1}[record["optimality"]]
+        if record.get("raw_solver_code") != expected:
+            raise ValueError("IPOPT return code contradicts convergence")
+    attempts = record.get("attempts")
+    if not isinstance(attempts, list):
+        raise ValueError("missing solver attempts")
+    selected = [a for a in attempts if isinstance(a, dict)
+                and type(a.get("attempt")) is int and a["attempt"] == record["selected_attempt"]]
+    if len(selected) != 1:
+        raise ValueError("missing or ambiguous selected solver attempt")
+    requested = record.get("requested")
+    tolerance = requested.get("feasibility_tolerance") if isinstance(requested, dict) else None
+    if type(tolerance) not in (int, float) or not math.isfinite(tolerance) or tolerance <= 0:
+        raise ValueError("invalid feasibility tolerance")
+    for field in ("constraint_violation", "bound_violation"):
+        residual = record.get(field)
+        if type(residual) not in (int, float) or not 0 <= residual <= tolerance:
+            raise ValueError(f"invalid {field} for converged endpoint")
+    for field in ("raw_solver_code", "termination_reason", "solution_source", "solver_accepted",
+                  "feasible", "objective", "optimality", "converged", "constraint_violation",
+                  "bound_violation", "iteration_count"):
+        value = selected[0].get(field)
+        if type(value) is not type(record.get(field)) or value != record.get(field):
+            raise ValueError(f"selected solver attempt disagrees on {field}")
 
 
 def _selected_result(path: Path, objective: float, failure_file: bool) -> dict[str, Any]:
@@ -33,6 +64,8 @@ def _selected_result(path: Path, objective: float, failure_file: bool) -> dict[s
         raise ValueError("solver objective does not match the trajectory")
     if failure_file and record["feasible"]:
         raise ValueError("solver result conflicts with the failure trajectory")
+    if record["optimality"] not in ("unverified", "not_applicable", "converged", "acceptable"):
+        raise ValueError("unknown optimality")
     if record["converged"] != (record["optimality"] in ("converged", "acceptable")):
         raise ValueError("inconsistent solver convergence fields")
     if record["converged"] and not (
@@ -41,6 +74,8 @@ def _selected_result(path: Path, objective: float, failure_file: bool) -> dict[s
         and (record.get("selected_attempt") or 0) > 0
     ):
         raise ValueError("convergence requires an accepted feasible Optimize endpoint")
+    if record["converged"]:
+        _verify_convergence(record)
     return record
 
 

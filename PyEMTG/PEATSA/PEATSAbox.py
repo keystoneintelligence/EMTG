@@ -24,6 +24,19 @@ Class that is a sortable container for a mission and its options script
 
 """
 
+def verified_convergence(report, mission_name):
+    """Never infer IPOPT success from a feasible .emtg filename."""
+    from pathlib import Path
+    try:
+        from PyEMTG.Results import EMTGResultParser
+    except ImportError:  # Legacy launcher puts PyEMTG itself on sys.path.
+        from Results import EMTGResultParser
+    path = Path(report)
+    sidecar = path.parent / (mission_name + ".result.json")
+    result = EMTGResultParser().parse(path, solver_result_path=sidecar)
+    return int(result.complete and result.feasible and result.metrics.get("optimizer_converged") is True)
+
+
 class PEATSAbox(object):
     """
     A sortable container for a mission and its options script
@@ -80,7 +93,8 @@ class PEATSAbox(object):
         self.fingerprint = {}
         """Fingerprint dictionary. Gets updated in initialize() based on PEATSAorder.seed_criteria."""
         self.converged = 0
-        """If this cases produced a non-failed solution, gets set to 1 in initialize(). Otherwise, 0."""
+        """One only for a verified solver endpoint. Feasibility is recorded separately."""
+        self.feasible = False
         self.seed_criteria = {}
         self.mission_name = ""
         self.final_mass = -1e10
@@ -253,9 +267,6 @@ class PEATSAbox(object):
             self.number_of_solution_attempts = M.number_of_solution_attempts
             self.solution_attempt_index_that_produced_best_feasible_solution = M.solution_attempt_index_that_produced_best_feasible_solution
             
-            # If the emtg case converged, then it will not have "FAILURE" in the name
-            # and it will be safe to load the file into an EMTG mission object
-            # (Jacob) every once in a while Jacob writes MBH code wrong and "FAILURE" does not appear, so let's also check feasibility ourselves!
             if "FAILURE" not in self.PEATSAcrust_path and self.feasibility < MO.NLP_feasibility_tolerance:
                 # Get the final mass
                 self.final_mass = M.spacecraft_dry_mass
@@ -263,8 +274,8 @@ class PEATSAbox(object):
                 # Get the time of flight
                 self.time_of_flight = M.total_flight_time_years
     
-                # Update the flag to note that it converged
-                self.converged = 1
+                self.feasible = True
+                self.converged = verified_convergence(self.PEATSApath + self.PEATSAcrust_path, MO.mission_name)
                 
         # Load the spacecraft options if a spacecraft options file exists
         # Initialize an array to hold the throttle table files
@@ -399,9 +410,6 @@ class PEATSAbox(object):
                 if not PEATSAorder.thin_crust:
                     self.PEATSAcrust = M
                 
-                # If the emtg case converged, then it will not have "FAILURE" in the name
-                # and it will be safe to load the file into an EMTG mission object
-                # (Jacob) every once in a while Jacob writes MBH code wrong and "FAILURE" does not appear, so let's also check feasibility ourselves!
                 if "FAILURE" not in self.PEATSAcrust_path and self.feasibility < MO.NLP_feasibility_tolerance:
                     # Get the final mass
                     self.final_mass = M.spacecraft_dry_mass
@@ -409,8 +417,8 @@ class PEATSAbox(object):
                     # Get the time of flight
                     self.time_of_flight = M.total_flight_time_years
         
-                    # Update the flag to note that it converged
-                    self.converged = 1
+                    self.feasible = True
+                    self.converged = verified_convergence(self.PEATSApath + self.PEATSAcrust_path, MO.mission_name)
 
             except:
                 # Something is wrong with this file. Consider it a failure

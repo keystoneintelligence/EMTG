@@ -48,6 +48,10 @@ jobs:
           -e _local/builds/windows-release/bin/EMTGv9.exe
       - name: Require each mission and NASA replay exactly once
         run: python testatron/verify_ci.py full _local/testatron/summary.json
+      - name: Check PEATSA archive, launch bounds and neighboring IPOPT cases
+        env:
+          PEATSA_EMTG: _local/builds/windows-release/bin/EMTGv9.exe
+        run: python -m pytest tests/test_peatsa.py tests/test_outerloop_infrastructure.py -q
       - name: Verify tracked sources
         run: git diff --exit-code
       - uses: actions/upload-artifact@v4
@@ -169,6 +173,7 @@ jobs:
         run: |
           export PKG_CONFIG_PATH="$IPOPT_PREFIX/lib/pkgconfig"
           cmake --preset ipopt-only \
+            -DEMTG_BUILD_PROPULATOR_DRIVER=ON \
             -DCSPICE_DIR="$CSPICE_ROOT" \
             -DIPOPT_ROOT_DIR="$IPOPT_PREFIX" \
             -DRUN_MISSION_TESTBED=ON -DUSE_AD_INSTRUMENTATION=ON \
@@ -177,7 +182,7 @@ jobs:
 
       - name: Build executable, native tests and AD mission testbed
         run: >-
-          cmake --build --preset ipopt-only --target EMTGv9 ipopt_interface_tests
+          cmake --build --preset ipopt-only --target EMTGv9 PropulatorDriver ipopt_interface_tests
           dry_mass_objective_tests initial_impulse_objective_tests mission_testbed adouble_tests
           --parallel "$(nproc)"
 
@@ -209,6 +214,12 @@ jobs:
         env:
           TESTATRON_RESULTS: _local/testatron
         run: python -m pytest tests/test_scientific_regression.py -q
+
+      - name: Check PEATSA archive, neighboring IPOPT cases and independent coast
+        env:
+          PEATSA_EMTG: _local/builds/ipopt-only/bin/EMTGv9
+          PEATSA_PROPULATOR: _local/builds/ipopt-only/bin/PropulatorDriver
+        run: python -m pytest tests/test_peatsa.py tests/test_outerloop_infrastructure.py -q
 
       - name: Upload Testatron evidence
         if: always()

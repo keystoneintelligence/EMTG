@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>PEATSA · Mission trade studies</title>
+    <style>
+      /*CSS*/
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="wrap row">
+        <svg viewBox="0 0 44 44" width="42" height="42" aria-hidden="true">
+          <circle cx="22" cy="22" r="13" fill="#66dfc9" />
+          <ellipse
+            cx="22"
+            cy="22"
+            rx="22"
+            ry="7"
+            transform="rotate(-38 22 22)"
+            fill="none"
+            stroke="white"
+            stroke-width="2"
+          />
+          <circle cx="35" cy="9" r="3.5" fill="#ffc074" />
+        </svg>
+        <strong>PEATSA</strong><span class="brand">EMTG Community</span>
+        <div class="grow"></div>
+        <button id="archive" hidden>NASA archive</button><button id="live" hidden>My campaign</button>
+        <span id="offline">Offline report</span
+        ><button id="close" hidden aria-label="Close workspace" title="Stop local server">×</button>
+      </div>
+    </header>
+    <main class="wrap">
+      <section class="row split">
+        <div>
+          <div class="eyebrow" id="source"></div>
+          <h1 id="title"></h1>
+          <div class="muted" id="note"></div>
+        </div>
+        <button id="download">Export CSV ↓</button>
+      </section>
+      <form id="controls" hidden>
+        <section id="design" hidden>
+          <div class="row split">
+            <h2>Design a trade study</h2>
+            <strong id="size"></strong>
+          </div>
+          <p class="muted">
+            Choose up to two inputs. Enter comma-separated values and the largest change allowed for a
+            neighboring seed. Leave both inputs blank to run the saved mission.
+          </p>
+          <div id="axes"></div>
+        </section>
+        <label>Workers<input id="workers" type="number" min="1" max="32" required /></label>
+        <label>Rounds<input id="rounds" type="number" min="1" max="100" required /></label>
+        <label
+          >Seed selection<select id="policy">
+            <option value="best">Best objective</option>
+            <option value="nearest">Nearest compatible</option>
+          </select></label
+        >
+        <button id="start" class="primary">Run campaign</button>
+        <button id="pause" type="button" hidden>Pause</button>
+        <div class="grow"><span id="state" role="status"></span><progress id="progress"></progress></div>
+        <small id="path"></small>
+      </form>
+      <p id="error" role="alert" hidden></p>
+      <div id="stats"></div>
+      <div id="analysis">
+        <section class="card map">
+          <div class="row split">
+            <h2>Trade space</h2>
+            <div class="row">
+              <select id="view" aria-label="Visualization">
+                <option value="grid">Grid</option>
+                <option value="plot">Plot</option>
+              </select>
+              <select id="round" aria-label="Iteration"></select>
+              <select id="metric" aria-label="Chart metric">
+                <option value="score">Objective</option>
+                <option value="mass">Mass · kg</option>
+                <option value="delta_v">Δv · km/s</option>
+                <option value="flight_days">Flight · days</option>
+                <option value="c3">C3 · km²/s²</option>
+                <option value="violation">Violation</option>
+              </select>
+            </div>
+          </div>
+          <div id="plot"></div>
+          <div class="row" id="legend"></div>
+        </section>
+        <aside class="card" id="inspect" aria-live="polite"></aside>
+      </div>
+      <section class="card ledger">
+        <div class="row split">
+          <h2>Case results <small id="count"></small></h2>
+          <div class="row">
+            <input
+              id="filter"
+              type="search"
+              aria-label="Filter cases"
+              placeholder="Find case or outcome"
+            />
+            <select id="status" aria-label="Filter status">
+              <option value="">All outcomes</option>
+              <option>Converged</option>
+              <option>Feasible</option>
+              <option>Infeasible</option>
+              <option>Missing</option>
+              <option>Error</option>
+            </select>
+          </div>
+        </div>
+        <div class="scroll">
+          <table>
+            <thead id="head"></thead>
+            <tbody id="results"></tbody>
+          </table>
+        </div>
+      </section>
+      <footer>PEATSA &nbsp; / &nbsp; EMTG Community Edition</footer>
+    </main>
+    <script>
+      const boot = /*DATA*/;
+      /*JS*/
+    </script>
+  </body>
+</html>

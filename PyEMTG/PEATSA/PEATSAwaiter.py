@@ -24,6 +24,10 @@
 
 class PEATSAwaiter(object):
     def propulate(self,PEATSAorder,all_boxes):
+        if __package__:
+            from .propagation import propagate_legacy
+        else:
+            from propagation import propagate_legacy
         import os
         import sys
         sys.path.append(PEATSAorder.emtg_root_directory + "/PyEMTG")
@@ -180,10 +184,7 @@ class PEATSAwaiter(object):
                 prop_in_file.close()
 
                 # Run the propulator
-                os.system(PEATSAorder.emtg_root_directory + "/PropulatorDriver" + ' ' + PEATSAorder.reference_files_location + "/" + PEATSAorder.reference_options_file_name + " " + PEATSAorder.cases_directory + "/PropulationIn" + str(ctr) + ".csv " + ' ' + PEATSAorder.cases_directory + "/PropulationOut" + str(ctr) + ".csv > /dev/null\n")
-                                
-                import time
-                time.sleep(.5)
+                propagate_legacy(PEATSAorder, ctr)
                   
                 prop_out_file_lines = open(PEATSAorder.cases_directory + "/PropulationOut" + str(ctr) + ".csv", 'r').readlines()
                 
@@ -284,10 +285,7 @@ class PEATSAwaiter(object):
             prop_in_file_final.close()
          
             # Run the propulator
-            os.system(PEATSAorder.emtg_root_directory + "/PropulatorDriver" + ' ' + PEATSAorder.reference_files_location + "/" + PEATSAorder.reference_options_file_name + " " + PEATSAorder.cases_directory + "/PropulationInFinal.csv " + ' ' + PEATSAorder.cases_directory + "/PropulationOutFinal.csv > /dev/null\n")
-        
-            import time
-            time.sleep(5)
+            propagate_legacy(PEATSAorder, "Final")
             
             prop_in_file_final2 = open(PEATSAorder.cases_directory + "/PropulationInFinal2.csv", 'w')
             prop_in_file_final2.write('#JD, journey, duty cycle, step size [sec], x [km/s], y [km/s], z [km/s], xdot [km/s], ydot [km/s], zdot [km/s], mass [kg], [thrust_x, thrust_y, thrust_z,] propagation time [sec]\n')
@@ -328,10 +326,7 @@ class PEATSAwaiter(object):
             prop_in_file_final2.close()
          
             # Run the propulator
-            os.system(PEATSAorder.emtg_root_directory + "/PropulatorDriver" + ' ' + PEATSAorder.reference_files_location + "/" + PEATSAorder.reference_options_file_name + " " + PEATSAorder.cases_directory + "/PropulationInFinal2.csv " + ' ' + PEATSAorder.cases_directory + "/PropulationOutFinal2.csv > /dev/null\n")
-        
-            import time
-            time.sleep(5)
+            propagate_legacy(PEATSAorder, "Final2")
     
             prop_out_file_lines2 = open(PEATSAorder.cases_directory + "/PropulationOutFinal2.csv", 'r').readlines()
                                            

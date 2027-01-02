@@ -145,6 +145,8 @@ class PyEMTG_interface(wx.Frame):
         fsave = self.fileMenu.Append(wx.ID_SAVE, '&Save\tCtrl+s')
         self.fileMenu.AppendSeparator()
         frun = self.fileMenu.Append(wx.ID_ANY, '&Run\tCtrl+r')
+        peatsa = self.fileMenu.Append(wx.ID_ANY, 'Open &PEATSA trade studies…')
+        self.Bind(wx.EVT_MENU, self.OnPEATSA, peatsa)
         self.fileMenu.AppendSeparator()
         fedit = self.fileMenu.Append(wx.ID_EDIT, 'Open file in &Editor\tCtrl+e')        
         self.fileMenu.AppendSeparator()
@@ -270,6 +272,81 @@ class PyEMTG_interface(wx.Frame):
     def OnSave(self, e):
         self.SetFocus()
         self.SaveFile(e)
+
+    def OnPEATSA(self, event):
+        """Open a local workspace with a separate, selectable campaign directory."""
+        import sys
+        from pathlib import Path
+        from threading import Thread
+
+        with wx.DirDialog(self, "Select an empty or existing PEATSA campaign folder") as dialog:
+            if dialog.ShowModal() != wx.ID_OK:
+                return
+            folder = dialog.GetPath()
+        command = [sys.executable, "-m", "PyEMTG.PEATSA", "gui", "--no-browser", "-o", folder]
+        executable = Path(self.emtgpath.strip().strip('"')).expanduser()
+        if not executable.is_absolute():
+            executable = Path(self.homedir) / executable
+        if executable.is_file():
+            command.extend(["-e", str(executable)])
+        if self.mode == "options":
+            with wx.SingleChoiceDialog(self, "Choose a starting point", "PEATSA",
+                                       ["Saved version of " + self.filename, "Earth–Venus–Mars tutorial"]) as choice:
+                if choice.ShowModal() != wx.ID_OK:
+                    return
+                if choice.GetSelection() == 0:
+                    if not executable.is_file():
+                        wx.MessageBox("Configure EMTG_path in PyEMTG.options to run a study.", "PEATSA")
+                        return
+                    mission = (Path(self.dirname) / self.filename).resolve()
+                    try:
+                        lines = mission.read_text(encoding="utf-8-sig").splitlines()
+                    except (OSError, UnicodeError) as exc:
+                        wx.MessageBox(f"Save the mission before opening PEATSA.\n{exc}", "PEATSA")
+                        return
+                    command.extend(["--template", str(mission)])
+                    # Use paths from the saved file, never unsaved editor values.
+                    saved = dict(parts for line in lines if len(parts := line.split(None, 1)) == 2)
+                    for flag, key in [("--hardware", "HardwarePath"), ("--universe", "universe_folder")]:
+                        value = saved.get(key, "").strip().strip('"')
+                        path = mission.parent / value if value else None
+                        if not path or not path.is_dir():
+                            with wx.DirDialog(self, "Select " + flag[2:] + " directory") as dialog:
+                                if dialog.ShowModal() != wx.ID_OK:
+                                    return
+                                path = Path(dialog.GetPath())
+                        command.extend([flag, str(path)])
+        def ready(url):
+            try:
+                if webbrowser.open(url):
+                    return
+            except (OSError, webbrowser.Error):
+                pass
+            wx.MessageBox("Open this local workspace in a browser.\n" + url, "PEATSA")
+
+        def launch():
+            # Wait off the wx thread for the actual server, including manifest validation.
+            try:
+                with subprocess.Popen(command, cwd=Path(__file__).resolve().parents[1],
+                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                      stdin=subprocess.DEVNULL, text=True, errors="replace",
+                                      env=dict(os.environ, PYTHONIOENCODING="utf-8"), encoding="utf-8",
+                                      creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)) as child:
+                    diagnostics = ""
+                    opened = False
+                    for line in child.stdout:
+                        if not opened and line.startswith("Open http://127.0.0.1:"):
+                            opened = True
+                            wx.CallAfter(ready, line.split()[1])
+                        else:
+                            diagnostics = (diagnostics + line)[-1200:]
+                    if child.wait() or not opened:
+                        raise RuntimeError(diagnostics.strip() or f"Workspace exited with code {child.returncode}")
+            except (OSError, RuntimeError) as exc:
+                if wx.GetApp():
+                    wx.CallAfter(wx.MessageBox, f"Could not run the PEATSA workspace.\n{exc}", "PEATSA")
+
+        Thread(target=launch, daemon=True).start()
 
     def OnRun(self, e):
         self.SetFocus()
