@@ -24,389 +24,113 @@
 
 class PEATSAwaiter(object):
     def propulate(self,PEATSAorder,all_boxes):
-        import os
         import sys
-        sys.path.append(PEATSAorder.emtg_root_directory + "/PyEMTG")
-        if __package__:
-            from .propagation import propagate_legacy
-        else:
-            from propagation import propagate_legacy
-        sys.path.append(PEATSAorder.emtg_root_directory + "/PyEMTG/SimpleMonteCarlo/")
-        import MissionOptions
-        import maneuverExecutionError
-        import logging
-        
-        if PEATSAorder.thin_crust:
-            raise Exception("Propulator code not set to work with thin crust peatsas yet. Sorry.")
-        
-        # Create a list to hold the cases 2 run
-        boxes_out = []
-        propulated_boxes = []
-        box1ups = []       
-        total_time_to_propagate = [] 
-        duty_cycles = []
-        propagated_times = []
-        og_journeys = []
-        unit_thrust_dir = []
+        from pathlib import Path
 
-        prop_in_file = open(PEATSAorder.cases_directory + "/PropulationIn0.csv", 'w')
-        prop_in_file.write('#JD, journey, duty cycle, step size [sec], x [km/s], y [km/s], z [km/s], xdot [km/s], ydot [km/s], zdot [km/s], mass [kg], [thrust_x, thrust_y, thrust_z,] propagation time [sec]\n')
-                
-        # Loop through all of the samples
-        for nSample in range(PEATSAorder.nSamples):
-            
-            # Get all of the cases that have this index
-            boxes = [box for box in all_boxes if box.PEATSAdough.user_data["MonteCarloSampleIndex"] == nSample]
-            
-            # Sort the cases by their depth into the mission
-            boxes = sorted(boxes,key = lambda box: box.PEATSAdough.user_data["MonteCarloDepthIndex"])
-            
-            # Initialize an index to double check we dont have duplicates
-            last_index = -1
-            
-            # Loop through each box with the relevant index
-            for box in boxes:
-                
-                # Make sure that this box doesnt have the same index as the previous
-                if box.PEATSAdough.user_data["MonteCarloDepthIndex"] == last_index:
-                    raise Exception("Multiple versions of sample index: " + str(nSample))
-                else:
-                    last_index = box.PEATSAdough.user_data["MonteCarloDepthIndex"]
-                
-                # Check what the peatsa objective type is
-                if PEATSAorder.objective_type == 0 and PEATSAorder.max_or_min == "max":
-                    # The peatsa objective type is simply to have an objective
-                    # function value greater than the target objective value
-                
-                    # Check if the objective value is greater or not
-                    if box.objective_value < PEATSAorder.peatsa_goal_objective:
-                        # It is less, so we need to add it to the outgoing boxes
-                        logging.info("Needs to be re-run: " + box.mission_name)
-                    else:
-                        logging.info("Completed: " + box.mission_name)
+        sys.path.append(str(Path(PEATSAorder.emtg_root_directory) / "PyEMTG"))
+        if __package__:
+            from .propagation import legacy_steps
+        else:
+            from propagation import legacy_steps
+
+        boxes_out, targets, pairs = [], [], []
+        for sample in range(PEATSAorder.nSamples):
+            depths = {}
+            for box in all_boxes:
+                data = box.PEATSAdough.user_data
+                if data["MonteCarloSampleIndex"] != sample:
+                    continue
+                depth = data["MonteCarloDepthIndex"]
+                if depth in depths:
+                    raise ValueError(f"Duplicate Monte Carlo sample {sample}, depth {depth}")
+                depths[depth] = box
+
+            for depth, box in sorted(depths.items()):
+                if PEATSAorder.objective_type == 0:
+                    goal = PEATSAorder.peatsa_goal_objective
+                    if ((PEATSAorder.max_or_min == "max" and box.objective_value >= goal)
+                            or (PEATSAorder.max_or_min == "min" and box.objective_value <= goal)):
                         continue
-                elif PEATSAorder.objective_type == 0 and PEATSAorder.max_or_min == "min":
-                    # The peatsa objective type is simply to have an objective
-                    # function value less than the target objective value
-                
-                    # Check if the objective value is greater or not
-                    if box.objective_value > PEATSAorder.peatsa_goal_objective:
-                        # It is greater, so we need to add it to the outgoing boxes
-                        logging.info("Needs to be re-run: " + box.mission_name)
-                    else:
-                        logging.info("Completed: " + box.mission_name)      
-                        continue  
-                
-                # If we are here, then this case needs to be re-run
-                
-                # Check if we need to propulate it's initial conditions
                 if box.PEATSAdough.user_data["InitialConditionsSet"]:
-                    # We dont
                     boxes_out.append(box)
                 else:
-                
-                    # First we need to find the case that has the burn that error will be applied to
-                    box2up = None
-                    for box2 in boxes:
-                        if box.PEATSAdough.user_data["MonteCarloDepthIndex"] == box2.PEATSAdough.user_data["MonteCarloDepthIndex"]:
-                            raise Exception("We've gone too far.")
-                        elif box.PEATSAdough.user_data["MonteCarloDepthIndex"] - 2 == box2.PEATSAdough.user_data["MonteCarloDepthIndex"]:
-                            box2up = box2
-                            break
-                    if box2up == None:
-                        raise Exception("Box2Up not found")
-                    
-                    
-                    # Second we need to find the case that has the control that will be simply propagated
-                    box1up = None
-                    for box1 in boxes:
-                        if box.PEATSAdough.user_data["MonteCarloDepthIndex"] == box1.PEATSAdough.user_data["MonteCarloDepthIndex"]:
-                            raise Exception("We've gone too far.")
-                        elif box.PEATSAdough.user_data["MonteCarloDepthIndex"] - 1 == box1.PEATSAdough.user_data["MonteCarloDepthIndex"]:
-                            box1up = box1
-                            break
-                    if box1up == None:
-                        raise Exception("Box1Up not found")
-
-                    
-                    nominal_thrust = box2up.PEATSAcrust.Journeys[0].missionevents[1].Thrust
-                    summation = 0
-                    for entry in nominal_thrust:
-                        summation += entry * entry
-                    import math
-                    norm_thrust = math.sqrt(summation)
-                    unit_thrust = []
-                    for entry in nominal_thrust:
-                         unit_thrust.append(entry / norm_thrust)
-                    
-                    control_with_error_obj = maneuverExecutionError.maneuverExecutionError(unit_thrust,PEATSAorder.thrusting_standard_deviations[0],0.0,PEATSAorder.thrusting_standard_deviations[1],0.0,PEATSAorder.thrusting_standard_deviations[2])
-
-                    # Write the input propulator file    
-                    prop_in_file.write(str(box2up.PEATSAdough.launch_window_open_date + 2400000.5) + ",")
-                    prop_in_file.write(str(box2up.PEATSAdough.user_data["MonteCarloOriginalJourney"]) + ",")
-                    if PEATSAorder.override_propulated_duty_cycle != 0.0:
-                        duty_cycles.append(PEATSAorder.override_propulated_duty_cycle)
-                    else:
-                        if box2up.PEATSAdough.Journeys[0].override_duty_cycle:
-                            duty_cycles.append(box2up.PEATSAdough.Journeys[0].duty_cycle)
-                        else:
-                            duty_cycles.append(box2up.PEATSAdough.engine_duty_cycle)
-                    prop_in_file.write(str(1.0) + ",")       
-                    prop_in_file.write("86400,")
-                    for state in box2up.PEATSAdough.user_data["InitialStateWithAllErrors"]:
-                        prop_in_file.write(str(state) + ",")
-                    for control in control_with_error_obj.uRandomInertial:
-                        prop_in_file.write(str(control) + ",")
-                    prop_in_file.write(str(86400.0) + "\n")
-                
-                    propulated_boxes.append(box)
-                    box1ups.append(box1up)
-                    total_time_to_propagate.append(box2up.PEATSAcrust.Journeys[0].missionevents[1].TimestepLength*86400.0/duty_cycles[-1])
-                    propagated_times.append(86400.0)
-                    og_journeys.append(box2up.PEATSAdough.user_data["MonteCarloOriginalJourney"])
-                    unit_thrust_dir.append(unit_thrust)
-                
-                # Now we need to break, because we dont want to go any deeper into the monte carlo until the current case is complete
+                    if depth - 2 not in depths or depth - 1 not in depths:
+                        raise ValueError(f"Missing predecessor for sample {sample}, depth {depth}")
+                    pair = depths[depth - 2], depths[depth - 1]
+                    if len({b.PEATSAdough.user_data["MonteCarloOriginalJourney"] for b in (*pair, box)}) != 1:
+                        raise ValueError("Legacy Monte Carlo cannot propagate across journey boundaries")
+                    for previous in pair:
+                        if getattr(previous, "PEATSAcrust", None) is None:
+                            import Mission
+                            previous.PEATSAcrust = Mission.Mission(str(Path(previous.PEATSApath) / previous.PEATSAcrust_path))
+                    pairs.append(pair)
+                    targets.append(box)
                 break
-        
-        if len(box1ups): 
-            
-            max_time_to_propagate = 86400.0
 
-            ctr = 0
+        if pairs:
+            def draw(control):
+                # Preserve the historical menu's error model. Community studies
+                # use independently seeded, zero-mean draws instead.
+                magnitude, first, second = PEATSAorder.thrusting_standard_deviations
+                if not any((magnitude, first, second)):
+                    return control
+                from SimpleMonteCarlo.maneuverExecutionError import maneuverExecutionError
+                return maneuverExecutionError(control, magnitude, 0, first, 0, second).uRandomInertial
 
-            notdone = True
-            
-            lastbox1ups = box1ups
-
-            while notdone:
-
-                prop_in_file.close()
-
-                # Run the propulator
-                propagate_legacy(PEATSAorder, ctr)
-                  
-                prop_out_file_lines = open(PEATSAorder.cases_directory + "/PropulationOut" + str(ctr) + ".csv", 'r').readlines()
-                
-                ctr += 1
-
-                line_start = 0            
-                for line in prop_out_file_lines:
-                    line_start += 1
-                    if line.startswith("JD"):
-                        break
-                
-                notdone = False
-                
-                newbox1ups = []
-                
-                prop_in_file = open(PEATSAorder.cases_directory + "/PropulationIn" + str(ctr) +".csv", 'w')
-                prop_in_file.write('#JD, journey, duty cycle, step size [sec], x [km/s], y [km/s], z [km/s], xdot [km/s], ydot [km/s], zdot [km/s], mass [kg], [thrust_x, thrust_y, thrust_z,] propagation time [sec]\n')
-                
-                for idx,box1up in enumerate(lastbox1ups):
-                    
-                    linesplit = prop_out_file_lines[idx+line_start].split(",")
-                    out_state = []
-                    for state_idx in range(8):
-                        out_state.append(float(linesplit[state_idx]))
-            
-                    if total_time_to_propagate[idx] - propagated_times[idx] > max_time_to_propagate:
-                        time_to_propagate = max_time_to_propagate
-                    elif total_time_to_propagate[idx] > propagated_times[idx] :
-                        time_to_propagate = total_time_to_propagate[idx] - propagated_times[idx]
-                    else:
-                        box1up.PEATSAdough.user_data["InitialStateWithAllErrors"] = out_state[1:]
-                        box1up.PEATSAdough.write_options_file(box1up.PEATSApath + "/" + box1up.PEATSAdough_path)
-                        continue
-                    
-                    notdone = True
-                    
-                    coast_time = total_time_to_propagate[idx] * (1-duty_cycles[idx])
-                    coast_start = total_time_to_propagate[idx] - coast_time
-
-                    if propagated_times[idx] + time_to_propagate < coast_start:
-                        duty_cycle = 1.0
-                    elif propagated_times[idx] >= coast_start:
-                        duty_cycle = 0.0
-                    else:
-                        duty_cycle = 1.0
-                        time_to_propagate = coast_start - propagated_times[idx]       
-                                 
-                    control_with_error_obj = maneuverExecutionError.maneuverExecutionError(unit_thrust_dir[idx],PEATSAorder.thrusting_standard_deviations[0],0.0,PEATSAorder.thrusting_standard_deviations[1],0.0,PEATSAorder.thrusting_standard_deviations[2])
-                    
-                    prop_in_file.write(str(out_state[0]) + ",")
-                    prop_in_file.write(str(og_journeys[idx]) + ",")
-                    prop_in_file.write(str(duty_cycle) + ",")       
-                    prop_in_file.write("86400,")
-                    for state in out_state[1:]:
-                        prop_in_file.write(str(state) + ",")
-                    for control in control_with_error_obj.uRandomInertial:
-                        prop_in_file.write(str(control) + ",")
-                    prop_in_file.write(str(time_to_propagate) + "\n")
-                    
-                    propagated_times[idx] += time_to_propagate
-                    newbox1ups.append(box1up)
-                lastbox1ups = newbox1ups
-                
-            prop_in_file_final = open(PEATSAorder.cases_directory + "/PropulationInFinal.csv", 'w')
-            prop_in_file_final.write('#JD, journey, duty cycle, step size [sec], x [km/s], y [km/s], z [km/s], xdot [km/s], ydot [km/s], zdot [km/s], mass [kg], [thrust_x, thrust_y, thrust_z,] propagation time [sec]\n')
-            
-            for idx,box1up in enumerate(box1ups):      
-                
-                nominal_thrust = box1up.PEATSAcrust.Journeys[0].missionevents[1].Thrust
-                summation = 0
-                for entry in nominal_thrust:
-                    summation += entry * entry
-                import math
-                norm_thrust = math.sqrt(summation)
-                unit_thrust = []
-                for entry in nominal_thrust:
-                     unit_thrust.append(entry / norm_thrust)
-        
-                # Write the input propulator file    
-                prop_in_file_final.write(str(box1up.PEATSAdough.launch_window_open_date + 2400000.5) + ",")
-                prop_in_file_final.write(str(box1up.PEATSAdough.user_data["MonteCarloOriginalJourney"]) + ",")
-
-                if PEATSAorder.override_propulated_duty_cycle != 0.0:
-                    dc = PEATSAorder.override_propulated_duty_cycle
-                else:
-                    if box1up.PEATSAdough.Journeys[0].override_duty_cycle:
-                        dc = box1up.PEATSAdough.Journeys[0].duty_cycle
-                    else:
-                        dc = box1up.PEATSAdough.engine_duty_cycle 
-                prop_in_file_final.write("1.0,")
-                prop_in_file_final.write("86400,")
-                for state in box1up.PEATSAdough.user_data["InitialStateWithAllErrors"]:
-                    prop_in_file_final.write(str(state) + ",")
-                for control in unit_thrust:
-                    prop_in_file_final.write(str(control) + ",")
-                prop_in_file_final.write(str(box1up.PEATSAcrust.Journeys[0].missionevents[1].TimestepLength*86400.0) + "\n")
-            
-            prop_in_file_final.close()
-         
-            # Run the propulator
-            propagate_legacy(PEATSAorder, "Final")
-            
-            prop_in_file_final2 = open(PEATSAorder.cases_directory + "/PropulationInFinal2.csv", 'w')
-            prop_in_file_final2.write('#JD, journey, duty cycle, step size [sec], x [km/s], y [km/s], z [km/s], xdot [km/s], ydot [km/s], zdot [km/s], mass [kg], [thrust_x, thrust_y, thrust_z,] propagation time [sec]\n')
-            
-            prop_out_file_lines = open(PEATSAorder.cases_directory + "/PropulationOutFinal.csv", 'r').readlines()
-                                           
-            line_start = 0            
-            for line in prop_out_file_lines:
-                line_start += 1
-                if line.startswith("JD"):
-                    break
-                    
-            for idx,box1up in enumerate(box1ups):      
-                
-                linesplit = prop_out_file_lines[idx+line_start].split(",")
-             
-                out_state = []
-                for state_idx in range(7):
-                    out_state.append(float(linesplit[1+state_idx]))
-                        
-                # Write the input propulator file    
-                prop_in_file_final2.write(linesplit[0] + ",")
-                prop_in_file_final2.write(str(box1up.PEATSAdough.user_data["MonteCarloOriginalJourney"]) + ",")
-                if PEATSAorder.override_propulated_duty_cycle != 0.0:
-                    dc = PEATSAorder.override_propulated_duty_cycle
-                else:
-                    if box1up.PEATSAdough.Journeys[0].override_duty_cycle:
-                        dc = box1up.PEATSAdough.Journeys[0].duty_cycle
-                    else:
-                        dc = box1up.PEATSAdough.engine_duty_cycle 
-                prop_in_file_final2.write("0.0,")
-                prop_in_file_final2.write("86400,")
-                for state in out_state:
-                    prop_in_file_final2.write(str(state) + ",")
-                prop_in_file_final2.write("0.0,0.0,0.0,")
-                prop_in_file_final2.write(str(box1up.PEATSAcrust.Journeys[0].missionevents[1].TimestepLength*86400.0*(1/dc-1)) + "\n")
-            
-            prop_in_file_final2.close()
-         
-            # Run the propulator
-            propagate_legacy(PEATSAorder, "Final2")
-    
-            prop_out_file_lines2 = open(PEATSAorder.cases_directory + "/PropulationOutFinal2.csv", 'r').readlines()
-                                           
-            line_start = 0            
-            for line in prop_out_file_lines2:
-                line_start += 1
-                if line.startswith("JD"):
-                    break
-                            
-            for idx,box in enumerate(propulated_boxes):
-                box1up = box1ups[idx]
-            
-                linesplit = prop_out_file_lines2[idx+line_start].split(",")
-             
-                out_state = []
-                for state_idx in range(7):
-                    out_state.append(float(linesplit[1+state_idx]))
-                box.PEATSAdough.Journeys[0].departure_elements = out_state[:6]
-                box.PEATSAdough.maximum_mass = out_state[6]
-                box.PEATSAdough.user_data["InitialConditionsSet"] = 1
-            
-                box.PEATSAdough.trialX = []
-            
+            starts, ends = legacy_steps(PEATSAorder, pairs, draw)
+            for box, (_, box1up), start, end in zip(targets, pairs, starts, ends):
+                previous = box1up.PEATSAdough
+                previous.user_data["InitialStateWithAllErrors"] = list(start[1:])
+                previous.user_data["InitialEpochWithAllErrors"] = start[0]
+                previous.write_options_file(str(Path(box1up.PEATSApath) / box1up.PEATSAdough_path))
+                MO = box.PEATSAdough
+                MO.launch_window_open_date = end[0] - 2400000.5
+                MO.Journeys[0].departure_elements_reference_epoch = MO.launch_window_open_date
+                MO.Journeys[0].departure_elements = list(end[1:7])
+                MO.maximum_mass = end[7]
+                MO.user_data["InitialConditionsSet"] = 1
+                virtual_ep_idx = None
+                MO.trialX = []
                 add_all = False
-            
-                virtual_ep_ctr = 0         
-                              
-                for idx,entry in enumerate(box1up.PEATSAcrust.DecisionVector):
-                    descrip = box1up.PEATSAcrust.Xdescriptions[idx]
-                
-                    jdx2 = int(descrip.split("p")[0].lstrip("j"))
-                    if jdx2 > 0:
-                        if box.PEATSAdough.user_data["MonteCarloOriginalJourney"] == box1up.PEATSAdough.user_data["MonteCarloOriginalJourney"]:
-                            box.PEATSAdough.trialX.append(["j" + str(jdx2) + descrip.lstrip("j0123456789"),entry])
-                        else:
-                            raise Exception("Havent figured out how to do this yet")
-                    elif jdx2 == 0:
-                        if box.PEATSAdough.user_data["MonteCarloOriginalJourney"] != box1up.PEATSAdough.user_data["MonteCarloOriginalJourney"]:
-                            raise Exception("Havent figured out how to do this yet")
-                        if "phase flight time" in descrip:
-                            add_all = True
-                            box.PEATSAdough.trialX.append(["j0p0PSFBFreePointFreeDirectDeparture: event left state x",box.PEATSAdough.Journeys[0].departure_elements[0]])
-                            box.PEATSAdough.trialX.append(["j0p0PSFBFreePointFreeDirectDeparture: event left state y",box.PEATSAdough.Journeys[0].departure_elements[1]])
-                            box.PEATSAdough.trialX.append(["j0p0PSFBFreePointFreeDirectDeparture: event left state z",box.PEATSAdough.Journeys[0].departure_elements[2]])
-                            box.PEATSAdough.trialX.append(["j0p0PSFBFreePointFreeDirectDeparture: event left state xdot",box.PEATSAdough.Journeys[0].departure_elements[3]])
-                            box.PEATSAdough.trialX.append(["j0p0PSFBFreePointFreeDirectDeparture: event left state ydot",box.PEATSAdough.Journeys[0].departure_elements[4]])
-                            box.PEATSAdough.trialX.append(["j0p0PSFBFreePointFreeDirectDeparture: event left state zdot",box.PEATSAdough.Journeys[0].departure_elements[5]])
-                            # Add the mass
-                            box.PEATSAdough.trialX.append(["j0p0PSFBFreePointFreeDirectDeparture: event left state mass",box.PEATSAdough.maximum_mass])
-                            # Add the epoch
-                            box.PEATSAdough.trialX.append(["j0p0PSFBFreePointFreeDirectDeparture: event left state epoch",box.PEATSAdough.launch_window_open_date])
-                            # Add the flight time                                            
-                            box.PEATSAdough.trialX.append(["j0p0PSFB: phase flight time",box1up.PEATSAcrust.Journeys[0].missionevents[-1].JulianDate-2400000.5-box.PEATSAdough.launch_window_open_date])
-                                           
-                        elif "PSFB: virtual chemical" in descrip and 'Step' not in descrip:
-                            add_all = False
-                            # Add the chem propellant
-                            box.PEATSAdough.trialX.append(["j0p0PSFB: virtual chemical fuel",0.0])
-                        elif "PSFB: virtual electric" in descrip and 'Step' not in descrip:
-                            # Add the ep propellant
-                            box.PEATSAdough.trialX.append(["j0p0PSFB: virtual electric propellant",entry])
-                            virtual_ep_idx = len(box.PEATSAdough.trialX)-1
-                        elif add_all:
-                            box.PEATSAdough.trialX.append(["j0" + descrip.lstrip("j0123456789"),entry])                                       
-                        elif "Step" in descrip:
-                            step2 = int(descrip.split("_Step")[1].split(":")[0])
-                            if step2 >= 1:
-                                box.PEATSAdough.trialX.append(["j0p0PSFB_Step" + str(step2-1) + ":" + descrip.split(":")[1],entry])
-                                if "virtual electric" in descrip:
-                                    if step2 == 1:
-                                        virtual_ep_ctr = entry 
-                                        box.PEATSAdough.trialX[-1][1] -= virtual_ep_ctr
-                                    else:
-                                        box.PEATSAdough.trialX[-1][1] -= virtual_ep_ctr    
-                    
-                box.PEATSAdough.trialX[virtual_ep_idx][1] -= virtual_ep_ctr
-                
+                virtual_ep_ctr = 0
+                report = box1up.PEATSAcrust
+                for descrip, entry in zip(report.Xdescriptions, report.DecisionVector):
+                    if not descrip.startswith("j0p"):
+                        MO.trialX.append([descrip, entry])
+                    elif "phase flight time" in descrip:
+                        add_all = True
+                        prefix = "j0p0PSFBFreePointFreeDirectDeparture: event left state "
+                        for axis, value in zip(("x", "y", "z", "vx", "vy", "vz", "mass", "epoch"),
+                                               (*end[1:], MO.launch_window_open_date)):
+                            MO.trialX.append([prefix + axis, value])
+                        flight = report.Journeys[0].missionevents[-1].JulianDate - end[0]
+                        if flight <= 0:
+                            raise ValueError("No remaining flight time after PSFB propagation")
+                        MO.trialX.append(["j0p0PSFB: phase flight time", flight])
+                    elif "PSFB: virtual chemical" in descrip:
+                        add_all = False
+                        MO.trialX.append([descrip, 0.0])
+                    elif "PSFB: virtual electric" in descrip:
+                        virtual_ep_idx = len(MO.trialX)
+                        MO.trialX.append([descrip, entry])
+                    elif add_all:
+                        MO.trialX.append([descrip, entry])
+                    elif "_Step" in descrip:
+                        step, label = descrip.split("_Step")[1].split(":", 1)
+                        if int(step) >= 1:
+                            if "virtual electric" in descrip:
+                                if int(step) == 1:
+                                    virtual_ep_ctr = entry
+                                entry -= virtual_ep_ctr
+                            MO.trialX.append([f"j0p0PSFB_Step{int(step)-1}:{label}", entry])
+                if virtual_ep_idx is None:
+                    raise ValueError("Missing PSFB virtual electric propellant")
+                MO.trialX[virtual_ep_idx][1] -= virtual_ep_ctr
+
                 if PEATSAorder.override_propulated_duty_cycle != 0.0:
-                    MO.Journeys[0].ManeuverConstraintDefinitions.append('p0b0_dutycycle_' + str(PEATSAorder.override_propulated_duty_cycle))
-                    MO.AssembleMasterConstraintVectors()
+                    MO.ManeuverConstraintDefinitions = [
+                        c for c in MO.ManeuverConstraintDefinitions if not c.startswith("j0p0b0_dutycycle_")]
+                    MO.ManeuverConstraintDefinitions.append("j0p0b0_dutycycle_" + str(PEATSAorder.override_propulated_duty_cycle))
                 
                 boxes_out.append(box)
         

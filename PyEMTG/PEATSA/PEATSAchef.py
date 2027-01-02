@@ -28,6 +28,13 @@ File holds the PEATSAchef class, which creates the .emtgopt files for PEATSA.
 from pathlib import Path
 
 
+def _spacecraft(options):
+    if options.SpacecraftModelInput == 2:
+        return None  # Inline hardware has no spacecraft file or removable stages.
+    import PyHardware
+    return PyHardware.SpacecraftOptions(str(Path(options.HardwarePath.rstrip()) / options.SpacecraftOptionsFile.rstrip()))
+
+
 class PEATSAchef(object):
     """
     Creates the .emtgopt files for PEATSA
@@ -104,6 +111,8 @@ class PEATSAchef(object):
         # Grab the data from the reference mission
         PEATSAorder.reference = PEATSAbox.PEATSAbox(PEATSAorder,PEATSAorder.reference_files_location,PEATSAorder.reference_options_file_name,PEATSAorder.reference_mission_file_name)
 
+        if PEATSAorder.reference.PEATSAdough.SpacecraftModelInput == 2:
+            return PEATSAorder
         try:
             import PyHardware
             use_pyhardware = True
@@ -145,36 +154,29 @@ class PEATSAchef(object):
     def MonteCarlo(self,PEATSAorder,prefix = "",MObase = None,SObase = None):
         import sys
         sys.path.append(PEATSAorder.emtg_root_directory + "/PyEMTG")
-        # sys.path.append(PEATSAorder.emtg_root_directory + "/PyEMTG/SimpleMonteCarlo")
-        # import ConOpsPeriod
-        # import SimpleSEPMonteCarloStep
+        import logging
+        import re
         import copy
-        import PEATSAwaiter
         import PEATSAbox
-        import PyHardware        
-        
-        # Create a waiter for splining things
-        waiter = PEATSAwaiter.PEATSAwaiter()
                 
         # Process the reference mission
         PEATSAorder = self.process_reference(PEATSAorder)
         
         # Iniitalize the stack of cases
         boxes2run = []
-        all_boxes = []
         
         # Rename the EMTG objects for simplicity
         if PEATSAorder.thin_crust:
+            import Mission
             RefM = Mission.Mission(PEATSAorder.reference.PEATSApath + "/" + PEATSAorder.reference.PEATSAcrust_path)
         else:
             RefM = PEATSAorder.reference.PEATSAcrust        
         RefMO = PEATSAorder.reference.PEATSAdough
-        RefSO = PyHardware.SpacecraftOptions(str(Path(RefMO.HardwarePath.rstrip()) / RefMO.SpacecraftOptionsFile.rstrip()))
         
         if MObase == None:
             MObase = RefMO
         if SObase == None:
-            SObase = RefSO        
+            SObase = _spacecraft(MObase)
         
         burns  = self.parse_maneuver_spec(PEATSAorder.reference_files_location + "/" + PEATSAorder.maneuver_file)
         states = self.parse_ephem_file(PEATSAorder.reference_files_location + "/" + PEATSAorder.reference_spk_data_file)
@@ -224,7 +226,7 @@ class PEATSAchef(object):
                                     
                     startBurn = None                
                     for burn in burns:
-                        if loc_prefix in burn.name:
+                        if re.search(re.escape(loc_prefix) + r"(?!\d)", burn.name):
                             startBurn = burn
                             break              
                     if startBurn == None:
@@ -271,6 +273,8 @@ class PEATSAchef(object):
                             stage_removal_counter += 1                            
                                                                         
                         # Loop through the number of stages to remove and remove them
+                        if stage_removal_counter and SO is None:
+                            raise ValueError("Staging requires an external spacecraft model")
                         for stage_idx in range(0,stage_removal_counter):                                
                             SO.remove_stage(0)
                                                 
@@ -300,25 +304,12 @@ class PEATSAchef(object):
                         MO.run_inner_loop = 1
                         
                         if monte_carlo_depth_index < 2:
-                            last_state = states[0]
-                            for state in states:
-                                if state.epoch == startBurn.start_epoch:
-                                    initial_state = state
-                                    break
-                                elif state.epoch > startBurn.start_epoch:
-                                    if abs(state.epoch-startBurn.start_epoch) < 1e-4:
-                                        initial_state = state
-                                        break
-                                    elif abs(last_state.epoch - startBurn.start_epoch) < 1e-4:
-                                        initial_state = state
-                                        break
-                                    else:
-                                        raise Exception("Cant find first burn in ephemeris")
-                                last_state = state
+                            initial_state = min(states, key=lambda state: abs(state.epoch - startBurn.start_epoch))
+                            if abs(initial_state.epoch - startBurn.start_epoch) >= 1e-4:
+                                raise ValueError("Cannot find first burn in ephemeris")
                             if monte_carlo_depth_index == 0:
                                 MO.user_data["InitialStateWithAllErrors"] = initial_state.getList()
                                 MO.user_data["InitialStateWithAllErrors"].append(initial_state.mass)
-                            MO.user_data["InitialConditionsSet"] = 1 
                             MO.Journeys[0].departure_elements = initial_state.getList()
                             MO.maximum_mass = initial_state.mass
                             MO.run_inner_loop = 0
@@ -343,9 +334,9 @@ class PEATSAchef(object):
                                         MO.trialX.append(["j0p0PSFBFreePointFreeDirectDeparture: event left state x",MO.Journeys[0].departure_elements[0]])
                                         MO.trialX.append(["j0p0PSFBFreePointFreeDirectDeparture: event left state y",MO.Journeys[0].departure_elements[1]])
                                         MO.trialX.append(["j0p0PSFBFreePointFreeDirectDeparture: event left state z",MO.Journeys[0].departure_elements[2]])
-                                        MO.trialX.append(["j0p0PSFBFreePointFreeDirectDeparture: event left state xdot",MO.Journeys[0].departure_elements[3]])
-                                        MO.trialX.append(["j0p0PSFBFreePointFreeDirectDeparture: event left state ydot",MO.Journeys[0].departure_elements[4]])
-                                        MO.trialX.append(["j0p0PSFBFreePointFreeDirectDeparture: event left state zdot",MO.Journeys[0].departure_elements[5]])
+                                        MO.trialX.append(["j0p0PSFBFreePointFreeDirectDeparture: event left state vx",MO.Journeys[0].departure_elements[3]])
+                                        MO.trialX.append(["j0p0PSFBFreePointFreeDirectDeparture: event left state vy",MO.Journeys[0].departure_elements[4]])
+                                        MO.trialX.append(["j0p0PSFBFreePointFreeDirectDeparture: event left state vz",MO.Journeys[0].departure_elements[5]])
                                         # Add the mass
                                         MO.trialX.append(["j0p0PSFBFreePointFreeDirectDeparture: event left state mass",MO.maximum_mass])
                                         # Add the epoch
@@ -401,7 +392,7 @@ class PEATSAchef(object):
                         # The state is fixed
                         MO.Journeys[0].departure_elements_vary_flag = [0]*6
                         # The state is cartesian
-                        MO.Journeys[0].departure_elements_type = 0
+                        MO.Journeys[0].departure_elements_state_representation = 0
                         # The state is equatorial
                         MO.Journeys[0].departure_elements_frame = 0
                         # Set the date requirement
@@ -415,7 +406,7 @@ class PEATSAchef(object):
                         MO.user_data["MonteCarloSampleIndex"] = nSample   
                         MO.user_data["MonteCarloDepthIndex"] = monte_carlo_depth_index  
                         MO.user_data["MonteCarloOriginalJourney"] = jdx 
-                        MO.user_data["InitialConditionsSet"] = 0                         
+                        MO.user_data["InitialConditionsSet"] = int(monte_carlo_depth_index < 2)
                         
                         # Create a list of the phase distance constraints that will be in the new problem
                         new_boundary_constraints = []
@@ -569,11 +560,9 @@ class PEATSAchef(object):
                             stepStr = "n1"
                         MO.mission_name = prefix + 'J' + str(jdx) + "_Step" + stepStr + '_MC'+ str(nSample)
                     
-                        # Set the spacecraft file
-                        MO.SpacecraftOptionsFile = MO.mission_name + '.emtg_spacecraftopt'
-                    
-                        # Update the peatsa hardware path
-                        MO.HardwarePath = PEATSAorder.hardware_dir
+                        if SO is not None:
+                            MO.SpacecraftOptionsFile = MO.mission_name + ".emtg_spacecraftopt"
+                            MO.HardwarePath = PEATSAorder.hardware_dir
                         
                         # Turn on the working directory overrides
                         MO.override_working_directory = 1
@@ -630,7 +619,8 @@ class PEATSAchef(object):
                                     
                         # Write the options to file!
                         MO.write_options_file(PEATSAorder.cases_directory + "/" + MO.mission_name + '.emtgopt')
-                        SO.write_output_file(PEATSAorder.hardware_dir + "/" + MO.SpacecraftOptionsFile)
+                        if SO is not None:
+                            SO.write_output_file(PEATSAorder.hardware_dir + "/" + MO.SpacecraftOptionsFile)
 
                         # Only the boxes to run will be put in the boxes_out folder. So to make sure that all of them end up in the study, write all of them directly to the output folder
                         MO.write_options_file(PEATSAorder.results_directory + "/" + MO.mission_name + '.emtgopt')
@@ -933,7 +923,6 @@ class PEATSAchef(object):
         import EMTGInterfaceReaders
         import PEATSAwaiter
         import PEATSAbox
-        import PyHardware
         from numpy import floor
         
         logging.info("Creating Missed Thrust PEATSA")
@@ -956,7 +945,6 @@ class PEATSAchef(object):
         else:
             RefM = PEATSAorder.reference.PEATSAcrust      
         RefMO = PEATSAorder.reference.PEATSAdough
-        RefSO = PyHardware.SpacecraftOptions(str(Path(RefMO.HardwarePath.rstrip()) / RefMO.SpacecraftOptionsFile.rstrip()))
         
         if PEATSAorder.convert_3d_to_patched_conic:
             RefMO = self.ThreeD_Flybys_to_PatchedConic(RefMO)
@@ -964,7 +952,7 @@ class PEATSAchef(object):
         if MObase == None:
             MObase = RefMO
         if SObase == None:
-            SObase = RefSO
+            SObase = _spacecraft(MObase)
         
         # Load the ephemeris data
         reference_ephem = EMTGInterfaceReaders.read_spk_data_to_list_of_lists(PEATSAorder.reference_files_location + "/" + PEATSAorder.reference_spk_data_file)
@@ -1291,6 +1279,8 @@ class PEATSAchef(object):
                         stage_removal_counter += 1                            
                                                                         
                     # Loop through the number of stages to remove and remove them
+                    if stage_removal_counter and SO is None:
+                        raise ValueError("Staging requires an external spacecraft model")
                     for stage_idx in range(0,stage_removal_counter):                                
                         SO.remove_stage(0)
                     
@@ -1326,7 +1316,11 @@ class PEATSAchef(object):
                         propellant_margin_used = used_electric_propellant * RefMO.electric_propellant_margin
                                         
                     # Update the tank constraint
-                    SO.setGlobalElectricPropellantTankCapacity(RefM.total_electric_propellant_including_margin - used_electric_propellant - propellant_margin_used)
+                    capacity = RefM.total_electric_propellant_including_margin - used_electric_propellant - propellant_margin_used
+                    if SO is None:
+                        MO.maximum_electric_propellant = capacity
+                    else:
+                        SO.setGlobalElectricPropellantTankCapacity(capacity)
                     
                     # Check if we are venting the propellant margin or not
                     if PEATSAorder.vent_pre_missed_thrust_electric_propellant_margin == 0:
@@ -1340,37 +1334,21 @@ class PEATSAchef(object):
                         MO.maximum_mass = current_mass - propellant_margin_used                        
                     MO.constrain_dry_mass = 1
                     
-                    # Determine the post-missed thrust prop margin. This variable can be a string or a float
-                    if isinstance(PEATSAorder.post_missed_thrust_electric_propellant_margin,str):
-                        
-                        if PEATSAorder.post_missed_thrust_electric_propellant_margin == "same":
-                            PEATSAorder.post_missed_thrust_electric_propellant_margin = MO.electric_propellant_margin
-                        else:
-                            # Remove any whitespace at the end of the string
-                            PEATSAorder.post_missed_thrust_electric_propellant_margin = PEATSAorder.post_missed_thrust_electric_propellant_margin.rstrip(" ")
-                            # Check if the units are percentage or kg
-                            if PEATSAorder.post_missed_thrust_electric_propellant_margin.endswith("pct") or PEATSAorder.post_missed_thrust_electric_propellant_margin.endswith("%"):
-                                # Units are percentage. Use the number as usual. 
-                            
-                                # Strip off the units and convert to a float
-                                PEATSAorder.post_missed_thrust_electric_propellant_margin = float(PEATSAorder.post_missed_thrust_electric_propellant_margin.rstrip("pct% ")) / 100.0
-                            elif PEATSAorder.post_missed_thrust_electric_propellant_margin.endswith("kg"):
-                                # Units are in kg. You're welcome Bruno.
-                            
-                                # Get the value in kilograms, by stripping off the units and converting to a float
-                                post_missed_thrust_electric_propellant_margin_kg = float(PEATSAorder.post_missed_thrust_electric_propellant_margin.rstrip("kg "))
-                            
-                                # Now calculate the margin as a percentage
-                                PEATSAorder.post_missed_thrust_electric_propellant_margin = post_missed_thrust_electric_propellant_margin_kg / (MO.maximum_electric_propellant - post_missed_thrust_electric_propellant_margin_kg)
-                            else:
-                                try:
-                                    PEATSAorder.post_missed_thrust_electric_propellant_margin = float(PEATSAorder.post_missed_thrust_electric_propellant_margin)
-                                except:
-                                    raise Exception("Unknown units on 'post_missed_thrust_electric_propellant_margin', use kg or pct")    
-                    
-                    # Set the post-missed thrust propellant margin
-                    MO.electric_propellant_margin = PEATSAorder.post_missed_thrust_electric_propellant_margin
-                           
+                    # Recompute kilogram margins for each remaining tank capacity.
+                    margin = PEATSAorder.post_missed_thrust_electric_propellant_margin
+                    if isinstance(margin, str):
+                        margin = margin.strip()
+                        if margin == "same":
+                            margin = MO.electric_propellant_margin
+                        elif margin.endswith(("pct", "%")):
+                            margin = float(margin.rstrip("pct% ")) / 100
+                        elif margin.endswith("kg"):
+                            kg = float(margin[:-2])
+                            if not 0 <= kg < capacity:
+                                raise ValueError("Margin must be smaller than the remaining tank capacity")
+                            margin = kg / (capacity - kg)
+                    MO.electric_propellant_margin = float(margin)
+
                     # Create dictionaries ot store variables we will need later
                     all_remaining_phase_timesteps = {}
                     all_remaining_phase_num_timesteps = {}
@@ -1486,7 +1464,7 @@ class PEATSAchef(object):
                     # The state is fixed
                     MO.Journeys[0].departure_elements_vary_flag = [0]*6
                     # The state is cartesian
-                    MO.Journeys[0].departure_elements_type = 0
+                    MO.Journeys[0].departure_elements_state_representation = 0
                     # The state is equatorial
                     MO.Journeys[0].departure_elements_frame = 0
                     # Set the date requirement
@@ -1983,11 +1961,9 @@ class PEATSAchef(object):
                     # Set the missed thrust recovery mission name
                     MO.mission_name = prefix + 'J' + str(jdx) + '_MT'+ str(missed_thrust_event_counter)
                     
-                    # Set the spacecraft file
-                    MO.SpacecraftOptionsFile = MO.mission_name + '.emtg_spacecraftopt'
-                    
-                    # Update the peatsa hardware path
-                    MO.HardwarePath = PEATSAorder.hardware_dir
+                    if SO is not None:
+                        MO.SpacecraftOptionsFile = MO.mission_name + ".emtg_spacecraftopt"
+                        MO.HardwarePath = PEATSAorder.hardware_dir
                         
                     # Turn on the working directory overrides
                     MO.override_working_directory = 1
@@ -2050,7 +2026,8 @@ class PEATSAchef(object):
                                     
                     # Write the options to file!
                     MO.write_options_file(PEATSAorder.cases_directory + "/" + MO.mission_name + '.emtgopt')
-                    SO.write_output_file(PEATSAorder.hardware_dir + "/" + MO.SpacecraftOptionsFile)
+                    if SO is not None:
+                        SO.write_output_file(PEATSAorder.hardware_dir + "/" + MO.SpacecraftOptionsFile)
                                     
                     # Create a peatsa box object for this case
                     box = PEATSAbox.PEATSAbox(PEATSAorder,PEATSAorder.cases_directory,MO.mission_name + ".emtgopt")

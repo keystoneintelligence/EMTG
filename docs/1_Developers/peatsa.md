@@ -59,12 +59,18 @@ cmake --preset windows-release -DEMTG_BUILD_PROPULATOR_DRIVER=ON
 cmake --build --preset windows-release --target EMTGv9 PropulatorDriver
 $env:PEATSA_EMTG = (Resolve-Path _local/builds/windows-release/bin/EMTGv9.exe).Path
 $env:PEATSA_PROPULATOR = (Resolve-Path _local/builds/windows-release/bin/PropulatorDriver.exe).Path
-python -m pytest tests/test_peatsa.py -q
+python -m pytest tests/test_peatsa.py tests/test_peatsa_recovery.py -q
 ```
 
 For an interactive Windows session with wxPython and Astropy installed, also set `$env:PEATSA_DESKTOP="1"` and run `python -m pytest tests/test_peatsa.py -k desktop`. The test opens PyEMTG.py, loads a saved EVM file into its mission editor and dispatches a real menu event. It supplies picker selections and captures the browser URL to exercise the local server directly. It checks a missing executable, a nonempty unrelated folder, two live IPOPT cases and reopening with the same case folders. The native desktop check is opt-in.
 
 The [Python driver adapter](../../PyEMTG/PEATSA/propagation.py) accepts a batch of 12-column coast or 15-column controlled inputs. Each row contains JD, zero-based journey index, duty cycle, step in seconds, Cartesian position in km, velocity in km/s, mass in kg, optional three control components, and duration in seconds. It checks output count, finite state, positive mass and propagated epoch. Use a mission with verified force models and coverage.
+
+## Propulator recovery qualification
+
+Both IPOPT jobs run [the recovery tests](../../tests/test_peatsa_recovery.py). For the [single-phase reference](../../examples/propulator/finite_thrust.emtgopt), check the initial outage against analytic circular motion and the later outage against constant mass flow. Check changed thrust across trade rows, deterministic sample prefixes, zero-error mass, fixed boundary preservation on reseeding, reduced tank and time budgets, successful IPOPT handoff and reopening the saved workspace. See [the operating limits](../0_Users/peatsa.md#fly-a-recovery-study-with-propulator).
+
+The [recovery generator](../../PyEMTG/PEATSA/recovery.py) propagates shared nominal prefixes once, batches partial intervals, and batches coasts or perturbed controls. It uses elapsed seconds to advance the restart epoch after the driver checks time consistency. It resamples remaining controls at the new mesh midpoints and scales virtual electric propellant by remaining time. These are initial guesses. Actual restart mass comes from Propulator. Without ACS, staging or other mass changes, the mass loss also debits an enabled electric tank. The global time bounds lose the elapsed duration.
 
 ## Findings and follow-up
 
@@ -74,7 +80,8 @@ The [Python driver adapter](../../PyEMTG/PEATSA/propagation.py) accepts a batch 
 | The archive and Community enforce different departure bounds. | Preserve the vehicle limit. See the [launch declination audit](#launch-declination-audit) for the independent calculation and paired replay. |
 | A feasible point can survive solver failure. | The archived-vector run included 45 retained inputs, 38 iteration-limit outcomes and 8 numerical failures. The common-template run included 51 iteration limits, 10 numerical failures, 3 retained inputs and one infeasible outcome. Review scaling, derivatives and convergence before using these as optimal designs. Preserve separate feasible and converged views. |
 | Original menu paths target unavailable machines. | Import literal data with explicit paths. The small developer test needs Sun_OREx and names its CSV differently on disk. With those corrections, all 12 local direct IPOPT attempts were feasible, all at their iteration limit. |
-| Legacy modes 1, 3 and 5 depend on mission-specific state reconstruction. | The standard build here lacks the PyHardware Python module. The standalone driver was exercised independently. The complete legacy outage, staged hardware and Monte Carlo chains still need reference missions and a matching Python/Boost.Python build. The Community providers and prepared inputs cover execution, with separate validation needed for each supplied physical model. |
+| Community modes 1, 3 and 5 previously required user propagation code. | Built-in FBLT recovery now uses the shipped driver. The historical chef can use inline hardware without importing PyHardware for spacecraft edits. External spacecraft edits and stage removal still require PyHardware. Full historical menu campaigns need validated reference files. |
+| The historical PSFB waiter forced a full first day, discarded throttle and mixed sample indices after shorter cases ended. The chef also reset both reference steps to uninitialized. | Preserve each sample's state and epoch, shorten the last burn, apply reported throttle and distinguish averaged step duration from split burn duration. Synthetic PSFB reports with the real driver cover two unequal samples and both duty models. The waiter supports one control point per step in the same journey. Crossing a journey boundary requires explicit frame and staging logic. |
 | Legacy Monte Carlo uses global NumPy randomness and shifted pointing draws. | The new provider uses independent deterministic zero-mean draws. Confirm the intended stochastic model and sample statistics before comparing distributions. |
 | Historical custom dispatch omitted its order argument. Hardware paths assumed trailing separators. Propulator commands used shell strings and sleeps. | The dispatcher and joins are fixed. The waiter delegates to the [Propulator interface](../0_Users/propulator.md) and preserves historical CSV names. The [native checks](propulator.md) include stages, mixed journeys and state transition matrices. |
 | Native throttle tables write diagnostics beside their source. | Direct table modes now use per-attempt copies. Embedded absolute paths in external spacecraft files still need care. Use self-contained hardware and verify isolation before parallel use. |

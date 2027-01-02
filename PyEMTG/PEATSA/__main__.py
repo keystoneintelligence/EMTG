@@ -1,5 +1,6 @@
 """Command line and local desktop entry point."""
 import argparse
+import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -19,6 +20,7 @@ def main():
     parser.add_argument("--csv", type=Path)
     parser.add_argument("--output", "-o", type=Path, default=Path("_local/peatsa"))
     parser.add_argument("--executable", "-e", type=Path)
+    parser.add_argument("--propulator", type=Path, help="Override PropulatorDriver for recovery studies")
     parser.add_argument("--hardware", type=Path)
     parser.add_argument("--universe", type=Path)
     parser.add_argument("--workers", "-j", type=int, default=2)
@@ -38,16 +40,16 @@ def main():
                     parser.error("archive uses the NASA tutorial only")
                 if args.menu and not args.template:
                     parser.error("Use --template to locate the legacy base mission")
+                if not (args.universe and args.hardware and args.executable):
+                    parser.error("Custom studies require --universe, --hardware and -e")
+                engine = Engine(args.executable, args.universe, args.hardware, **budgets)
                 if args.study:
-                    plan = load_study(args.study)
+                    plan = load_study(args.study, engine=engine, driver=args.propulator)
                 elif args.menu:
                     plan = from_legacy(args.menu, args.template, args.csv)
                 else:
                     plan = Campaign.batch(args.template)
                     template = plan.cases[0].options
-                if not (args.universe and args.hardware and args.executable):
-                    parser.error("Custom studies require --universe, --hardware and -e")
-                engine = Engine(args.executable, args.universe, args.hardware, **budgets)
             else:
                 plan, records = reconstruct()
                 if args.action == "archive":
@@ -71,7 +73,7 @@ def main():
                   f"{sum(r['converged'] for r in rows)} solver-converged")
             print(args.output.resolve() / "index.html")
             return 0 if any(r["feasible"] for r in rows) else 2
-    except (OSError, ValueError, RuntimeError, TypeError, KeyError) as exc:
+    except (OSError, ValueError, RuntimeError, TypeError, KeyError, subprocess.SubprocessError) as exc:
         parser.error(str(exc))
 
 

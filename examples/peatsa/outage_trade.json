@@ -1,0 +1,5 @@
+{
+  "template": "../propulator/finite_thrust.emtgopt",
+  "mode": 3, "csv": "thrust.csv", "epochs": [54001, 54023], "outage_s": 100,
+  "metric": "delivered_mass", "maximize": true
+}
