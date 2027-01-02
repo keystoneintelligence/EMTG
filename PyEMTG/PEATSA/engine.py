@@ -59,6 +59,19 @@ def overlay(source, settings):
     return "\n".join([f"{k} {v}" for k, v in settings.items()] + lines) + "\n"
 
 
+def isolate_table(source, hardware, folder):
+    """Table modes write diagnostics beside their input, including during propagation."""
+    if re.search(r"(?m)^engine_type\s+(14|15|16)\s*$", source):
+        table = re.search(r"(?m)^ThrottleTableFile[ \t]+(.+)$", source)
+        if table:
+            original = hardware / table[1].strip()
+            local = folder / "tables" / original.name
+            local.parent.mkdir()
+            shutil.copyfile(original, local)
+            source = overlay(source, {"ThrottleTableFile": local.resolve().as_posix()})
+    return source
+
+
 @dataclass(frozen=True)
 class Engine:
     executable: Path
@@ -83,16 +96,7 @@ class Engine:
         source = case.options
         if seed:
             source = seeded(source, seed["labels"], seed["vector"])
-        # Native table modes write a diagnostic next to the input table.
-        # Point each worker at a private copy, including absolute table paths.
-        if re.search(r"(?m)^engine_type\s+(14|15|16)\s*$", source):
-            table = re.search(r"(?m)^ThrottleTableFile[ \t]+(.+)$", source)
-            if table:
-                original = self.hardware / table[1].strip()
-                local = folder / "tables" / original.name
-                local.parent.mkdir()
-                shutil.copyfile(original, local)
-                source = overlay(source, {"ThrottleTableFile": local.as_posix()})
+        source = isolate_table(source, self.hardware, folder)
         settings = dict(mission_name=f"TradeStudy_Case{index}", background_mode=1,
                         short_output_file_names=1, override_working_directory=1,
                         forced_working_directory=".", override_mission_subfolder=1,

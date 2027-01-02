@@ -1,0 +1,5 @@
+{
+  "template": "../propulator/finite_thrust.emtgopt",
+  "mode": 5, "step": 0, "samples": 3, "sigmas": [0.002, 0.0003, 0.0004], "seed": 17,
+  "metric": "delivered_mass", "maximize": true
+}

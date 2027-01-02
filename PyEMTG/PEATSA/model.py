@@ -83,6 +83,7 @@ def update_option(source, path, value):
 
 
 TRIAL = re.compile(r"(?m)^([ \t]*p\d+[^,\n]+,)[^\n]*$")
+FIXED_RESTART = "# PEATSA fixed Propulator restart"
 
 
 def descriptions(options):
@@ -96,7 +97,15 @@ def seeded(options, labels, vector):
     if not labels or tuple(labels) != descriptions(options) or len(labels) != len(vector):
         raise ValueError("Incompatible trial-vector descriptions")
     values = iter(vector)
-    return TRIAL.sub(lambda m: m[1] + repr(numeric(next(values))), options)
+    fixed = FIXED_RESTART in options.splitlines()
+
+    def apply(match):
+        value = numeric(next(values))
+        if fixed and match[1].strip().startswith("p0FBLTFreePointFreeDirectDeparture: event left state "):
+            return match[0]
+        return match[1] + repr(value)
+
+    return TRIAL.sub(apply, options)
 
 
 @dataclass(frozen=True)

@@ -12,6 +12,7 @@ from typing import Callable
 from PyEMTG.OuterLoop.randomness import random_stream
 
 from .engine import overlay
+from .recovery import maneuvers, outages
 from .model import Campaign, Case, Mode, OPTION, numeric, trades, update_option
 
 OBJECTIVES = {
@@ -115,7 +116,7 @@ def from_legacy(menu_path, template, csv_path=None):
     return Campaign.trade(source, trades(path.read_text(encoding="utf-8-sig"), kind), **settings)
 
 
-def load_study(path):
+def load_study(path, *, engine=None, driver=None):
     """JSON paths are relative to the study file. Inputs are trusted local EMTG options."""
     path = Path(path).resolve()
     config = json.loads(path.read_text(encoding="utf-8"))
@@ -130,6 +131,15 @@ def load_study(path):
     template = root / config.pop("template")
     if mode == Mode.BATCH:
         return Campaign.batch(template, **config)
+    if mode in (Mode.MISSED_THRUST, Mode.MISSED_THRUST_TRADE, Mode.MANEUVER_MONTE_CARLO):
+        source = template.read_text(encoding="utf-8-sig")
+        if mode == Mode.MANEUVER_MONTE_CARLO:
+            return monte_carlo(Case(source), engine=engine, driver=driver, **config)
+        base = Case(source)
+        if mode == Mode.MISSED_THRUST_TRADE:
+            table = (root / config.pop("csv")).read_text(encoding="utf-8-sig")
+            base = Campaign.trade(source, trades(table, config.pop("format", 1)))
+        return missed_thrust(base, engine=engine, driver=driver, **config)
     if mode != Mode.TRADE:
         raise ValueError(f"{mode.name} needs prepared cases or a Python generator")
     table = (root / config.pop("csv")).read_text(encoding="utf-8-sig")
@@ -137,29 +147,46 @@ def load_study(path):
                           trades(table, config.pop("format", 1)), **config)
 
 
-def missed_thrust(reference: Case | Campaign, epochs, recover: Callable, **settings):
-    """Modes 1 and 3. A mission propagator supplies recovery options at each outage epoch."""
+def missed_thrust(reference: Case | Campaign, epochs, recover: Callable | None = None, *,
+                  outage_s=None, engine=None, driver=None, **settings):
+    """Modes 1 and 3. Supply an outage duration in seconds or a custom recovery function."""
     trade = isinstance(reference, Campaign)
     bases = reference.cases if trade else (reference,)
     dates = tuple(map(numeric, epochs))
-    if len(set(dates)) != len(dates) or not callable(recover):
-        raise ValueError("Provide unique outage epochs and a recovery propagator")
+    if not dates or len(set(dates)) != len(dates):
+        raise ValueError("Provide unique outage epochs")
+    if (recover is None) == (outage_s is None) or (recover is not None and not callable(recover)):
+        raise ValueError("Provide either outage_s or a recovery function")
     cases = []
     for base in bases:
+        if recover is None:
+            cases.extend(outages(base, dates, outage_s, engine, driver))
+            continue
         for mjd in dates:
             source = recover(base, mjd)
             cases.append(replace(base, options=source, coordinates={**base.coordinates, "Outage MJD": mjd}))
     return Campaign(tuple(cases), Mode.MISSED_THRUST_TRADE if trade else Mode.MISSED_THRUST, **settings)
 
 
-def monte_carlo(reference: Case, samples, sigmas, propagate: Callable, *, seed=0, **settings):
+def monte_carlo(reference: Case, samples, sigmas, propagate: Callable | None = None, *,
+                step=None, engine=None, driver=None, seed=0, **settings):
     """Mode 5. Draw independent magnitude and two pointing errors per sample."""
-    if len(sigmas) != 3 or any(numeric(s) < 0 for s in sigmas) or not callable(propagate):
-        raise ValueError("Provide three nonnegative deviations and a maneuver propagator")
-    cases = []
+    if type(samples) is not int or samples < 1:
+        raise ValueError("Provide a positive sample count")
+    sigmas = tuple(map(numeric, sigmas))
+    if len(sigmas) != 3 or min(sigmas) < 0:
+        raise ValueError("Provide three nonnegative deviations")
+    if (propagate is None) == (step is None) or (propagate is not None and not callable(propagate)):
+        raise ValueError("Provide either a step or a maneuver propagator")
+    draws = []
     for i in range(samples):
         rng = random_stream(seed, "maneuver", i)
-        errors = tuple(rng.gauss(0, s) for s in sigmas)
+        draws.append(tuple(rng.gauss(0, s) for s in sigmas))
+    options = (maneuvers(reference, step, draws, engine, driver) if propagate is None
+               else [propagate(reference, errors) for errors in draws])
+    cases = []
+    for i, errors in enumerate(draws):
         coordinates = dict(zip(("Magnitude error", "Pointing 1 (rad)", "Pointing 2 (rad)"), errors))
-        cases.append(Case(propagate(reference, errors), {"Sample": i, **coordinates}, f"sample-{i}"))
+        cases.append(Case(options[i], {"Sample": i, **coordinates}, f"sample-{i}",
+                          "Propulator maneuver" if propagate is None else "template"))
     return Campaign(tuple(cases), Mode.MANEUVER_MONTE_CARLO, seed=seed, **settings)

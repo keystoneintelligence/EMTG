@@ -52,7 +52,7 @@ jobs:
         env:
           PEATSA_EMTG: _local/builds/windows-release/bin/EMTGv9.exe
           PEATSA_PROPULATOR: _local/builds/windows-release/bin/PropulatorDriver.exe
-        run: python -m pytest tests/test_peatsa.py tests/test_outerloop_infrastructure.py -q
+        run: python -m pytest tests/test_peatsa.py tests/test_peatsa_recovery.py tests/test_outerloop_infrastructure.py -q
       - name: Verify Propulator state, STM and EMTG agreement
         env:
           EMTG_PROPULATOR: _local/builds/windows-release/bin/PropulatorDriver.exe
@@ -224,7 +224,7 @@ jobs:
         env:
           PEATSA_EMTG: _local/builds/ipopt-only/bin/EMTGv9
           PEATSA_PROPULATOR: _local/builds/ipopt-only/bin/PropulatorDriver
-        run: python -m pytest tests/test_peatsa.py tests/test_outerloop_infrastructure.py -q
+        run: python -m pytest tests/test_peatsa.py tests/test_peatsa_recovery.py tests/test_outerloop_infrastructure.py -q
       - name: Verify Propulator state, STM and EMTG agreement
         env:
           EMTG_PROPULATOR: _local/builds/ipopt-only/bin/PropulatorDriver

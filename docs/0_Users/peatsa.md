@@ -128,12 +128,30 @@ python -m PyEMTG.PEATSA run -e $exe --menu testatron/peatsa_test/peatsa_test_inp
 | Mode | Community entry point | Inputs needed |
 | --- | --- | --- |
 | 0 Custom | `Campaign.generate(Mode.CUSTOM, generator, seed=17)` | A trusted function accepting a local random stream and yielding `Case` objects |
-| 1 Missed thrust | `missed_thrust(case, epochs, recover)` | MJD epochs and a recovery function returning v2 options for a case and outage epoch |
+| 1 Missed thrust | `missed_thrust(case, epochs, outage_s=100, engine=engine)` | Outage start dates in MJD and duration in seconds |
 | 2 Trade study | `Campaign.trade` | Base options and parameter rows |
-| 3 Missed-thrust trade | `missed_thrust(plan, epochs, recover)` | Trade plan and the same outage recovery function |
+| 3 Missed-thrust trade | `missed_thrust(plan, epochs, outage_s=100, engine=engine)` | Trade plan and the outage schedule |
 | 4 Batch | `Campaign.batch(path)` | One mission file |
-| 5 Maneuver execution error | `monte_carlo(case, samples, sigmas, propagate, seed=17)` | Function returning options after propagating the maneuver errors |
+| 5 Maneuver execution error | `monte_carlo(case, samples, sigmas, step=0, seed=17, engine=engine)` | Sample count, three standard deviations and a zero-based burn index |
 
-The recovery and maneuver functions own the mission physics, including state propagation, mass and constraint reconstruction. Mode 5 supplies independent zero-mean Gaussian errors in fractional magnitude and two pointing angles in radians. Each sample has a deterministic stream and a separate family. This sampling model is a Community choice. A project that needs the historical perturbation model can supply prepared cases.
+### Fly a recovery study with Propulator
+
+From the source checkout, set `$exe` to your EMTGv9 executable. PEATSA looks beside it for PropulatorDriver. Use `--propulator PATH` to select another build. Both programs use the same universe and hardware directories. These examples need no external kernels or PyHardware.
+
+```powershell
+python -m PyEMTG.PEATSA gui --study examples/peatsa/outage.json -e $exe --universe Universe --hardware HardwareModels -o _local/outage
+python -m PyEMTG.PEATSA run --study examples/peatsa/outage_trade.json -e $exe --universe Universe --hardware HardwareModels -o _local/outage-trade
+python -m PyEMTG.PEATSA run --study examples/peatsa/maneuver.json -e $exe --universe Universe --hardware HardwareModels -o _local/maneuver
+```
+
+Use `load_study(path, engine=engine)` in Python. The [three plans](../../examples/peatsa/) share a [four-step reference mission](../../examples/propulator/finite_thrust.emtgopt). PEATSA generates cases before opening the workspace or starting IPOPT. Reopening a study regenerates the cases and verifies the saved plan before reusing results.
+
+* **Outage** follows the trial controls to each requested start, then coasts for the entire outage. The restart must precede the reference arrival. A trade repeats this process with each row's hardware and mission settings. Each outage is independent.
+* **Maneuver** applies one error draw across the selected step and restarts at the next step. Each sample has its own deterministic stream and seed family. The three independent zero-mean Gaussian deviations describe fractional throttle error, local elevation in radians and local azimuth in radians. A sampled throttle outside [0, 1] stops generation. Clipping or resampling would change the distribution.
+* **Recovery** fixes the propagated position, velocity, mass and epoch. The original arrival target remains. IPOPT can vary the remaining flight time and controls within the remaining bounds. Propagating the initial conditions alone establishes neither feasibility nor convergence. Check both indicators in the report.
+
+Use a single uniform FBLT phase with an even number of controls, fixed Cartesian J2000 free direct departure, free-point rendezvous, inline electric propulsion and averaged duty. The reference trial supplies the epoch, duration and controls. A traded launch date sets the departure epoch. The mission options supply the fixed departure state and maximum mass. Use a validated reference trajectory for scientific work.
+
+For other transcriptions, staging, forced coasts, custom constraints, propellant margins or other error models, keep using `missed_thrust(case_or_plan, epochs, recover)` or `monte_carlo(case, samples, sigmas, propagate, seed=17)`. These callbacks receive a case and an outage MJD or error triple and return reconstructed v2 options.
 
 For any mode, a JSON plan can use `"prepared": [{"file":"recovery.emtgopt","coordinates":{"Outage MJD":61101},"family":"reference-a"}]` instead of a template. Each prepared case defaults to an isolated family. These paths let teams use existing validated propagators. The [qualification notes](../1_Developers/peatsa.md) list the remaining dependencies and scientific differences.
