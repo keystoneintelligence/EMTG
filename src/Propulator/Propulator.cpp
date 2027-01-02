@@ -20,6 +20,7 @@
 //contains a vector of PropulatorJourney objects
 
 #include "Propulator.h"
+#include "../Executable/RuntimeData.h"
 
 #include "file_utilities.h"
 #include "SpacecraftOptionsFactory.h"
@@ -40,48 +41,62 @@ namespace EMTG
             this->initialize(options_file_name);
         }//end constructor
 
-        void Propulator::initialize(const std::string& options_file_name)
+        void Propulator::initialize(const std::string& options_file_name,
+                                    const std::filesystem::path& executableDirectory)
         {
-            std::cout << "Loading " << options_file_name << std::endl;
-            this->myOptions = missionoptions(options_file_name);
+            namespace fs = std::filesystem;
+            if (!fs::is_regular_file(options_file_name))
+                throw std::invalid_argument("Cannot open mission options: " + options_file_name);
+            if (!TheUniverse.empty())
+                throw std::logic_error("Create a new Propulator to change missions");
+            myOptions = missionoptions(options_file_name);
+            if (myOptions.Journeys.empty())
+                throw std::invalid_argument("A Propulator mission needs at least one journey");
+            const auto data = runtime::discover_data_root(std::nullopt, executableDirectory);
+            if (data && !runtime::options_file_sets(options_file_name, "universe_folder"))
+                myOptions.universe_folder = (*data / "Universe").string();
+            if (data && !runtime::options_file_sets(options_file_name, "HardwarePath"))
+                myOptions.HardwarePath = (*data / "HardwareModels").string();
+            if (!fs::is_directory(myOptions.HardwarePath))
+                throw std::invalid_argument("Missing HardwarePath: " + myOptions.HardwarePath);
+            for (const auto& journey : myOptions.Journeys)
+            {
+                const auto file = fs::path(myOptions.universe_folder) / (journey.journey_central_body + ".emtg_universe");
+                if (!fs::is_regular_file(file))
+                    throw std::invalid_argument("Missing universe: " + file.string());
+            }
+            TheUniverse.reserve(myOptions.number_of_journeys);
+#ifndef SPLINE_EPHEM
+            if (myOptions.ephemeris_source == 2)
+                throw std::invalid_argument("SplineEphem support is disabled in this build");
+#endif
 
             //set up Universe stuff
             {
 
-                //load all ephemeris data if using SPICE
-                std::vector<std::filesystem::path> SPICE_files_initial;
-                std::vector<std::filesystem::path> SPICE_files_not_required;
-                this->SPICE_files_required.clear();
-                std::vector<int> SPICE_bodies_required;
-                std::string filestring;
-                if (this->myOptions.ephemeris_source >= 1)
+                if (myOptions.ephemeris_source >= 1)
                 {
-                    //load all BSP files
-                    EMTG::file_utilities::get_all_files_with_extension(std::filesystem::path(this->myOptions.universe_folder + "/ephemeris_files/"), ".bsp", SPICE_files_initial);
-
-                    for (size_t k = 0; k < SPICE_files_initial.size(); ++k)
-                    {
-                        filestring = this->myOptions.universe_folder + "/ephemeris_files/" + SPICE_files_initial[k].string();
-                        furnsh_c(filestring.c_str());
-                        std::cout << filestring << std::endl;
-                    }
-
-                    //disable quit-on-SPICE-error so that we can see what happens if the leap second and/or frame kernels don't load properly
+                    const auto kernels = fs::path(myOptions.universe_folder) / "ephemeris_files";
+                    file_utilities::get_all_files_with_extension(kernels, ".bsp", SPICE_files_required);
+                    if (SPICE_files_required.empty())
+                        throw std::invalid_argument("Missing SPICE BSP kernels in " + kernels.string());
                     erract_c((SpiceChar*)"SET", 100, (SpiceChar*)"RETURN");
-
-                    //SPICE reference frame kernel
-                    std::string leapsecondstring = this->myOptions.universe_folder + "/ephemeris_files/" + this->myOptions.SPICE_leap_seconds_kernel;
-                    std::string referenceframestring = this->myOptions.universe_folder + "/ephemeris_files/" + this->myOptions.SPICE_reference_frame_kernel;
-                    furnsh_c(leapsecondstring.c_str());
-                    furnsh_c(referenceframestring.c_str());
-
-                    //disable SPICE error printing. This is because we can, and will often, go off the edge of an ephemeris file.
                     errprt_c((SpiceChar*)"SET", 100, (SpiceChar*)"NONE");
-
-                    SPICE_files_required = SPICE_files_initial;
-
-                    std::cout << "Completed loading SPICE kernels." << std::endl;
+                    auto load = [&](const fs::path& name) {
+                        const auto file = (kernels / name).string();
+                        furnsh_c(file.c_str());
+                        if (failed_c())
+                        {
+                            reset_c();
+                            throw std::runtime_error("Unable to load SPICE kernel " + file);
+                        }
+                    };
+                    for (const auto& name : SPICE_files_required)
+                        load(name);
+                    load(myOptions.SPICE_leap_seconds_kernel);
+                    load(myOptions.SPICE_reference_frame_kernel);
                 }
+
 #ifdef SPLINE_EPHEM
                 std::vector< std::tuple<int, int, int, double> > SplineUniverse_keyList;
 
@@ -98,6 +113,8 @@ namespace EMTG
                     TheUniverse.push_back(EMTG::Astrodynamics::universe(j, this->myOptions.universe_folder + "//" + this->myOptions.Journeys[j].journey_central_body + ".emtg_universe", this->myOptions));
 #endif
 
+                    if (myOptions.ephemeris_source == 0 && TheUniverse[j].central_body_SPICE_ID != 10)
+                        throw std::invalid_argument("Non-solar central bodies require SPICE or SplineEphem");
                     if (TheUniverse[j].TU > this->myOptions.TU)
                         this->myOptions.TU = TheUniverse[j].TU;
                 }
@@ -110,17 +127,11 @@ namespace EMTG
                     }
                 }
 
-                //now that we have a Universe vector, we can use it to populate the SplineEphem::universe
-                        //add every body that will we used in the mission to the SplineUniverse
 #ifdef SPLINE_EPHEM
-                SplineUniverse_keyList.clear();
-                try
+                if (myOptions.ephemeris_source == 2)
                 {
-                    //double earliest_possible_epoch = options.launch_window_open_date + options.Journeys.front().wait_time_bounds[0];
-                    //double latest_possible_epoch = options.latestPossibleEpoch * 86400.0;
-
-                    size_t number_of_journeys_to_spline = std::min(this->myOptions.number_of_journeys, this->myOptions.stop_after_journey + 1);
-                    for (size_t j = 0; j < number_of_journeys_to_spline; ++j)
+                    // A batch can address any journey, regardless of the optimizer's stop point.
+                    for (size_t j = 0; j < myOptions.number_of_journeys; ++j)
                     {
                         std::vector<int> body_index_array;
 
@@ -153,7 +164,7 @@ namespace EMTG
                                 boost::is_any_of("_"),
                                 boost::token_compress_on);
 
-                            if (boost::to_lower_copy(ConstraintDefinitionCell[1]) != "cb")
+                            if (boost::to_lower_copy(ConstraintDefinitionCell.at(1)) != "cb")
                             {
                                 int bodyIndex = std::stoi(ConstraintDefinitionCell[1]) - 1;
 
@@ -164,6 +175,8 @@ namespace EMTG
                         for (size_t b = 0; b < body_index_array.size(); ++b)
                         {
                             //do we already have this body?
+                            if (body_index_array[b] < 0 || static_cast<size_t>(body_index_array[b]) >= TheUniverse[j].bodies.size())
+                                throw std::invalid_argument("Invalid spline body index in journey " + std::to_string(j));
                             bool body_in_keylist = false;
                             for (size_t k = 0; k < SplineUniverse_keyList.size(); ++k)
                             {
@@ -208,42 +221,11 @@ namespace EMTG
                                     1.32712440018e+11));
                             }
                         }
-
-                        ////do we need to update the earliest or latest possible epoch?
-                        //if (options.Journeys[j].arrival_class == EMTG::BoundaryClass::FreePoint)
-                        //{
-                        //    earliest_possible_epoch = options.Journeys[j].arrival_elements_reference_epoch < earliest_possible_epoch ? options.Journeys[j].arrival_elements_reference_epoch : earliest_possible_epoch;
-                        //    latest_possible_epoch = options.Journeys[j].arrival_elements_reference_epoch > latest_possible_epoch ? options.Journeys[j].arrival_elements_reference_epoch : latest_possible_epoch;
-                        //}
-                        //if (options.Journeys[j].departure_class == EMTG::BoundaryClass::FreePoint && j == 0)
-                        //{
-                        //    earliest_possible_epoch = options.Journeys[j].departure_elements_reference_epoch < earliest_possible_epoch ? options.Journeys[j].departure_elements_reference_epoch : earliest_possible_epoch;
-                        //    latest_possible_epoch = options.Journeys[j].departure_elements_reference_epoch > latest_possible_epoch ? options.Journeys[j].departure_elements_reference_epoch : latest_possible_epoch;
-                        //}
                     }
 
-                    double earliestPossibleEpoch = this->myOptions.earliestPossibleEpoch * 86400.0;
-                    double latestPossibleEpoch = this->myOptions.latestPossibleEpoch * 86400.0;
-
-                    if (this->myOptions.SplineEphem_truncate_ephemeris_at_maximum_mission_epoch
-                        && latestPossibleEpoch < (this->myOptions.launch_window_open_date + this->myOptions.Journeys.front().wait_time_bounds[1] + this->myOptions.total_flight_time_bounds[1]))
-                        latestPossibleEpoch = this->myOptions.launch_window_open_date + this->myOptions.Journeys.front().wait_time_bounds[1] + this->myOptions.total_flight_time_bounds[1] * 86400.0;
-                    /*if (earliest_possible_epoch > this->myOptions.earliestPossibleEpoch * 86400.0)
-                        earliest_possible_epoch = this->myOptions.earliestPossibleEpoch * 86400.0;*/
-                    this->mySplineUniverse->reinitialize(SplineUniverse_keyList,
-                        earliestPossibleEpoch - 10.0 * 86400.0,
-                        latestPossibleEpoch + 10.0 * 86400.0);
-                }
-                catch (std::exception &myError)
-                {
-                    std::cout << "Failure while configuring SplineEphem." << std::endl;
-                    std::cout << myError.what() << std::endl;
-                    std::cout << "Submit this error message to the EMTG development team, along with your .emtgopt, .emtg_universe file(s), your hardware model files, any relevant ephemeris files, and which branch you are using. This information will allow us to properly help you." << std::endl;
-#ifndef BACKGROUND_MODE //macro overrides if statement
-                    std::cout << "Press enter to close window." << std::endl;
-                    std::cin.ignore();
-#endif
-                    throw;
+                    mySplineUniverse->reinitialize(SplineUniverse_keyList,
+                        (myOptions.earliestPossibleEpoch - 10.0) * 86400.0,
+                        EMTG::runtime::spline_end_seconds(myOptions) + 10.0 * 86400.0);
                 }
 #endif
             }//end setting up universe stuff
@@ -323,9 +305,13 @@ namespace EMTG
             //Step 1: wrap inputs
             size_t nstates = boost::python::len(InputState);
             size_t ncontrols = boost::python::len(ControlVector);
+            if (ncontrols != 3)
+                throw std::invalid_argument("Expected three Cartesian control components");
             EMTG::math::Matrix<double> inputStateLine(10, 1, 0.0);
             EMTG::math::Matrix<double> inputControlLine(3, 1, 0.0);
 
+            if (nstates != 8)
+                throw std::invalid_argument("Expected seven physical states followed by JD");
             //position, velocity, and mass
             for (size_t stateIndex = 0; stateIndex < 7; ++stateIndex)
                 inputStateLine(stateIndex) = boost::python::extract<double>(InputState[stateIndex]);
@@ -349,7 +335,8 @@ namespace EMTG
                 outputStateLine,
                 needSTM);
 
-            //Step 3: wrap outputs
+            //Step 3: wrap outputs using the same JD units as the input.
+            outputStateLine(7) = outputStateLine(7) / 86400.0 + 2400000.5;
             boost::python::list outputState;
             for (size_t stateIndex = 0; stateIndex < nstates; ++stateIndex)
                 outputState.append(outputStateLine(stateIndex));
@@ -366,6 +353,8 @@ namespace EMTG
             size_t nstates = boost::python::len(InputState);
             EMTG::math::Matrix<double> inputStateLine(10, 1, 0.0);
 
+            if (nstates != 8)
+                throw std::invalid_argument("Expected seven physical states followed by JD");
             //position, velocity, and mass
             for (size_t stateIndex = 0; stateIndex < 7; ++stateIndex)
                 inputStateLine(stateIndex) = boost::python::extract<double>(InputState[stateIndex]);
@@ -383,7 +372,8 @@ namespace EMTG
                 outputStateLine,
                 needSTM);
 
-            //Step 3: wrap outputs
+            //Step 3: wrap outputs using the same JD units as the input.
+            outputStateLine(7) = outputStateLine(7) / 86400.0 + 2400000.5;
             boost::python::list outputState;
             for (size_t stateIndex = 0; stateIndex < nstates; ++stateIndex)
                 outputState.append(outputStateLine(stateIndex));

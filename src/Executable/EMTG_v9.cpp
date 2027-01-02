@@ -79,6 +79,8 @@
 #include "SplineEphem_universe.h"
 #endif
 
+#include "RuntimeData.h"
+
 #ifndef EMTG_VERSION
 #define EMTG_VERSION "unknown"
 #endif
@@ -181,28 +183,6 @@ namespace
         return result;
     }
 
-    std::filesystem::path executable_directory(char* argv0)
-    {
-#ifdef _WIN32
-        std::vector<char> buffer(32768, '\0');
-        const DWORD length = GetModuleFileNameA(nullptr, buffer.data(), static_cast<DWORD>(buffer.size()));
-        if (length > 0 && length < buffer.size())
-            return std::filesystem::path(std::string(buffer.data(), length)).parent_path();
-#else
-        std::vector<char> buffer(4096, '\0');
-        const ssize_t length = readlink("/proc/self/exe", buffer.data(), buffer.size() - 1);
-        if (length > 0)
-            return std::filesystem::path(std::string(buffer.data(), static_cast<std::size_t>(length))).parent_path();
-#endif
-        return std::filesystem::absolute(argv0).parent_path();
-    }
-
-    bool is_data_root(const std::filesystem::path& root)
-    {
-        return std::filesystem::is_directory(root / "Universe")
-            && std::filesystem::is_directory(root / "HardwareModels");
-    }
-
     bool has_kernel_with_extension(const std::filesystem::path& directory,
                                    std::string extension)
     {
@@ -236,54 +216,6 @@ namespace
                << "Browse mission archives: " << NAIF_MISSION_KERNEL_URL << '\n';
         if (!kernelDirectory.empty())
             stream << "Place the downloaded kernels in: " << kernelDirectory.string() << '\n';
-    }
-
-    std::optional<std::filesystem::path> discover_data_root(
-        const CommandLineOptions& commandLine,
-        const std::filesystem::path& executableDirectory)
-    {
-        if (commandLine.dataDirectory)
-        {
-            const auto candidate = std::filesystem::absolute(*commandLine.dataDirectory);
-            if (is_data_root(candidate))
-                return candidate;
-            return std::nullopt;
-        }
-
-        std::vector<std::filesystem::path> candidates;
-        if (const char* environmentRoot = std::getenv("EMTG_DATA_DIR"))
-            candidates.emplace_back(environmentRoot);
-        candidates.push_back(executableDirectory / "data");
-        candidates.push_back(executableDirectory / ".." / "share" / "emtg");
-        candidates.push_back(executableDirectory / "..");
-        candidates.push_back(std::filesystem::current_path());
-#ifdef _WIN32
-        candidates.emplace_back("C:/emtg");
-#endif
-
-        for (const auto& candidate : candidates)
-        {
-            std::error_code error;
-            const auto normalized = std::filesystem::weakly_canonical(candidate, error);
-            if (!error && is_data_root(normalized))
-                return normalized;
-        }
-        return std::nullopt;
-    }
-
-    bool options_file_sets(const std::string& filename, const std::string& key)
-    {
-        std::ifstream stream(filename);
-        std::string line;
-        while (std::getline(stream, line))
-        {
-            std::istringstream tokens(line);
-            std::string first;
-            tokens >> first;
-            if (!first.empty() && first.front() != '#' && first == key)
-                return true;
-        }
-        return false;
     }
 
     void print_capabilities()
@@ -348,8 +280,8 @@ int main(int argc, char* argv[])
         return 0;
     }
 
-    const std::filesystem::path executableDirectory = executable_directory(argv[0]);
-    const auto discoveredDataRoot = discover_data_root(commandLine, executableDirectory);
+    const std::filesystem::path executableDirectory = EMTG::runtime::executable_directory(argv[0]);
+    const auto discoveredDataRoot = EMTG::runtime::discover_data_root(commandLine.dataDirectory, executableDirectory);
     if (commandLine.doctor)
     {
         std::cout << "EMTG executable: " << executableDirectory.string() << '\n';
@@ -419,8 +351,8 @@ int main(int argc, char* argv[])
             return EXIT_CLI_OR_OPTIONS;
         }
 
-        const bool explicitUniverse = options_file_sets(options_file_name, "universe_folder");
-        const bool explicitHardware = options_file_sets(options_file_name, "HardwarePath");
+        const bool explicitUniverse = EMTG::runtime::options_file_sets(options_file_name, "universe_folder");
+        const bool explicitHardware = EMTG::runtime::options_file_sets(options_file_name, "HardwarePath");
         if (commandLine.dataDirectory || !explicitUniverse || !explicitHardware)
         {
             if (!discoveredDataRoot)
@@ -983,17 +915,9 @@ int main(int argc, char* argv[])
                 //}
             }
 
-            double earliestPossibleEpoch = options.earliestPossibleEpoch * 86400.0;
-            double latestPossibleEpoch = options.latestPossibleEpoch * 86400.0;
-
-            if (options.SplineEphem_truncate_ephemeris_at_maximum_mission_epoch
-                && latestPossibleEpoch < (options.launch_window_open_date + options.Journeys.front().wait_time_bounds[1] + options.total_flight_time_bounds[1]))
-                latestPossibleEpoch = options.launch_window_open_date + options.Journeys.front().wait_time_bounds[1] + options.total_flight_time_bounds[1] * 86400.0;
-            /*if (earliest_possible_epoch > options.earliestPossibleEpoch * 86400.0)
-                earliest_possible_epoch = options.earliestPossibleEpoch * 86400.0;*/
             SplineUniverse.reinitialize(SplineUniverse_keyList,
-                earliestPossibleEpoch - 10.0 * 86400.0,
-                latestPossibleEpoch + 10.0 * 86400.0);
+                (options.earliestPossibleEpoch - 10.0) * 86400.0,
+                EMTG::runtime::spline_end_seconds(options) + 10.0 * 86400.0);
         }
         catch (std::exception &myError)
         {

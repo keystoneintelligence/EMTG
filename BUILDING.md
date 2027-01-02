@@ -109,8 +109,14 @@ exact compiler/tool versions and installed vcpkg graph, plus the SPDX report.
 The managed graph uses IPOPT 3.14.11; the separate Linux IPOPT CI graph uses
 3.14.19. Passing either graph does not qualify the other.
 
-Optional Propulator and PyHardware are disabled by release presets. Enable
-them in a separate developer build with `EMTG_BUILD_PROPULATOR=ON` and
+The release presets include [PropulatorDriver and its Python interface](docs/0_Users/propulator.md).
+To build just the driver after configuring the preset, use
+`cmake --build --preset windows-release --target PropulatorDriver` or substitute
+`linux-release`. For a manual configure set `EMTG_BUILD_PROPULATOR_DRIVER=ON`.
+The driver and Python client have no Boost.Python dependency.
+
+The historical Boost.Python extension and PyHardware are disabled by release presets.
+Enable them in a separate developer build with `EMTG_BUILD_PROPULATOR=ON` and
 `EMTG_BUILD_PYHARDWARE=ON` when their Python/Boost.Python dependencies exist.
 The legacy wxPython interface similarly needs a separately installed wxPython.
 These optional configurations require their own qualification evidence.

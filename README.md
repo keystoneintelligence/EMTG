@@ -80,7 +80,14 @@ print(result.complete, result.feasible, result.failure_reason)
 Results retain the distinction between incomplete output, infeasibility, and
 execution failure. The [native result interface](docs/0_Users/native_results.md)
 also exposes a versioned artifact inventory with hashes, units, and declared
-journey context. [PEATSA](docs/0_Users/peatsa.md) runs trade studies with
+journey context.
+
+[Propulator](docs/0_Users/propulator.md) integrates coast and thrust arcs in
+either time direction, individually or in batches. The release packages include
+the standalone driver, a Python interface and examples with state transition
+matrices. [See the scientific checks](docs/1_Developers/propulator.md).
+
+[PEATSA](docs/0_Users/peatsa.md) runs trade studies with
 neighboring seeds, resumable parallel solves and interactive results.
 Open the 72-case Earth–Venus–Mars tutorial with `python -m PyEMTG.PEATSA gui`
 from the repository root. Add `-e PATH_TO_EMTG` to run IPOPT.

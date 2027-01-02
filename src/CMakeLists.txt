@@ -243,7 +243,19 @@ if(BUILD_PROPULATOR OR EMTG_BUILD_PROPULATOR_DRIVER)
     add_subdirectory(Propulator)
     add_executable(PropulatorDriver ${PROPULATOR_FILES})
     emtg_configure_executable(PropulatorDriver)
+    target_compile_definitions(PropulatorDriver PRIVATE EMTG_VERSION="${PROJECT_VERSION}")
     target_link_libraries(PropulatorDriver emtg ${EMTG_LIBRARIES})
+    if(BUILD_TESTING)
+        add_test(NAME EMTG.propulator.batch COMMAND $<TARGET_FILE:PropulatorDriver>
+            "${PROJECT_SOURCE_DIR}/examples/propulator/solar.emtgopt"
+            "${PROJECT_SOURCE_DIR}/examples/propulator/arcs.csv"
+            "${CMAKE_CURRENT_BINARY_DIR}/propulator-states.csv"
+            "${CMAKE_CURRENT_BINARY_DIR}/propulator-stm.csv")
+        set_tests_properties(EMTG.propulator.batch PROPERTIES
+            ENVIRONMENT "EMTG_DATA_DIR=${PROJECT_SOURCE_DIR}"
+            PASS_REGULAR_EXPRESSION "Propagated 3 state"
+            TIMEOUT 30 LABELS "propagation;portable")
+    endif()
 endif()
 
 if(BUILD_PROPULATOR)
